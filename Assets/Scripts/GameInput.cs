@@ -31,6 +31,15 @@ public static class GameInput
     public static bool Sprint => K != null && K.leftShiftKey.isPressed;
     public static bool SprintPressed => K != null && K.leftShiftKey.wasPressedThisFrame;
     public static bool EscapePressed => K != null && K.escapeKey.wasPressedThisFrame;
+    public static bool Guard => K != null && K.spaceKey.isPressed;
+    public static bool MeleePressed => K != null && K.fKey.wasPressedThisFrame;
+    public static bool Crouch => K != null && (K.cKey.isPressed || K.leftCtrlKey.isPressed);
+    /// <summary>0-based slot of a number key pressed this frame, or -1.</summary>
+    public static int WeaponSlotPressed =>
+        K == null ? -1 : K.digit1Key.wasPressedThisFrame ? 0 : K.digit2Key.wasPressedThisFrame ? 1 : K.digit3Key.wasPressedThisFrame ? 2 : -1;
+    public static float Scroll => M == null ? 0f : M.scroll.ReadValue().y;
+    public static bool DashPressed => K != null && K.qKey.wasPressedThisFrame;
+    public static bool CrouchPressed => K != null && (K.cKey.wasPressedThisFrame || K.leftCtrlKey.wasPressedThisFrame);
 #else
     public static Vector2 Move
     {
@@ -48,5 +57,14 @@ public static class GameInput
     public static bool Sprint => Input.GetKey(KeyCode.LeftShift);
     public static bool SprintPressed => Input.GetKeyDown(KeyCode.LeftShift);
     public static bool EscapePressed => Input.GetKeyDown(KeyCode.Escape);
+    public static bool Guard => Input.GetKey(KeyCode.Space);
+    public static bool MeleePressed => Input.GetKeyDown(KeyCode.F);
+    public static bool Crouch => Input.GetKey(KeyCode.C) || Input.GetKey(KeyCode.LeftControl);
+    /// <summary>0-based slot of a number key pressed this frame, or -1.</summary>
+    public static int WeaponSlotPressed =>
+        Input.GetKeyDown(KeyCode.Alpha1) ? 0 : Input.GetKeyDown(KeyCode.Alpha2) ? 1 : Input.GetKeyDown(KeyCode.Alpha3) ? 2 : -1;
+    public static float Scroll => Input.mouseScrollDelta.y;
+    public static bool DashPressed => Input.GetKeyDown(KeyCode.Q);
+    public static bool CrouchPressed => Input.GetKeyDown(KeyCode.C) || Input.GetKeyDown(KeyCode.LeftControl);
 #endif
 }

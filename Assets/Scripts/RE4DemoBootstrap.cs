@@ -2,7 +2,7 @@ using UnityEngine;
 
 /// <summary>
 /// Press Play in any scene that has no RE4Player and this builds the demo:
-/// a big flat plane, some cover, a shooting range and a horde of procedurally built zombies.
+/// a big flat plane, some cover, a shooting range and a few shambling villagers.
 /// </summary>
 public static class RE4DemoBootstrap
 {
@@ -91,8 +91,11 @@ public static class RE4DemoBootstrap
         cc.radius = 0.35f;
         cc.center = new Vector3(0f, 0.9f, 0f);
         var player = go.AddComponent<RE4Player>();
-        player.Cam.gameObject.AddComponent<RE4Pistol>();
-        go.AddComponent<PlayerHealth>();
+        RE4Gun.Add(player.Cam.gameObject, RE4Gun.Kind.Pistol);
+        RE4Gun.Add(player.Cam.gameObject, RE4Gun.Kind.Shotgun);
+        RE4Gun.Add(player.Cam.gameObject, RE4Gun.Kind.Sniper);
+        player.Cam.gameObject.AddComponent<RE4WeaponSwitcher>();
+        player.Cam.gameObject.AddComponent<RE4Knife>();
     }
 
     static void SpawnTargets()
@@ -103,10 +106,16 @@ public static class RE4DemoBootstrap
         for (int i = 0; i < 3; i++)
             RE4Target.Create(new Vector3(-2.5f + i * 2.5f, 0f, 10f + i * 5f), 180f, false, skin, new Color(0.3f, 0.35f, 0.45f));
 
-        // Zombies that shamble toward you and attack (see ZombieEnemy / ZombieBuilder)
-        Vector3[] spots = { new Vector3(-14f, 0f, 28f), new Vector3(10f, 0f, 32f), new Vector3(22f, 0f, 18f),
-                            new Vector3(-24f, 0f, 12f), new Vector3(3f, 0f, 40f), new Vector3(-6f, 0f, -26f) };
+        // Long-range dummies for the scope, plus a line of three to test bullet penetration
+        RE4Target.Create(new Vector3(6f, 0f, 45f), 180f, false, skin, new Color(0.45f, 0.3f, 0.3f));
+        RE4Target.Create(new Vector3(-3f, 0f, 70f), 180f, false, skin, new Color(0.45f, 0.3f, 0.3f));
+        for (int i = 0; i < 3; i++)
+            RE4Target.Create(new Vector3(-8f, 0f, 20f + i * 1.5f), 180f, false, skin, new Color(0.3f, 0.45f, 0.3f));
+
+        // Zombies that shamble toward you (villager AI wearing the procedural zombie body)
+        Vector3[] spots = { new Vector3(5f, 0f, 7f), new Vector3(-14f, 0f, 28f), new Vector3(10f, 0f, 32f), new Vector3(22f, 0f, 18f),
+                            new Vector3(-24f, 0f, 12f), new Vector3(-6f, 0f, -26f) };
         for (int i = 0; i < spots.Length; i++)
-            ZombieEnemy.Create(spots[i], 180f + i * 23f, i);
+            RE4Target.CreateZombie(spots[i], 180f + i * 23f, i);
     }
 }

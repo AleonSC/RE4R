@@ -30,6 +30,23 @@ public class RE4Player : MonoBehaviour
     public float fovSharpness = 10f;
     public float bobAmount = 0.04f;
 
+    [Header("Crouch / Dodge (C or Ctrl)")]
+    public float crouchEyeHeight = 1.05f;
+    public float dodgeEyeHeight = 0.85f;
+    public float crouchSpeedMultiplier = 0.5f;
+    [Tooltip("How long a tap of crouch counts as a dodge.")]
+    public float dodgeTime = 0.5f;
+
+    [Header("Dash (Q) – RE3R-style")]
+    public float dashDistance = 2.6f;
+    public float dashTime = 0.3f;
+    public float dashCooldown = 0.6f;
+    [Tooltip("An attack landing this soon after starting a dash = perfect dodge (invulnerable).")]
+    public float perfectDodgeWindow = 0.2f;
+    [Tooltip("How long (real seconds) the slow-mo + instant reticle focus lasts after a perfect dodge.")]
+    public float perfectDodgeSlowMo = 0.6f;
+    public float perfectFocusTime = 1.5f;
+
     [Header("Quick Turn (S + Shift)")]
     public float quickTurnTime = 0.3f;
 
@@ -38,12 +55,36 @@ public class RE4Player : MonoBehaviour
     public bool IsAiming { get; private set; }
     public bool IsSprinting { get; private set; }
     public bool IsQuickTurning => qtLeft > 0f;
+    public bool IsCrouching { get; private set; }
+    public bool IsDodging => Time.time < dodgeUntil;
+    /// <summary>Crouched or mid-dodge: grab/dodgeable attacks miss.</summary>
+    public bool CanEvade => IsCrouching || IsDodging;
+    public bool IsDashing => Time.time < dashStart + dashTime;
+    /// <summary>After a perfect dodge: guns snap their reticle to full focus.</summary>
+    public bool PerfectFocusActive => Time.time < perfectFocusUntil;
     /// <summary>Horizontal speed relative to walk speed (0 = still, 1 = walking).</summary>
     public float MoveFactor { get; private set; }
     /// <summary>Current look rotation speed in degrees/second.</summary>
     public float LookSpeed { get; private set; }
     public Vector2 LookDelta { get; private set; }
     public bool InputLocked => Cursor.lockState == CursorLockMode.Locked;
+    /// <summary>True on the frame the mouse got captured (so that click doesn't also attack).</summary>
+    public bool JustLockedCursor { get; private set; }
+
+    [Header("Health")]
+    public int maxHealth = 100;
+    public int Health { get; private set; }
+    public float DamageFlash { get; private set; }
+
+    // Set every frame by RE4Knife.
+    [System.NonSerialized] public bool AimBlocked;
+    [System.NonSerialized] public bool ActionLocked;
+    [System.NonSerialized] public float MoveMultiplier = 1f;
+    // Set every frame by the active RE4Gun (scope).
+    [System.NonSerialized] public float AimFovOverride;
+    [System.NonSerialized] public float AimMoveMultiplier = 1f;
+    [System.NonSerialized] public Vector2 ViewSway;
+    public RE4Knife Knife { get; private set; }
 
     CharacterController cc;
     float yaw, pitch, vy;
@@ -52,10 +93,21 @@ public class RE4Player : MonoBehaviour
     Vector3 camBase;
     float kickPitch, kickYaw;
     float qtLeft, qtRate;
+    Vector3 spawnPos;
+    float deathMsgUntil, dodgeMsgUntil;
+    string dodgeMsg = "DODGED";
+    Color dodgeMsgColor = new Color(0.6f, 0.9f, 1f);
+    float dashStart = -10f, perfectFocusUntil = -10f;
+    Vector3 dashDir;
+    float dashRollSide;
+    float dodgeUntil = -10f, dodgeSide = 1f;
+    GUIStyle promptStyle;
 
     void Awake()
     {
         cc = GetComponent<CharacterController>();
+        Health = maxHealth;
+        spawnPos = transform.position;
         yaw = transform.eulerAngles.y;
 
         CamPivot = transform.Find("CameraPivot");
@@ -80,7 +132,11 @@ public class RE4Player : MonoBehaviour
         Cam.fieldOfView = hipFov;
     }
 
-    void Start() => LockCursor(true);
+    void Start()
+    {
+        Knife = GetComponentInChildren<RE4Knife>();
+        LockCursor(true);
+    }
 
     static void LockCursor(bool locked)
     {
@@ -100,21 +156,44 @@ public class RE4Player : MonoBehaviour
     {
         float dt = Time.deltaTime;
 
+        JustLockedCursor = false;
         if (GameInput.EscapePressed) LockCursor(false);
-        else if (!InputLocked && GameInput.FirePressed) LockCursor(true);
+        else if (!InputLocked && GameInput.FirePressed) { LockCursor(true); JustLockedCursor = true; }
+        DamageFlash = Mathf.MoveTowards(DamageFlash, 0f, dt * 2f);
 
-        Vector2 move = InputLocked ? GameInput.Move : Vector2.zero;
+        Vector2 move = InputLocked && !ActionLocked ? GameInput.Move : Vector2.zero;
         Vector2 look = InputLocked ? GameInput.Look : Vector2.zero;
 
         // Quick turn: hold back + tap sprint (not while aiming)
-        if (qtLeft <= 0f && InputLocked && !GameInput.Aim && GameInput.SprintPressed && move.y < -0.5f)
+        if (qtLeft <= 0f && InputLocked && !AimBlocked && !GameInput.Aim && GameInput.SprintPressed && move.y < -0.5f)
         {
             qtLeft = quickTurnTime;
             qtRate = 180f / quickTurnTime;
         }
 
-        IsAiming = InputLocked && GameInput.Aim && qtLeft <= 0f;
-        IsSprinting = !IsAiming && qtLeft <= 0f && GameInput.Sprint && move.y > 0.1f;
+        // Crouch: hold. A fresh press is also a short dodge (ducks lower + leans).
+        bool canCrouch = InputLocked && !ActionLocked && qtLeft <= 0f;
+        if (canCrouch && GameInput.CrouchPressed)
+        {
+            dodgeUntil = Time.time + dodgeTime;
+            dodgeSide = move.x != 0f ? Mathf.Sign(move.x) : (Random.value < 0.5f ? -1f : 1f);
+        }
+        IsCrouching = (canCrouch && GameInput.Crouch) || IsDodging;
+
+        // Dash: quick burst in the input direction (backwards with no input).
+        if (InputLocked && !ActionLocked && qtLeft <= 0f && !IsDashing && Time.time >= dashStart + dashTime + dashCooldown
+            && GameInput.DashPressed)
+        {
+            Vector2 d = move.sqrMagnitude > 0.01f ? move.normalized : new Vector2(0f, -1f);
+            dashDir = transform.right * d.x + transform.forward * d.y;
+            dashRollSide = Mathf.Abs(d.x) > 0.1f ? Mathf.Sign(d.x) : 0f;
+            dashStart = Time.time;
+            dodgeUntil = -10f; // cancels a crouch-dodge
+        }
+        if (IsDashing) IsCrouching = false;
+
+        IsAiming = InputLocked && GameInput.Aim && qtLeft <= 0f && !AimBlocked && !ActionLocked && !IsDashing;
+        IsSprinting = !IsAiming && !AimBlocked && !IsCrouching && qtLeft <= 0f && GameInput.Sprint && move.y > 0.1f;
 
         if (qtLeft > 0f)
         {
@@ -127,6 +206,7 @@ public class RE4Player : MonoBehaviour
 
         // ---- Look ----
         float sens = lookSensitivity * (IsAiming ? aimSensitivityMultiplier : 1f);
+        if (IsAiming && AimFovOverride > 0f) sens *= AimFovOverride / aimFov; // slower look when zoomed in
         Vector2 lookDeg = look * sens;
         yaw += lookDeg.x;
         pitch = Mathf.Clamp(pitch - lookDeg.y, -maxPitch, maxPitch);
@@ -138,15 +218,43 @@ public class RE4Player : MonoBehaviour
         kickYaw = Mathf.Lerp(kickYaw, 0f, recover);
 
         transform.rotation = Quaternion.Euler(0f, yaw, 0f);
-        CamPivot.localRotation = Quaternion.Euler(pitch - kickPitch, kickYaw, 0f);
+        float roll = 0f;
+        if (IsDodging)
+        {
+            float dp = 1f - (dodgeUntil - Time.time) / dodgeTime;
+            roll = Mathf.Sin(dp * Mathf.PI) * 10f * -dodgeSide;
+        }
+        if (IsDashing)
+        {
+            float dp = (Time.time - dashStart) / dashTime;
+            roll += Mathf.Sin(dp * Mathf.PI) * 8f * -dashRollSide;
+        }
+        CamPivot.localRotation = Quaternion.Euler(pitch - kickPitch + ViewSway.y, kickYaw + ViewSway.x, roll);
+
+        float eye = IsDodging ? dodgeEyeHeight : (IsCrouching ? crouchEyeHeight : eyeHeight);
+        if (IsDashing) eye -= Mathf.Sin((Time.time - dashStart) / dashTime * Mathf.PI) * 0.15f;
+        Vector3 pivotPos = CamPivot.localPosition;
+        pivotPos.y = Mathf.Lerp(pivotPos.y, eye, 1f - Mathf.Exp(-18f * dt));
+        CamPivot.localPosition = pivotPos;
+        cc.height = IsCrouching ? 1.2f : 1.8f;
+        cc.center = new Vector3(0f, cc.height * 0.5f, 0f);
 
         // ---- Move ----
         float speed = IsAiming ? aimMoveSpeed : (IsSprinting ? runSpeed : walkSpeed);
         if (!IsAiming && !IsSprinting && (move.y < -0.1f || Mathf.Abs(move.y) < 0.1f && move.x != 0f))
             speed *= backpedalMultiplier;
+        speed *= MoveMultiplier;
+        if (IsAiming) speed *= AimMoveMultiplier;
+        if (IsCrouching) speed *= IsDodging ? 0.3f : crouchSpeedMultiplier;
 
         Vector3 wish = (transform.right * move.x + transform.forward * move.y) * speed;
         planarVel = Vector3.Lerp(planarVel, wish, 1f - Mathf.Exp(-acceleration * dt));
+        if (IsDashing)
+        {
+            // Linear ease-out: v0 = 2D/T so the dash covers exactly dashDistance.
+            float dp = (Time.time - dashStart) / dashTime;
+            planarVel = dashDir * (2f * dashDistance / dashTime * (1f - dp));
+        }
 
         if (cc.isGrounded && vy < 0f) vy = -2f;
         vy += gravity * dt;
@@ -161,7 +269,116 @@ public class RE4Player : MonoBehaviour
         Vector3 bob = new Vector3(Mathf.Cos(bobT) * amp * 0.6f, Mathf.Abs(Mathf.Sin(bobT)) * amp, 0f);
         Cam.transform.localPosition = Vector3.Lerp(Cam.transform.localPosition, camBase + bob, 1f - Mathf.Exp(-15f * dt));
 
-        float targetFov = IsAiming ? aimFov : (IsSprinting ? sprintFov : hipFov);
+        float targetFov = IsAiming ? (AimFovOverride > 0f ? AimFovOverride : aimFov) : (IsSprinting || IsDashing ? sprintFov : hipFov);
         Cam.fieldOfView = Mathf.Lerp(Cam.fieldOfView, targetFov, 1f - Mathf.Exp(-fovSharpness * dt));
+    }
+
+    public void Push(Vector3 velocity) => planarVel += velocity;
+
+    public enum AttackResult { Hit, Parried, Dodged }
+
+    /// <summary>
+    /// Called by enemies when their attack connects.
+    /// Dodgeable attacks miss if you're crouched/dodging. Blockable attacks can be parried by the knife.
+    /// </summary>
+    public AttackResult ReceiveAttack(RE4Target attacker, int damage, bool blockable = true, bool dodgeable = false)
+    {
+        // Perfect dodge: any attack landing right after a dash starts misses.
+        if (Time.time - dashStart <= perfectDodgeWindow)
+        {
+            ShowDodgeMsg("PERFECT DODGE", new Color(1f, 0.85f, 0.3f));
+            perfectFocusUntil = Time.time + perfectFocusTime;
+            StopAllCoroutines();
+            StartCoroutine(SlowMo(0.2f, perfectDodgeSlowMo));
+            return AttackResult.Dodged;
+        }
+        if (dodgeable && CanEvade)
+        {
+            ShowDodgeMsg("DODGED", new Color(0.6f, 0.9f, 1f));
+            return AttackResult.Dodged;
+        }
+        if (blockable && Knife && Knife.TryParry(attacker)) return AttackResult.Parried;
+
+        Health -= damage;
+        DamageFlash = 1f;
+        AddRecoil(6f, Random.Range(-4f, 4f), 0f);
+        Vector3 away = transform.position - attacker.transform.position;
+        away.y = 0f;
+        Push(away.normalized * 4f);
+
+        if (Health <= 0)
+        {
+            Health = maxHealth;
+            cc.enabled = false;
+            transform.position = spawnPos;
+            cc.enabled = true;
+            planarVel = Vector3.zero;
+            deathMsgUntil = Time.time + 2.5f;
+        }
+        return AttackResult.Hit;
+    }
+
+    void ShowDodgeMsg(string text, Color c)
+    {
+        dodgeMsg = text;
+        dodgeMsgColor = c;
+        dodgeMsgUntil = Time.unscaledTime + 0.9f;
+    }
+
+    System.Collections.IEnumerator SlowMo(float scale, float realSeconds)
+    {
+        Time.timeScale = scale;
+        yield return new WaitForSecondsRealtime(realSeconds);
+        Time.timeScale = 1f;
+    }
+
+    void OnDisable() => Time.timeScale = 1f;
+
+    void OnGUI()
+    {
+        if (DamageFlash > 0f)
+        {
+            GUI.color = new Color(0.7f, 0f, 0f, DamageFlash * 0.45f);
+            GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
+        }
+
+        float frac = Mathf.Clamp01(Health / (float)maxHealth);
+        GUI.color = new Color(0f, 0f, 0f, 0.5f);
+        GUI.DrawTexture(new Rect(20f, Screen.height - 50f, 200f, 14f), Texture2D.whiteTexture);
+        GUI.color = Color.Lerp(new Color(0.9f, 0.15f, 0.1f), new Color(0.3f, 0.85f, 0.35f), frac);
+        GUI.DrawTexture(new Rect(20f, Screen.height - 50f, 200f * frac, 14f), Texture2D.whiteTexture);
+        GUI.color = Color.white;
+        GUI.Label(new Rect(226f, Screen.height - 54f, 120f, 20f), $"HP {Health}");
+
+        if (promptStyle == null)
+            promptStyle = new GUIStyle(GUI.skin.label) { fontSize = 22, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+        float cx = Screen.width * 0.5f, cy = Screen.height * 0.5f;
+
+        foreach (var t in RE4Target.All)
+        {
+            if (!t.DodgePromptActive || (t.transform.position - transform.position).sqrMagnitude > 3.5f * 3.5f) continue;
+            GUI.color = new Color(1f, 0.25f, 0.2f);
+            GUI.Label(new Rect(cx - 150f, cy + 95f, 300f, 40f), "[C]  DODGE", promptStyle);
+            GUI.color = Color.white;
+            break;
+        }
+
+        float dm = dodgeMsgUntil - Time.unscaledTime;
+        if (dm > 0f)
+        {
+            Color c = dodgeMsgColor;
+            c.a = Mathf.Clamp01(dm * 2f);
+            GUI.color = c;
+            GUI.Label(new Rect(cx - 200f, cy - 80f, 400f, 40f), dodgeMsg, promptStyle);
+            GUI.color = Color.white;
+        }
+
+        if (Time.time < deathMsgUntil)
+        {
+            var style = new GUIStyle(GUI.skin.label) { fontSize = 48, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+            GUI.color = new Color(0.8f, 0.1f, 0.1f);
+            GUI.Label(new Rect(0f, Screen.height * 0.35f, Screen.width, 60f), "YOU DIED", style);
+            GUI.color = Color.white;
+        }
     }
 }
