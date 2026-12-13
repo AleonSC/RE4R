@@ -331,7 +331,7 @@ public class RE4Pistol : MonoBehaviour
         if (Physics.Raycast(cam.position, dir, out RaycastHit hit, range, IgnoreRaycastMask, QueryTriggerInteraction.Ignore))
         {
             var box = hit.collider.GetComponent<TargetHitbox>();
-            if (box && box.owner) box.owner.TakeHit(box.isHead ? headDamage : bodyDamage, box.isHead, dir);
+            if (box && box.owner is IShootable target) target.TakeHit(box.isHead ? headDamage : bodyDamage, box, dir, hit.point);
             else SpawnDecal(hit);
 
             if (hit.rigidbody && !hit.rigidbody.isKinematic)

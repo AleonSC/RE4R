@@ -4,7 +4,7 @@ using UnityEngine;
 /// Simple shootable dummy. Headshots stagger it hard, body shots flinch.
 /// Optionally shambles toward the player. Falls over on death and respawns.
 /// </summary>
-public class RE4Target : MonoBehaviour
+public class RE4Target : MonoBehaviour, IShootable
 {
     public int maxHealth = 6;
     public bool chasePlayer = false;
@@ -78,8 +78,9 @@ public class RE4Target : MonoBehaviour
 #endif
     }
 
-    public void TakeHit(int damage, bool head, Vector3 dir)
+    public void TakeHit(int damage, TargetHitbox box, Vector3 dir, Vector3 point)
     {
+        bool head = box && box.isHead;
         if (deadSince >= 0f) return;
         hp -= damage;
         flash = 1f;
