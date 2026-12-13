@@ -30,6 +30,13 @@ public class RE4Player : MonoBehaviour
     public float fovSharpness = 10f;
     public float bobAmount = 0.04f;
 
+    [Header("Crouch / Dodge (C or Ctrl)")]
+    public float crouchEyeHeight = 1.05f;
+    public float dodgeEyeHeight = 0.85f;
+    public float crouchSpeedMultiplier = 0.5f;
+    [Tooltip("How long a tap of crouch counts as a dodge.")]
+    public float dodgeTime = 0.5f;
+
     [Header("Quick Turn (S + Shift)")]
     public float quickTurnTime = 0.3f;
 
@@ -38,6 +45,10 @@ public class RE4Player : MonoBehaviour
     public bool IsAiming { get; private set; }
     public bool IsSprinting { get; private set; }
     public bool IsQuickTurning => qtLeft > 0f;
+    public bool IsCrouching { get; private set; }
+    public bool IsDodging => Time.time < dodgeUntil;
+    /// <summary>Crouched or mid-dodge: grab/dodgeable attacks miss.</summary>
+    public bool CanEvade => IsCrouching || IsDodging;
     /// <summary>Horizontal speed relative to walk speed (0 = still, 1 = walking).</summary>
     public float MoveFactor { get; private set; }
     /// <summary>Current look rotation speed in degrees/second.</summary>
@@ -66,7 +77,9 @@ public class RE4Player : MonoBehaviour
     float kickPitch, kickYaw;
     float qtLeft, qtRate;
     Vector3 spawnPos;
-    float deathMsgUntil;
+    float deathMsgUntil, dodgeMsgUntil;
+    float dodgeUntil = -10f, dodgeSide = 1f;
+    GUIStyle promptStyle;
 
     void Awake()
     {
@@ -136,8 +149,17 @@ public class RE4Player : MonoBehaviour
             qtRate = 180f / quickTurnTime;
         }
 
+        // Crouch: hold. A fresh press is also a short dodge (ducks lower + leans).
+        bool canCrouch = InputLocked && !ActionLocked && qtLeft <= 0f;
+        if (canCrouch && GameInput.CrouchPressed)
+        {
+            dodgeUntil = Time.time + dodgeTime;
+            dodgeSide = move.x != 0f ? Mathf.Sign(move.x) : (Random.value < 0.5f ? -1f : 1f);
+        }
+        IsCrouching = (canCrouch && GameInput.Crouch) || IsDodging;
+
         IsAiming = InputLocked && GameInput.Aim && qtLeft <= 0f && !AimBlocked && !ActionLocked;
-        IsSprinting = !IsAiming && !AimBlocked && qtLeft <= 0f && GameInput.Sprint && move.y > 0.1f;
+        IsSprinting = !IsAiming && !AimBlocked && !IsCrouching && qtLeft <= 0f && GameInput.Sprint && move.y > 0.1f;
 
         if (qtLeft > 0f)
         {
@@ -161,13 +183,27 @@ public class RE4Player : MonoBehaviour
         kickYaw = Mathf.Lerp(kickYaw, 0f, recover);
 
         transform.rotation = Quaternion.Euler(0f, yaw, 0f);
-        CamPivot.localRotation = Quaternion.Euler(pitch - kickPitch, kickYaw, 0f);
+        float roll = 0f;
+        if (IsDodging)
+        {
+            float dp = 1f - (dodgeUntil - Time.time) / dodgeTime;
+            roll = Mathf.Sin(dp * Mathf.PI) * 10f * -dodgeSide;
+        }
+        CamPivot.localRotation = Quaternion.Euler(pitch - kickPitch, kickYaw, roll);
+
+        float eye = IsDodging ? dodgeEyeHeight : (IsCrouching ? crouchEyeHeight : eyeHeight);
+        Vector3 pivotPos = CamPivot.localPosition;
+        pivotPos.y = Mathf.Lerp(pivotPos.y, eye, 1f - Mathf.Exp(-18f * dt));
+        CamPivot.localPosition = pivotPos;
+        cc.height = IsCrouching ? 1.2f : 1.8f;
+        cc.center = new Vector3(0f, cc.height * 0.5f, 0f);
 
         // ---- Move ----
         float speed = IsAiming ? aimMoveSpeed : (IsSprinting ? runSpeed : walkSpeed);
         if (!IsAiming && !IsSprinting && (move.y < -0.1f || Mathf.Abs(move.y) < 0.1f && move.x != 0f))
             speed *= backpedalMultiplier;
         speed *= MoveMultiplier;
+        if (IsCrouching) speed *= IsDodging ? 0.3f : crouchSpeedMultiplier;
 
         Vector3 wish = (transform.right * move.x + transform.forward * move.y) * speed;
         planarVel = Vector3.Lerp(planarVel, wish, 1f - Mathf.Exp(-acceleration * dt));
@@ -191,10 +227,20 @@ public class RE4Player : MonoBehaviour
 
     public void Push(Vector3 velocity) => planarVel += velocity;
 
-    /// <summary>Called by enemies when their swing connects. The knife gets a chance to parry first.</summary>
-    public void ReceiveAttack(RE4Target attacker, int damage)
+    public enum AttackResult { Hit, Parried, Dodged }
+
+    /// <summary>
+    /// Called by enemies when their attack connects.
+    /// Dodgeable attacks miss if you're crouched/dodging. Blockable attacks can be parried by the knife.
+    /// </summary>
+    public AttackResult ReceiveAttack(RE4Target attacker, int damage, bool blockable = true, bool dodgeable = false)
     {
-        if (Knife && Knife.TryParry(attacker)) return;
+        if (dodgeable && CanEvade)
+        {
+            dodgeMsgUntil = Time.unscaledTime + 0.8f;
+            return AttackResult.Dodged;
+        }
+        if (blockable && Knife && Knife.TryParry(attacker)) return AttackResult.Parried;
 
         Health -= damage;
         DamageFlash = 1f;
@@ -212,6 +258,7 @@ public class RE4Player : MonoBehaviour
             planarVel = Vector3.zero;
             deathMsgUntil = Time.time + 2.5f;
         }
+        return AttackResult.Hit;
     }
 
     void OnGUI()
@@ -229,6 +276,27 @@ public class RE4Player : MonoBehaviour
         GUI.DrawTexture(new Rect(20f, Screen.height - 50f, 200f * frac, 14f), Texture2D.whiteTexture);
         GUI.color = Color.white;
         GUI.Label(new Rect(226f, Screen.height - 54f, 120f, 20f), $"HP {Health}");
+
+        if (promptStyle == null)
+            promptStyle = new GUIStyle(GUI.skin.label) { fontSize = 22, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+        float cx = Screen.width * 0.5f, cy = Screen.height * 0.5f;
+
+        foreach (var t in RE4Target.All)
+        {
+            if (!t.DodgePromptActive || (t.transform.position - transform.position).sqrMagnitude > 3.5f * 3.5f) continue;
+            GUI.color = new Color(1f, 0.25f, 0.2f);
+            GUI.Label(new Rect(cx - 150f, cy + 95f, 300f, 40f), "[C]  DODGE", promptStyle);
+            GUI.color = Color.white;
+            break;
+        }
+
+        float dm = dodgeMsgUntil - Time.unscaledTime;
+        if (dm > 0f)
+        {
+            GUI.color = new Color(0.6f, 0.9f, 1f, Mathf.Clamp01(dm * 2f));
+            GUI.Label(new Rect(cx - 150f, cy - 80f, 300f, 40f), "DODGED", promptStyle);
+            GUI.color = Color.white;
+        }
 
         if (Time.time < deathMsgUntil)
         {

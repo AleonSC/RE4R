@@ -413,7 +413,7 @@ public class RE4Pistol : MonoBehaviour
 
         GUI.Label(new Rect(16, 12, 900, 120),
             player.InputLocked
-                ? "WASD move · Shift sprint · S+Shift quick turn · R reload · Esc release mouse\nRMB aim + LMB fire · LMB (not aiming) knife slash · Space guard/parry (tap right before a hit = perfect) · F melee kick"
+                ? "WASD move · Shift sprint · S+Shift quick turn · R reload · Esc release mouse · C/Ctrl crouch (tap = dodge)\nRMB aim + LMB fire · LMB (not aiming) knife slash · Space guard/parry (tap right before a hit = perfect) · F melee kick"
                 : "Click to capture mouse", smallStyle);
     }
 

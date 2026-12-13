@@ -33,6 +33,8 @@ public static class GameInput
     public static bool EscapePressed => K != null && K.escapeKey.wasPressedThisFrame;
     public static bool Guard => K != null && K.spaceKey.isPressed;
     public static bool MeleePressed => K != null && K.fKey.wasPressedThisFrame;
+    public static bool Crouch => K != null && (K.cKey.isPressed || K.leftCtrlKey.isPressed);
+    public static bool CrouchPressed => K != null && (K.cKey.wasPressedThisFrame || K.leftCtrlKey.wasPressedThisFrame);
 #else
     public static Vector2 Move
     {
@@ -52,5 +54,7 @@ public static class GameInput
     public static bool EscapePressed => Input.GetKeyDown(KeyCode.Escape);
     public static bool Guard => Input.GetKey(KeyCode.Space);
     public static bool MeleePressed => Input.GetKeyDown(KeyCode.F);
+    public static bool Crouch => Input.GetKey(KeyCode.C) || Input.GetKey(KeyCode.LeftControl);
+    public static bool CrouchPressed => Input.GetKeyDown(KeyCode.C) || Input.GetKeyDown(KeyCode.LeftControl);
 #endif
 }

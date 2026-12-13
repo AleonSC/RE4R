@@ -34,6 +34,14 @@ public class RE4Target : MonoBehaviour
     public float attackCooldown = 2.2f;
     public int attackDamage = 20;
 
+    [Header("Grab (unblockable, crouch to dodge)")]
+    [Range(0f, 1f)] public float grabChance = 0.35f;
+    public float grabWindupTime = 1.1f;
+    public int grabDamage = 30;
+    [Tooltip("Last N seconds of the grab windup show the DODGE prompt.")]
+    public float dodgePromptWindow = 0.6f;
+    public float whiffRecoverTime = 1.4f;
+
     [Header("Stagger (seconds)")]
     public float headStagger = 1.6f;
     public float flinchTime = 0.35f;
@@ -44,10 +52,12 @@ public class RE4Target : MonoBehaviour
     public bool IsAlive => state != State.Dead;
     /// <summary>True when a melee kick prompt should appear.</summary>
     public bool CanBeMeleed => state == State.Stagger && vulnerable;
+    public bool DodgePromptActive => state == State.Windup && isGrab && stateUntil - Time.time <= dodgePromptWindow;
 
     State state = State.Active;
     float stateUntil, nextAttack;
-    bool vulnerable;
+    bool vulnerable, isGrab;
+    float currentWindup = 1f;
     int hp;
     Vector3 spawnPos;
     Quaternion spawnRot;
@@ -60,6 +70,7 @@ public class RE4Target : MonoBehaviour
     RE4Player player;
 
     static readonly Color Telegraph = new Color(1f, 0.45f, 0.05f);
+    static readonly Color GrabColor = new Color(1f, 0.08f, 0.08f);
     static readonly Color OpenColor = new Color(1f, 0.9f, 0.2f);
 
     public static RE4Target Create(Vector3 pos, float yaw, bool chase, Color skin, Color clothes)
@@ -210,9 +221,22 @@ public class RE4Target : MonoBehaviour
         state = State.Recover;
         stateUntil = Time.time + recoverTime;
         nextAttack = Time.time + attackCooldown;
-        armAngle = 35f; // snap the arms down: the swing
-        if (player && dist <= attackReach && Vector3.Angle(transform.forward, toPlayer) < 60f)
-            player.ReceiveAttack(this, attackDamage); // may call OnParried and change our state
+        if (isGrab)
+        {
+            armAngle = 0f; // lunge with arms out
+            transform.position += transform.forward * 0.5f;
+            if (player && dist <= attackReach + 0.5f && Vector3.Angle(transform.forward, toPlayer) < 60f)
+            {
+                var r = player.ReceiveAttack(this, grabDamage, blockable: false, dodgeable: true);
+                if (r == RE4Player.AttackResult.Dodged) stateUntil = Time.time + whiffRecoverTime; // whiffed, off balance
+            }
+        }
+        else
+        {
+            armAngle = 35f; // snap the arms down: the swing
+            if (player && dist <= attackReach && Vector3.Angle(transform.forward, toPlayer) < 60f)
+                player.ReceiveAttack(this, attackDamage); // may call OnParried and change our state
+        }
     }
 
     void Update()
@@ -241,7 +265,9 @@ public class RE4Target : MonoBehaviour
                     if (canAttack && dist < attackRange && now >= nextAttack && Vector3.Angle(transform.forward, toP) < 30f)
                     {
                         state = State.Windup;
-                        stateUntil = now + windupTime;
+                        isGrab = Random.value < grabChance;
+                        currentWindup = isGrab ? grabWindupTime : windupTime;
+                        stateUntil = now + currentWindup;
                     }
                 }
                 break;
@@ -249,11 +275,21 @@ public class RE4Target : MonoBehaviour
             case State.Windup:
             {
                 Turn(toP, 60f);
-                float p = 1f - (stateUntil - now) / windupTime;
-                armAngle = Mathf.Lerp(0f, -110f, Mathf.SmoothStep(0f, 1f, p));
+                float p = 1f - (stateUntil - now) / currentWindup;
+                if (isGrab)
+                {
+                    // Arms reach out low, red glow; prompt to dodge near the end.
+                    armAngle = Mathf.Lerp(0f, -15f, Mathf.SmoothStep(0f, 1f, p));
+                    tint = GrabColor;
+                    tint.a = stateUntil - now <= dodgePromptWindow ? 0.8f + 0.2f * Mathf.Sin(now * 30f) : p * 0.6f;
+                }
+                else
+                {
+                    armAngle = Mathf.Lerp(0f, -110f, Mathf.SmoothStep(0f, 1f, p));
+                    tint = Telegraph;
+                    tint.a = stateUntil - now < 0.25f ? 1f : p * 0.6f; // flare right before the hit = parry cue
+                }
                 armTarget = armAngle;
-                tint = Telegraph;
-                tint.a = stateUntil - now < 0.25f ? 1f : p * 0.6f; // flare right before the hit = parry cue
                 if (now >= stateUntil) Strike(toP, dist);
                 break;
             }
