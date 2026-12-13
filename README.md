@@ -77,3 +77,14 @@ Course is behind the spawn (quick turn: S + Shift).
 - Getting hit costs 20 HP; at 0 you respawn.
 
 All tuning values are public fields on `RE4Player`, `RE4Gun`, `RE4Knife` and `RE4Target`.
+
+## Zombies
+The villagers wear a detailed zombie body that `ZombieBuilder` generates entirely in code: lathed limbs, a sculpted head with sunken clouded eyes, rotted nose, teeth, hinged jaw and patchy hair, exposed ribs and forearm bone, a torn plaid shirt with real holes in the mesh, jeans and boots, plus painted skin/cloth textures with normal maps. Meshes and materials are built once and shared.
+
+`ZombieBody` animates it from the `RE4Target` AI (same combat rules as above):
+- Shambling walk with a dragged leg, idle sway and twitches, chewing jaw.
+- Swing windup: arms rear back overhead, eyes and body glow **orange**. Grab windup: hunches and reaches out low, glowing **red**.
+- Stagger: head snaps back, arms flail; glows **yellow** when open for a kick. Knockdown / death: falls back and goes limp.
+- Blood spray that splats on the ground, synthesised groans (no audio assets).
+
+Spawn more with `RE4Target.CreateZombie(position, yaw, variant)`; `variant` changes shirt colour, speed and size.

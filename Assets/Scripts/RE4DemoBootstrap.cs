@@ -148,9 +148,10 @@ public static class RE4DemoBootstrap
         for (int i = 0; i < 3; i++)
             RE4Target.Create(new Vector3(-8f, 0f, 20f + i * 1.5f), 180f, false, skin, new Color(0.3f, 0.45f, 0.3f));
 
-        // Villagers that shamble toward you
-        Vector3[] spots = { new Vector3(5f, 0f, 7f), new Vector3(-14f, 0f, 28f), new Vector3(10f, 0f, 32f), new Vector3(22f, 0f, 18f), new Vector3(-24f, 0f, 12f) };
-        foreach (var s in spots)
-            RE4Target.Create(s, 180f, true, skin, new Color(0.35f, 0.28f, 0.2f));
+        // Zombies that shamble toward you (villager AI wearing the procedural zombie body)
+        Vector3[] spots = { new Vector3(5f, 0f, 7f), new Vector3(-14f, 0f, 28f), new Vector3(10f, 0f, 32f), new Vector3(22f, 0f, 18f),
+                            new Vector3(-24f, 0f, 12f), new Vector3(-6f, 0f, -26f) };
+        for (int i = 0; i < spots.Length; i++)
+            RE4Target.CreateZombie(spots[i], 180f + i * 23f, i);
     }
 }

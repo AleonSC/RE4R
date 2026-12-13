@@ -1,0 +1,333 @@
+using UnityEngine;
+
+/// <summary>
+/// Procedural animation, telegraph glow, blood and groans for the zombie body built by ZombieBuilder.
+/// The brain is RE4Target (chase, swing/grab windups, parry, stagger, kick knockdown, death);
+/// this component only reads its state and poses the bones to match.
+/// </summary>
+public class ZombieBody : MonoBehaviour
+{
+    // pose channels (degrees, except HipsY in metres). A = right side, B = left side.
+    const int HipsY = 0, HipsZ = 1, HipsYaw = 2, SpX = 3, SpY = 4, SpZ = 5, NkX = 6, NkZ = 7, HdX = 8, HdY = 9, HdZ = 10, Jaw = 11,
+              ShAX = 12, ShAY = 13, ShAZ = 14, ElA = 15, HaA = 16, ShBX = 17, ShBY = 18, ShBZ = 19, ElB = 20, HaB = 21,
+              HpAX = 22, HpAZ = 23, KnA = 24, AnA = 25, HpBX = 26, HpBZ = 27, KnB = 28, AnB = 29, Curl = 30, N = 31;
+
+    RE4Target target;
+    ZombieRig rig;
+    Light glow;
+    Material[] eyeMats;
+    Color[] eyeEmis;
+    AudioSource voice;
+    static AudioClip groanClip;
+
+    RE4Target.State lastState;
+    float t, phase, stateT, flinch, nextGroan;
+    float wWalk, wSwing, wGrab, wStagger, wLimp;
+    Vector3 lastPos;
+    readonly float[] P = new float[N], Q = new float[N];
+
+    public void Init(RE4Target owner, ZombieRig bones, float timeOffset)
+    {
+        target = owner;
+        rig = bones;
+        t = timeOffset;
+        target.Damaged += OnDamaged;
+
+        // per-zombie eye materials so the telegraph colour can light up the eyes
+        var eyeRends = new System.Collections.Generic.List<Material>();
+        foreach (var e in rig.eyes)
+        {
+            var r = e.GetComponent<MeshRenderer>();
+            var ms = r.sharedMaterials;
+            for (int i = 0; i < ms.Length; i++) { ms[i] = new Material(ms[i]); eyeRends.Add(ms[i]); }
+            r.sharedMaterials = ms;
+        }
+        eyeMats = eyeRends.ToArray();
+        eyeEmis = new Color[eyeMats.Length];
+        for (int i = 0; i < eyeMats.Length; i++) eyeEmis[i] = eyeMats[i].HasProperty("_EmissionColor") ? eyeMats[i].GetColor("_EmissionColor") : Color.black;
+
+        glow = new GameObject("TelegraphGlow").AddComponent<Light>();
+        glow.transform.SetParent(rig.spine, false);
+        glow.transform.localPosition = new Vector3(0f, 0.45f, 0.35f);
+        glow.type = LightType.Point;
+        glow.range = 2.6f;
+        glow.shadows = LightShadows.None;
+        glow.enabled = false;
+
+        voice = gameObject.AddComponent<AudioSource>();
+        voice.spatialBlend = 1f;
+        voice.rolloffMode = AudioRolloffMode.Linear;
+        voice.minDistance = 2f;
+        voice.maxDistance = 28f;
+        voice.volume = 0.55f;
+        voice.playOnAwake = false;
+        if (!groanClip) groanClip = MakeGroan();
+        nextGroan = Time.time + Random.Range(1f, 6f);
+        lastPos = transform.position;
+    }
+
+    void OnDestroy() { if (target) target.Damaged -= OnDamaged; }
+
+    void OnDamaged(bool head, Vector3 dir)
+    {
+        var at = head ? rig.head.position : rig.spine.TransformPoint(new Vector3(0f, 0.3f, 0.12f));
+        Bleed(at, dir, head ? 14 : 8);
+        if (!head) flinch = 1f;
+        if (head || !target.IsAlive) Groan(target.IsAlive ? 1.25f : 0.7f);
+    }
+
+    // ------------------------------------------------------------------ animation
+    static float Ease(float x) { x = Mathf.Clamp01(x); return x * x * (3f - 2f * x); }
+    static void Blend(float[] a, float[] b, float w) { for (int i = 0; i < N; i++) a[i] = Mathf.Lerp(a[i], b[i], w); }
+    static float W(float w, bool on, float up, float down, float dt) => Mathf.MoveTowards(w, on ? 1f : 0f, dt * (on ? up : down));
+
+    void Update()
+    {
+        if (rig == null) return;
+        float dt = Time.deltaTime;
+        t += dt;
+
+        var st = target.CurrentState;
+        if (st != lastState) { lastState = st; stateT = 0f; if (st == RE4Target.State.Windup) Groan(target.IsGrabAttack ? 0.9f : 1.15f); }
+        else stateT += dt;
+
+        Vector3 d = transform.position - lastPos; d.y = 0f;
+        float speed = dt > 0f ? d.magnitude / dt : 0f;
+        lastPos = transform.position;
+        bool walking = st == RE4Target.State.Active && speed > 0.15f && speed < 3f;
+        if (walking) phase += dt * (2.2f + speed * 3.2f);
+
+        if (target.IsAlive && Time.time > nextGroan)
+        {
+            nextGroan = Time.time + Random.Range(3.5f, 8f);
+            Groan(Random.Range(0.85f, 1.05f));
+        }
+
+        float a = t;
+        float S(float f, float o = 0f) => Mathf.Sin(a * f + o);
+        float tw = (a % 4.7f) < 0.14f ? Mathf.Sin(a * 80f) * 4.5f : 0f;   // nervous twitch
+
+        // idle sway
+        P[HipsY] = 0.975f + S(1.6f) * 0.008f; P[HipsZ] = S(0.8f) * 2f; P[HipsYaw] = S(0.5f) * 3.4f;
+        P[SpX] = 11.5f + S(1.6f) * 1.2f; P[SpY] = -S(0.5f) * 3f; P[SpZ] = S(0.8f, 0.5f) * 3f;
+        P[NkX] = 7f + S(0.9f) * 3f; P[NkZ] = 6f + S(0.7f) * 4.6f;
+        P[HdX] = -3f + tw; P[HdY] = S(0.6f) * 8.6f + tw; P[HdZ] = 4.6f + tw * 0.5f;
+        P[Jaw] = 4f + 9f * (0.5f + 0.5f * S(2.3f));
+        P[ShAX] = -71.6f + S(1.1f) * 3.4f; P[ShAY] = 3f; P[ShAZ] = 7f; P[ElA] = -12.6f + S(1.3f) * 3f; P[HaA] = 26f;
+        P[ShBX] = -60f + S(1.1f, 1f) * 4f; P[ShBY] = -4.6f; P[ShBZ] = -10.3f; P[ElB] = -20f + S(1.2f, 2f) * 3f; P[HaB] = 34f;
+        P[HpAX] = -7f; P[HpAZ] = 2.3f; P[KnA] = 11.5f; P[AnA] = -4.6f;
+        P[HpBX] = 7f; P[HpBZ] = -2.9f; P[KnB] = 5.7f; P[AnB] = -12.6f;
+        P[Curl] = 0f;
+
+        // shambling walk with a dragged left leg
+        wWalk = W(wWalk, walking, 3f, 3f, dt);
+        if (wWalk > 0f)
+        {
+            System.Array.Copy(P, Q, N);
+            float ph = phase, sp = Mathf.Sin(ph), cp = Mathf.Cos(ph);
+            Q[HipsY] = 0.965f + 0.016f * Mathf.Cos(2f * ph);
+            Q[HipsYaw] += sp * 6f; Q[HipsZ] += sp * 4f; Q[SpY] -= sp * 7f; Q[SpX] += 6f;
+            Q[HpAX] = -24f * sp; Q[KnA] = 8f + 38f * Mathf.Max(0f, cp); Q[AnA] = -(Q[HpAX] + Q[KnA]) * 0.6f;
+            Q[HpBX] = 16f * sp; Q[KnB] = 6f + 16f * Mathf.Max(0f, -cp); Q[AnB] = -(Q[HpBX] + Q[KnB]) * 0.4f - 12f;
+            Q[ShAX] += Mathf.Sin(ph * 2f) * 4f; Q[ShBX] += Mathf.Sin(ph * 2f + 1f) * 4f;
+            Q[NkZ] += sp * 4f;
+            Blend(P, Q, wWalk);
+        }
+
+        // overhead swing: arms rear back during the windup (parry cue), slam down on the strike
+        bool swingWindup = st == RE4Target.State.Windup && !target.IsGrabAttack;
+        bool swingRecover = st == RE4Target.State.Recover && !target.IsGrabAttack;
+        wSwing = W(wSwing, swingWindup || swingRecover, 6f, 3f, dt);
+        if (wSwing > 0f)
+        {
+            System.Array.Copy(P, Q, N);
+            float k1 = swingWindup ? Ease(target.WindupProgress) : 1f, k2 = swingRecover ? Ease(stateT / 0.12f) : 0f;
+            float Mix(float idle, float raise, float strike) => Mathf.Lerp(Mathf.Lerp(idle, raise, k1), strike, k2);
+            Q[ShAX] = Mix(P[ShAX], -150f, -50f); Q[ShBX] = Mix(P[ShBX], -145f, -44f);
+            Q[ShAZ] = Mix(P[ShAZ], 18f, 4f); Q[ShBZ] = Mix(P[ShBZ], -18f, -4f);
+            Q[ElA] = Mix(P[ElA], -45f, -6f); Q[ElB] = Mix(P[ElB], -45f, -6f);
+            Q[SpX] = Mix(P[SpX], -6f, 34f); Q[HdX] = Mix(P[HdX], -18f, 14f); Q[NkX] = Mix(P[NkX], -4f, 12f);
+            Q[Jaw] = Mix(P[Jaw], 30f, 38f); Q[HipsY] = Mix(P[HipsY], 0.99f, 0.93f);
+            Q[HpAX] = Mix(P[HpAX], 6f, -30f); Q[KnA] = Mix(P[KnA], 6f, 30f); Q[HpBX] = Mix(P[HpBX], -4f, 18f);
+            Q[Curl] = Mix(0f, -20f, 30f);
+            Blend(P, Q, wSwing);
+        }
+
+        // grab: hunch and reach out low with clawing hands, then lunge
+        bool grabWindup = st == RE4Target.State.Windup && target.IsGrabAttack;
+        bool grabRecover = st == RE4Target.State.Recover && target.IsGrabAttack;
+        wGrab = W(wGrab, grabWindup || grabRecover, 6f, 2.5f, dt);
+        if (wGrab > 0f)
+        {
+            System.Array.Copy(P, Q, N);
+            float k1 = grabWindup ? Ease(target.WindupProgress) : 1f, k2 = grabRecover ? Ease(stateT / 0.15f) : 0f;
+            float Mix(float idle, float reach, float lunge) => Mathf.Lerp(Mathf.Lerp(idle, reach, k1), lunge, k2);
+            float claw = grabWindup ? Mathf.Sin(a * 14f) * 10f : 0f;
+            Q[ShAX] = Mix(P[ShAX], -70f, -95f); Q[ShBX] = Mix(P[ShBX], -70f, -95f);
+            Q[ShAZ] = Mix(P[ShAZ], 26f, 12f); Q[ShBZ] = Mix(P[ShBZ], -26f, -12f);
+            Q[ElA] = Mix(P[ElA], -30f, -5f) + claw; Q[ElB] = Mix(P[ElB], -30f, -5f) - claw;
+            Q[SpX] = Mix(P[SpX], 30f, 42f); Q[NkX] = Mix(P[NkX], -8f, -12f); Q[HdX] = Mix(P[HdX], -20f, -16f);
+            Q[Jaw] = Mix(P[Jaw], 34f, 40f); Q[HipsY] = Mix(P[HipsY], 0.9f, 0.88f);
+            Q[HpAX] = Mix(P[HpAX], -25f, -40f); Q[KnA] = Mix(P[KnA], 35f, 40f); Q[HpBX] = Mix(P[HpBX], 10f, 25f); Q[KnB] = Mix(P[KnB], 25f, 15f);
+            Q[Curl] = Mix(0f, 35f + claw * 2f, 50f);
+            Blend(P, Q, wGrab);
+        }
+
+        // stagger (headshot / parry): head snaps back, arms flail; when open for a kick it reels on its heels
+        bool stag = st == RE4Target.State.Stagger;
+        float stagAmt = target.IsOpen ? 1f : 0.35f;
+        wStagger = W(wStagger, stag, 9f, 3f, dt);
+        if (wStagger > 0f)
+        {
+            System.Array.Copy(P, Q, N);
+            float u = stateT;
+            Q[HdX] = -32f + Mathf.Sin(u * 9f) * 6f; Q[NkX] = -18f; Q[HdY] = 14f; Q[SpX] = -10f; Q[SpZ] = 9f + Mathf.Sin(u * 6f) * 5f;
+            Q[ShAX] = -135f + Mathf.Sin(u * 11f) * 22f; Q[ShAZ] = 30f; Q[ElA] = -55f;
+            Q[ShBX] = -25f + Mathf.Sin(u * 13f) * 18f; Q[ShBZ] = -35f; Q[ElB] = -30f;
+            Q[Jaw] = 30f; Q[HipsY] = 0.95f;
+            Q[HpAX] = -20f; Q[KnA] = 25f; Q[HpBX] = 15f; Q[KnB] = 18f; Q[Curl] = 30f;
+            Blend(P, Q, wStagger * stagAmt);
+        }
+
+        // knocked down or dead: go limp (the fall itself is RE4Target tipping the whole body back)
+        bool limp = st == RE4Target.State.Knockdown || st == RE4Target.State.Dead;
+        wLimp = W(wLimp, limp, 3f, 2f, dt);
+        if (wLimp > 0f)
+        {
+            System.Array.Copy(P, Q, N);
+            Q[HipsY] = 0.98f; Q[HipsZ] = 0f; Q[HipsYaw] = 0f; Q[SpX] = 0f; Q[SpY] = 0f; Q[SpZ] = 0f;
+            Q[NkX] = 0f; Q[NkZ] = 10f; Q[HdX] = 0f; Q[HdY] = 30f; Q[HdZ] = 10f; Q[Jaw] = 32f;
+            Q[ShAX] = -150f; Q[ShAZ] = 35f; Q[ElA] = -20f;
+            Q[ShBX] = -120f; Q[ShBZ] = -45f; Q[ElB] = -35f;
+            Q[HpAX] = -5f; Q[KnA] = 10f; Q[AnA] = 30f; Q[HpBX] = 3f; Q[KnB] = 4f; Q[AnB] = 30f; Q[Curl] = 35f;
+            if (st == RE4Target.State.Knockdown) { Q[HdX] = Mathf.Sin(a * 5f) * 8f; Q[Jaw] = 20f + Mathf.Sin(a * 6f) * 10f; }   // still writhing
+            Blend(P, Q, wLimp);
+        }
+
+        // body-shot / knife flinch (additive)
+        flinch = Mathf.MoveTowards(flinch, 0f, dt * 3.5f);
+        P[SpX] -= 12f * flinch; P[HdX] -= 10f * flinch; P[ShAX] += 18f * flinch; P[ShBX] += 14f * flinch; P[HipsY] -= 0.02f * flinch;
+
+        Apply(a);
+        Telegraph();
+    }
+
+    void Apply(float a)
+    {
+        rig.hips.localPosition = new Vector3(0f, P[HipsY], 0f);
+        rig.hips.localRotation = Quaternion.Euler(0f, P[HipsYaw], P[HipsZ]);
+        rig.spine.localRotation = Quaternion.Euler(P[SpX], P[SpY], P[SpZ]);
+        rig.neck.localRotation = Quaternion.Euler(P[NkX], 0f, P[NkZ]);
+        rig.head.localRotation = Quaternion.Euler(P[HdX], P[HdY], P[HdZ]);
+        rig.jaw.localRotation = Quaternion.Euler(P[Jaw], 0f, 0f);
+        rig.shA.localRotation = Quaternion.Euler(P[ShAX], P[ShAY], P[ShAZ]);
+        rig.elA.localRotation = Quaternion.Euler(P[ElA], 0f, 0f);
+        rig.handA.localRotation = Quaternion.Euler(P[HaA], 0f, 0f);
+        rig.shB.localRotation = Quaternion.Euler(P[ShBX], P[ShBY], P[ShBZ]);
+        rig.elB.localRotation = Quaternion.Euler(P[ElB], 0f, 0f);
+        rig.handB.localRotation = Quaternion.Euler(P[HaB], 0f, 8.6f);
+        rig.hipA.localRotation = Quaternion.Euler(P[HpAX], 0f, P[HpAZ]);
+        rig.kneeA.localRotation = Quaternion.Euler(P[KnA], 0f, 0f);
+        rig.ankleA.localRotation = Quaternion.Euler(P[AnA], 0f, 0f);
+        rig.hipB.localRotation = Quaternion.Euler(P[HpBX], 0f, P[HpBZ]);
+        rig.kneeB.localRotation = Quaternion.Euler(P[KnB], 0f, 0f);
+        rig.ankleB.localRotation = Quaternion.Euler(P[AnB], 0f, 0f);
+        for (int i = 0; i < rig.fingers.Count; i++)
+            rig.fingers[i].localRotation = Quaternion.Euler(rig.fingerBase[i] + P[Curl] + Mathf.Sin(a * 3.1f + i * 1.7f) * 4f, 0f, rig.fingerZ[i]);
+        for (int i = 0; i < rig.eyes.Count; i++)
+            rig.eyes[i].localRotation = Quaternion.Euler(Mathf.Sin(a * 0.29f) * 8f, Mathf.Sin(a * 0.37f + i) * 14f, 0f);
+    }
+
+    /// <summary>Shows RE4Target's telegraph colour as a glow on the body and in the eyes.</summary>
+    void Telegraph()
+    {
+        Color tint = target.Tint;
+        bool on = tint.a > 0.02f;
+        glow.enabled = on;
+        if (on) { glow.color = tint; glow.intensity = tint.a * 3f; }
+        for (int i = 0; i < eyeMats.Length; i++)
+            eyeMats[i].SetColor("_EmissionColor", Color.Lerp(eyeEmis[i], tint * 4f, on ? tint.a : 0f));
+    }
+
+    // ------------------------------------------------------------------ effects
+    void Bleed(Vector3 point, Vector3 dir, int count)
+    {
+        var mat = ZombieBuilder.BloodMaterial;
+        for (int i = 0; i < count; i++)
+        {
+            float s = Random.Range(0.012f, 0.03f);
+            var d = Prims.Make(PrimitiveType.Sphere, null, point, Vector3.one * s, mat, false);
+            d.name = "Blood";
+            d.AddComponent<BloodDrop>().vel = dir.normalized * Random.Range(0.5f, 2.5f) + Random.insideUnitSphere * 1.4f + Vector3.up * 0.8f;
+        }
+    }
+
+    void Groan(float pitch)
+    {
+        if (!voice || !groanClip) return;
+        voice.pitch = pitch * Random.Range(0.92f, 1.08f);
+        voice.PlayOneShot(groanClip);
+    }
+
+    /// <summary>Synthesises a wet, wobbling groan so the project needs no audio assets.</summary>
+    static AudioClip MakeGroan()
+    {
+        const int rate = 22050; int n = (int)(rate * 1.5f);
+        var data = new float[n];
+        var rnd = new System.Random(3);
+        float ph = 0f, lp = 0f, lp2 = 0f;
+        for (int i = 0; i < n; i++)
+        {
+            float t = i / (float)rate;
+            float f0 = 72f + 14f * Mathf.Sin(t * 6.3f * 2.6f) + 10f * Mathf.Sin(t * 1.7f) - 18f * t;
+            ph += f0 / rate; ph -= Mathf.Floor(ph);
+            float saw = ph * 2f - 1f;
+            float noise = (float)rnd.NextDouble() * 2f - 1f;
+            float src = saw * 0.8f + noise * 0.35f * (0.6f + 0.4f * Mathf.Sin(t * 31f));
+            lp += (src - lp) * 0.09f;      // throat
+            lp2 += (lp - lp2) * 0.25f;
+            float env = Mathf.Clamp01(t / 0.18f) * Mathf.Clamp01((1.5f - t) / 0.5f) * (0.75f + 0.25f * Mathf.Sin(t * 9f));
+            data[i] = Mathf.Clamp(lp2 * env * 1.6f, -1f, 1f);
+        }
+        var clip = AudioClip.Create("ZombieGroan", n, 1, rate, false);
+        clip.SetData(data, 0);
+        return clip;
+    }
+}
+
+/// <summary>Blood droplet: flies, falls, splats on the ground and fades.</summary>
+public class BloodDrop : MonoBehaviour
+{
+    public Vector3 vel;
+    float life = 8f;
+    bool landed;
+
+    void Update()
+    {
+        float dt = Time.deltaTime;
+        if (!landed)
+        {
+            vel += Vector3.down * 9.8f * dt;
+            Vector3 from = transform.position, p = from + vel * dt;
+            bool hitSurface = false;
+            if (vel.y < 0f && Physics.Raycast(from, vel.normalized, out var hit, vel.magnitude * dt + 0.01f, ~(1 << 2), QueryTriggerInteraction.Ignore)
+                && hit.collider.GetComponent<TargetHitbox>() == null)
+            {
+                p = hit.point + hit.normal * 0.003f;
+                hitSurface = true;
+            }
+            else if (p.y <= 0.004f) { p.y = 0.004f; hitSurface = true; }
+            transform.position = p;
+            if (hitSurface)
+            {
+                landed = true;
+                float s = transform.localScale.x * Random.Range(2.5f, 4f);
+                transform.localScale = new Vector3(s, 0.002f, s * Random.Range(1f, 1.8f));
+                transform.rotation = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
+            }
+        }
+        life -= dt;
+        if (life < 1f) transform.localScale *= Mathf.Max(0f, 1f - dt * 2f);
+        if (life <= 0f) Destroy(gameObject);
+    }
+}

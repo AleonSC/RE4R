@@ -11,7 +11,7 @@ using UnityEngine;
 public class RE4Target : MonoBehaviour
 {
     public enum HitType { Bullet, Knife, Kick }
-    enum State { Active, Windup, Recover, Stagger, Knockdown, Dead }
+    public enum State { Active, Windup, Recover, Stagger, Knockdown, Dead }
 
     public static readonly List<RE4Target> All = new List<RE4Target>();
 
@@ -54,6 +54,16 @@ public class RE4Target : MonoBehaviour
     public bool CanBeMeleed => state == State.Stagger && vulnerable;
     public bool DodgePromptActive => state == State.Windup && isGrab && stateUntil - Time.time <= dodgePromptWindow;
 
+    // Read by custom bodies (ZombieBody) to animate.
+    public State CurrentState => state;
+    public bool IsGrabAttack => isGrab;
+    public bool IsOpen => vulnerable;
+    public float WindupProgress => state == State.Windup ? Mathf.Clamp01(1f - (stateUntil - Time.time) / currentWindup) : 0f;
+    /// <summary>Telegraph colour (orange = swing, red = grab, yellow = open); alpha is strength.</summary>
+    public Color Tint { get; private set; }
+    /// <summary>Raised on every hit that lands: (headshot, direction).</summary>
+    public event System.Action<bool, Vector3> Damaged;
+
     State state = State.Active;
     float stateUntil, nextAttack;
     bool vulnerable, isGrab;
@@ -62,6 +72,7 @@ public class RE4Target : MonoBehaviour
     Vector3 spawnPos;
     Quaternion spawnRot;
     Transform visual;
+    bool customBody; // renderers are coloured by the body, not here
     readonly List<Transform> arms = new List<Transform>();
     Renderer[] rends;
     Color[] baseColors;
@@ -112,6 +123,25 @@ public class RE4Target : MonoBehaviour
         return t;
     }
 
+    /// <summary>Villager AI wearing the procedurally built zombie body (see ZombieBuilder / ZombieBody).</summary>
+    public static RE4Target CreateZombie(Vector3 pos, float yaw, int variant)
+    {
+        var root = new GameObject("Zombie");
+        root.transform.SetPositionAndRotation(pos, Quaternion.Euler(0f, yaw, 0f));
+        var t = root.AddComponent<RE4Target>();
+        t.chasePlayer = true;
+        t.maxHealth = 8;
+        t.customBody = true;
+        t.visual = new GameObject("Visual").transform;
+        t.visual.SetParent(root.transform, false);
+        var rnd = new System.Random(variant * 7919 + 13);
+        t.moveSpeed *= 0.75f + 0.3f * (float)rnd.NextDouble();
+        t.visual.localScale = Vector3.one * (0.95f + 0.1f * (float)rnd.NextDouble());
+        var rig = ZombieBuilder.Build(t.visual, t, variant);
+        root.AddComponent<ZombieBody>().Init(t, rig, (float)rnd.NextDouble() * 50f);
+        return t;
+    }
+
     void OnEnable() => All.Add(this);
     void OnDisable() => All.Remove(this);
 
@@ -120,7 +150,7 @@ public class RE4Target : MonoBehaviour
         spawnPos = transform.position;
         spawnRot = transform.rotation;
         if (!visual) visual = transform;
-        rends = visual.GetComponentsInChildren<Renderer>();
+        rends = customBody ? new Renderer[0] : visual.GetComponentsInChildren<Renderer>();
         baseColors = new Color[rends.Length];
         for (int i = 0; i < rends.Length; i++) baseColors[i] = rends[i].material.color;
         hitboxes = visual.GetComponentsInChildren<Collider>();
@@ -142,6 +172,7 @@ public class RE4Target : MonoBehaviour
         if (!IsAlive) return;
         hp -= damage;
         flash = 1f;
+        Damaged?.Invoke(head, dir);
         if (hp <= 0) { Die(); return; }
         if (state == State.Knockdown) return;
 
@@ -175,6 +206,7 @@ public class RE4Target : MonoBehaviour
         Vector3 flat = Flat(dir);
         hp -= damage;
         flash = 1f;
+        Damaged?.Invoke(false, dir);
         transform.position += flat * 1.2f;
         transform.rotation = Quaternion.LookRotation(-flat); // fall away from the player
         if (hp <= 0) { Die(); return; }
@@ -346,6 +378,7 @@ public class RE4Target : MonoBehaviour
         visual.localRotation = Quaternion.Euler(-85f * fall - tilt, 0f, sway);
 
         flash = Mathf.MoveTowards(flash, 0f, dt * 6f);
+        Tint = tint;
         for (int i = 0; i < rends.Length; i++)
         {
             Color c = Color.Lerp(baseColors[i], tint, tint.a);
