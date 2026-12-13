@@ -6,7 +6,7 @@ First-person controller + handgun with RE4 Remake–style movement and aiming, o
 1. Open this folder in Unity Hub (made for Unity 6; 2022.3+ should work).
 2. Open any empty scene and press **Play**. `RE4DemoBootstrap` builds the level, player, gun and targets in code.
 
-To use in your own scene: add a GameObject with `CharacterController` + `RE4Player`, then add `RE4Pistol` and `RE4Knife` to its camera.
+To use in your own scene: add a GameObject with `CharacterController` + `RE4Player`, then add `RE4Gun` (one per weapon, pick a Kind), `RE4WeaponSwitcher` and `RE4Knife` to its camera.
 
 ## Controls
 | Input | Action |
@@ -17,6 +17,7 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 | RMB (hold) | Aim (slow walk, zoom, laser) |
 | LMB | Fire (only while aiming) |
 | R | Reload |
+| 1 / 2 / mouse wheel | Switch pistol / shotgun |
 | LMB (not aiming) | Knife slash (tap up to 3× for a combo) |
 | Space (hold) | Knife guard / parry |
 | F | Melee kick (when prompted) |
@@ -29,6 +30,12 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 - Reticle starts wide and **focuses** while you hold still; moving, turning and firing widen it. Shots land randomly inside the circle. It turns red when fully focused.
 - Laser sight with a wobbling dot, camera recoil, 10-round mag.
 - Headshots stagger targets; body shots flinch.
+
+## Shotgun (W-870 style)
+- Pump action (~1 shot/s), 5 shells, reloads one shell at a time — aim to interrupt the reload.
+- 9 pellets land inside the wide reticle; damage falls off hard past ~4 m.
+- Point-blank (5+ pellets within 4.5 m) **knocks enemies down**. 2+ pellets **staggers them open** for a kick, even mid-windup.
+- No laser; reticle is centered.
 
 ## Knife & parry
 - Villagers walk up, raise their arms (glowing orange), then swing. Body shots won't interrupt the windup.
@@ -44,4 +51,4 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 
 - Getting hit costs 20 HP; at 0 you respawn.
 
-All tuning values are public fields on `RE4Player`, `RE4Pistol`, `RE4Knife` and `RE4Target`.
+All tuning values are public fields on `RE4Player`, `RE4Gun`, `RE4Knife` and `RE4Target`.

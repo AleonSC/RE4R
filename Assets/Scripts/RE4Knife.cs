@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// RE4 Remake–style knife + melee. Put on the player camera next to RE4Pistol.
+/// RE4 Remake–style knife + melee. Put on the player camera next to the RE4Gun(s).
 /// - LMB (not aiming): slash. Chain up to 3 (right slash, left slash, stab).
 /// - Hold Space: guard. Getting hit while guarding = parry (costs durability).
 ///   Pressing guard within <see cref="perfectWindow"/> of the hit = PERFECT parry:

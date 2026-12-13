@@ -183,6 +183,14 @@ public class RE4Target : MonoBehaviour
         vulnerable = false;
     }
 
+    /// <summary>Shotgun-style stagger: ignores windup super armor and leaves the enemy open for a kick.</summary>
+    public void HeavyStagger(Vector3 dir)
+    {
+        if (!IsAlive || state == State.Knockdown) return;
+        Stagger(headStagger, true);
+        transform.position += Flat(dir) * 0.4f;
+    }
+
     void Stagger(float time, bool open)
     {
         state = State.Stagger;

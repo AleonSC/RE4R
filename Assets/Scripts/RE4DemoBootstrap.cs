@@ -91,7 +91,9 @@ public static class RE4DemoBootstrap
         cc.radius = 0.35f;
         cc.center = new Vector3(0f, 0.9f, 0f);
         var player = go.AddComponent<RE4Player>();
-        player.Cam.gameObject.AddComponent<RE4Pistol>();
+        RE4Gun.Add(player.Cam.gameObject, RE4Gun.Kind.Pistol);
+        RE4Gun.Add(player.Cam.gameObject, RE4Gun.Kind.Shotgun);
+        player.Cam.gameObject.AddComponent<RE4WeaponSwitcher>();
         player.Cam.gameObject.AddComponent<RE4Knife>();
     }
 
