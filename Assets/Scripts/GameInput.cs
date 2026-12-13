@@ -38,6 +38,7 @@ public static class GameInput
     public static int WeaponSlotPressed =>
         K == null ? -1 : K.digit1Key.wasPressedThisFrame ? 0 : K.digit2Key.wasPressedThisFrame ? 1 : K.digit3Key.wasPressedThisFrame ? 2 : -1;
     public static float Scroll => M == null ? 0f : M.scroll.ReadValue().y;
+    public static bool DashPressed => K != null && K.qKey.wasPressedThisFrame;
     public static bool CrouchPressed => K != null && (K.cKey.wasPressedThisFrame || K.leftCtrlKey.wasPressedThisFrame);
 #else
     public static Vector2 Move
@@ -63,6 +64,7 @@ public static class GameInput
     public static int WeaponSlotPressed =>
         Input.GetKeyDown(KeyCode.Alpha1) ? 0 : Input.GetKeyDown(KeyCode.Alpha2) ? 1 : Input.GetKeyDown(KeyCode.Alpha3) ? 2 : -1;
     public static float Scroll => Input.mouseScrollDelta.y;
+    public static bool DashPressed => Input.GetKeyDown(KeyCode.Q);
     public static bool CrouchPressed => Input.GetKeyDown(KeyCode.C) || Input.GetKeyDown(KeyCode.LeftControl);
 #endif
 }

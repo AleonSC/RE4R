@@ -322,6 +322,9 @@ public class RE4Gun : MonoBehaviour
 
         drawBlend = Mathf.MoveTowards(drawBlend, 1f, dt / drawTime);
 
+        // Dashing interrupts a reload.
+        if (IsReloading && player.IsDashing) IsReloading = false;
+
         // Shell-by-shell reload is interrupted by aiming.
         if (IsReloading && reloadPerShell && player.IsAiming && Ammo > 0) IsReloading = false;
 
@@ -343,6 +346,7 @@ public class RE4Gun : MonoBehaviour
             target = Mathf.Min(target, maxSpread);
             float rate = spread > target ? focusRate : 12f;
             spread = Mathf.Lerp(spread, target, 1f - Mathf.Exp(-rate * dt));
+            if (player.PerfectFocusActive) spread = minSpread; // RE3R perfect-dodge payoff
         }
 
         // ---- Aim direction with wobble ----
@@ -659,7 +663,7 @@ public class RE4Gun : MonoBehaviour
 
         GUI.Label(new Rect(16, 12, 1000, 120),
             player.InputLocked
-                ? "WASD move · Shift sprint · S+Shift quick turn · R reload · 1/2 or wheel switch weapon · C/Ctrl crouch (tap = dodge) · Esc release mouse\n" +
+                ? "WASD move · Shift sprint · S+Shift quick turn · R reload · 1/2 or wheel switch weapon · C/Ctrl crouch (tap = dodge) · Q dash · Esc release mouse\n" +
                   "RMB aim + LMB fire · LMB (not aiming) knife slash · Space guard/parry (tap right before a hit = perfect) · F melee kick"
                 : "Click to capture mouse", smallStyle);
     }

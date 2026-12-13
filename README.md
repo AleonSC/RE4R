@@ -22,6 +22,7 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 | Space (hold) | Knife guard / parry |
 | F | Melee kick (when prompted) |
 | C / Ctrl | Crouch (hold) / dodge (tap) |
+| Q | Dash (RE3R-style) |
 | Esc / Click | Release / capture mouse |
 
 ## RE4R feel
@@ -36,6 +37,11 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 - 9 pellets land inside the wide reticle; damage falls off hard past ~4 m.
 - Point-blank (5+ pellets within 4.5 m) **knocks enemies down**. 2+ pellets **staggers them open** for a kick, even mid-windup.
 - No laser; reticle is centered.
+
+## Dash (RE3R-style)
+- **Q** bursts ~2.6 m in your movement direction (backwards with no input). Can't aim mid-dash; 0.6 s cooldown.
+- **Perfect dodge:** if an attack (any kind, even a grab) lands within 0.2 s of starting the dash, it misses, time slows, and your reticle snaps to full focus for 1.5 s — line up the counter-headshot.
+- A mistimed dash only helps if it carries you out of reach.
 
 ## Knife & parry
 - Villagers walk up, raise their arms (glowing orange), then swing. Body shots won't interrupt the windup.
