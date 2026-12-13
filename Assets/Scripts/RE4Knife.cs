@@ -5,7 +5,7 @@ using UnityEngine;
 /// <summary>
 /// RE4 Remake–style knife + melee. Put on the player camera next to the RE4Gun(s).
 /// - LMB (not aiming): slash. Chain up to 3 (right slash, left slash, stab).
-/// - Hold Space: guard. Getting hit while guarding = parry (costs durability).
+/// - Hold V: guard. Getting hit while guarding = parry (costs durability).
 ///   Pressing guard within <see cref="perfectWindow"/> of the hit = PERFECT parry:
 ///   brief slow-mo, cheap on durability, enemy is left wide open.
 /// - F: melee kick on an open enemy (after a headshot or perfect parry). Knocks down everyone in front.
@@ -155,13 +155,14 @@ public class RE4Knife : MonoBehaviour
         }
 
         // ---- Guard ----
-        bool wantGuard = input && GameInput.Guard && !IsBroken && !kicking && !slashing && !player.IsQuickTurning;
+        bool parkourBusy = player.Parkour && player.Parkour.BlocksAim;
+        bool wantGuard = input && GameInput.Guard && !IsBroken && !kicking && !slashing && !player.IsQuickTurning && !parkourBusy;
         if (wantGuard && !IsGuarding) guardStart = now;
         IsGuarding = wantGuard;
 
         // ---- Slash ----
         bool slashPressed = input && GameInput.FirePressed && !GameInput.Aim && !player.IsAiming
-                            && !player.JustLockedCursor && !kicking && !IsGuarding && !IsBroken;
+                            && !player.JustLockedCursor && !kicking && !IsGuarding && !IsBroken && !parkourBusy;
         if (slashPressed)
         {
             if (!slashing)

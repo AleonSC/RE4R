@@ -224,6 +224,9 @@ public class RE4Target : MonoBehaviour
         transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(dir), degPerSec * Time.deltaTime);
     }
 
+    /// <summary>Can't hit a player standing on a rooftop.</summary>
+    bool SameLevel() => player && Mathf.Abs(player.transform.position.y - transform.position.y) < 1.2f;
+
     void Strike(Vector3 toPlayer, float dist)
     {
         state = State.Recover;
@@ -233,7 +236,7 @@ public class RE4Target : MonoBehaviour
         {
             armAngle = 0f; // lunge with arms out
             transform.position += transform.forward * 0.5f;
-            if (player && dist <= attackReach + 0.5f && Vector3.Angle(transform.forward, toPlayer) < 60f)
+            if (player && dist <= attackReach + 0.5f && SameLevel() && Vector3.Angle(transform.forward, toPlayer) < 60f)
             {
                 var r = player.ReceiveAttack(this, grabDamage, blockable: false, dodgeable: true);
                 if (r == RE4Player.AttackResult.Dodged) stateUntil = Time.time + whiffRecoverTime; // whiffed, off balance
@@ -242,7 +245,7 @@ public class RE4Target : MonoBehaviour
         else
         {
             armAngle = 35f; // snap the arms down: the swing
-            if (player && dist <= attackReach && Vector3.Angle(transform.forward, toPlayer) < 60f)
+            if (player && dist <= attackReach && SameLevel() && Vector3.Angle(transform.forward, toPlayer) < 60f)
                 player.ReceiveAttack(this, attackDamage); // may call OnParried and change our state
         }
     }

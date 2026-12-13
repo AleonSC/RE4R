@@ -778,7 +778,8 @@ public class RE4Gun : MonoBehaviour
         GUI.Label(new Rect(16, 12, 1000, 120),
             player.InputLocked
                 ? "WASD move · Shift sprint · S+Shift quick turn · R reload · 1/2/3 or wheel switch weapon · C/Ctrl crouch (tap = dodge) · Q dash · Esc release mouse\n" +
-                  "RMB aim + LMB fire · LMB (not aiming) knife slash · Space guard/parry (tap right before a hit = perfect) · F melee kick"
+                  "RMB aim + LMB fire · LMB (not aiming) knife slash · V guard/parry (tap right before a hit = perfect) · F melee kick\n" +
+                  "PARKOUR: Space jump / climb / vault · hold Space in air to grab ledges · run along a wall to wall-run, Space to wall-jump · C while sprinting = slide · C before landing = safety roll"
                 : "Click to capture mouse", smallStyle);
     }
 

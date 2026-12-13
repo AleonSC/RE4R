@@ -19,7 +19,8 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 | R | Reload |
 | 1 / 2 / 3 / mouse wheel | Switch pistol / shotgun / sniper (wheel zooms while scoped) |
 | LMB (not aiming) | Knife slash (tap up to 3× for a combo) |
-| Space (hold) | Knife guard / parry |
+| V (hold) | Knife guard / parry |
+| Space | Jump / climb / vault (parkour) |
 | F | Melee kick (when prompted) |
 | C / Ctrl | Crouch (hold) / dodge (tap) |
 | Q | Dash (RE3R-style) |
@@ -50,10 +51,21 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 - **Perfect dodge:** if an attack (any kind, even a grab) lands within 0.2 s of starting the dash, it misses, time slows, and your reticle snaps to full focus for 1.5 s — line up the counter-headshot.
 - A mistimed dash only helps if it carries you out of reach.
 
+## Parkour (Dying Light 2 style)
+Course is behind the spawn (quick turn: S + Shift).
+- **Jump** (Space) with coyote time and input buffering; sprint-jumps carry momentum, air control is low.
+- **Climb / mantle:** jump at a ledge up to ~2.3 m above your feet. Holding Space in the air grabs ledges as they come into reach.
+- **Vault:** sprint + Space at a low, thin wall (orange) to hop over without losing speed.
+- **Wall climb boost:** hold Space + forward into a tall wall while airborne for one extra kick upward.
+- **Wall run:** be airborne at speed next to a wall while holding forward. **Space** to wall-jump off (chain between the parallel walls).
+- **Slide:** C/Ctrl while sprinting. Space during a slide to slide-jump.
+- **Landing:** falls over ~9 m/s are a hard landing (slowdown); over ~14 m/s also hurt. Press **C just before landing** for a **safety roll** that cancels both — try it off the 8 m tower.
+- Enemies can't hit you on a rooftop.
+
 ## Knife & parry
 - Villagers walk up, raise their arms (glowing orange), then swing. Body shots won't interrupt the windup.
-- Hold **Space** when the swing lands = **parry** (pushes you back, costs knife durability).
-- Press Space within **0.2 s** of the hit (when the glow flares) = **perfect parry**: slow-mo, little durability lost, and the enemy is left wide open.
+- Hold **V** when the swing lands = **parry** (pushes you back, costs knife durability).
+- Press V within **0.2 s** of the hit (when the glow flares) = **perfect parry**: slow-mo, little durability lost, and the enemy is left wide open.
 - Open enemies (after a perfect parry or a headshot) glow yellow and show **[F] KICK**. The kick knocks down everyone in front of you.
 - If the knife hits 0 durability it breaks; in this demo it repairs itself after 10 s.
 ## Crouch dodge

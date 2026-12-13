@@ -31,7 +31,9 @@ public static class GameInput
     public static bool Sprint => K != null && K.leftShiftKey.isPressed;
     public static bool SprintPressed => K != null && K.leftShiftKey.wasPressedThisFrame;
     public static bool EscapePressed => K != null && K.escapeKey.wasPressedThisFrame;
-    public static bool Guard => K != null && K.spaceKey.isPressed;
+    public static bool Guard => K != null && K.vKey.isPressed;
+    public static bool Jump => K != null && K.spaceKey.isPressed;
+    public static bool JumpPressed => K != null && K.spaceKey.wasPressedThisFrame;
     public static bool MeleePressed => K != null && K.fKey.wasPressedThisFrame;
     public static bool Crouch => K != null && (K.cKey.isPressed || K.leftCtrlKey.isPressed);
     /// <summary>0-based slot of a number key pressed this frame, or -1.</summary>
@@ -57,7 +59,9 @@ public static class GameInput
     public static bool Sprint => Input.GetKey(KeyCode.LeftShift);
     public static bool SprintPressed => Input.GetKeyDown(KeyCode.LeftShift);
     public static bool EscapePressed => Input.GetKeyDown(KeyCode.Escape);
-    public static bool Guard => Input.GetKey(KeyCode.Space);
+    public static bool Guard => Input.GetKey(KeyCode.V);
+    public static bool Jump => Input.GetKey(KeyCode.Space);
+    public static bool JumpPressed => Input.GetKeyDown(KeyCode.Space);
     public static bool MeleePressed => Input.GetKeyDown(KeyCode.F);
     public static bool Crouch => Input.GetKey(KeyCode.C) || Input.GetKey(KeyCode.LeftControl);
     /// <summary>0-based slot of a number key pressed this frame, or -1.</summary>
