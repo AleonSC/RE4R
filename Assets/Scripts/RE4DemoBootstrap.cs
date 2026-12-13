@@ -114,6 +114,15 @@ public static class RE4DemoBootstrap
         Block(new Vector3(-14f, 2f, -30f), new Vector3(0.5f, 4f, 16f), concrete);
         Block(new Vector3(-18.5f, 2f, -30f), new Vector3(0.5f, 4f, 16f), concrete);
         Box(-16.25f, -39.5f, 5f, 3.2f, 3f, brick);  // ledge at the end of the walls
+
+        // Grapple swing frames: tall posts with a crossbar to hook onto
+        var steel = Prims.Lit(new Color(0.3f, 0.32f, 0.36f));
+        foreach (float z in new[] { -28f, -40f, -52f })
+        {
+            Block(new Vector3(-3f, 5f, z), new Vector3(0.4f, 10f, 0.4f), steel);
+            Block(new Vector3(3f, 5f, z), new Vector3(0.4f, 10f, 0.4f), steel);
+            Block(new Vector3(0f, 10f, z), new Vector3(6.4f, 0.4f, 0.4f), steel);
+        }
     }
 
     static void SpawnPlayer()

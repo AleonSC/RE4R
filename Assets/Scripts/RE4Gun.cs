@@ -779,7 +779,7 @@ public class RE4Gun : MonoBehaviour
             player.InputLocked
                 ? "WASD move · Shift sprint · S+Shift quick turn · R reload · 1/2/3 or wheel switch weapon · C/Ctrl crouch (tap = dodge) · Q dash · Esc release mouse\n" +
                   "RMB aim + LMB fire · LMB (not aiming) knife slash · V guard/parry (tap right before a hit = perfect) · F melee kick\n" +
-                  "PARKOUR: Space jump / climb / vault · hold Space in air to grab ledges · run along a wall to wall-run, Space to wall-jump · C while sprinting = slide · C before landing = safety roll"
+                  "PARKOUR: Space jump / climb / vault · hold Space in air to grab ledges · run along a wall to wall-run, Space to wall-jump · C while sprinting = slide · C before landing = safety roll · hold E = grappling hook (green marker = in range)"
                 : "Click to capture mouse", smallStyle);
     }
 

@@ -21,6 +21,7 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 | LMB (not aiming) | Knife slash (tap up to 3× for a combo) |
 | V (hold) | Knife guard / parry |
 | Space | Jump / climb / vault (parkour) |
+| E (hold) | Grappling hook |
 | F | Melee kick (when prompted) |
 | C / Ctrl | Crouch (hold) / dodge (tap) |
 | Q | Dash (RE3R-style) |
@@ -60,6 +61,7 @@ Course is behind the spawn (quick turn: S + Shift).
 - **Wall run:** be airborne at speed next to a wall while holding forward. **Space** to wall-jump off (chain between the parallel walls).
 - **Slide:** C/Ctrl while sprinting. Space during a slide to slide-jump.
 - **Landing:** falls over ~9 m/s are a hard landing (slowdown); over ~14 m/s also hurt. Press **C just before landing** for a **safety roll** that cancels both — try it off the 8 m tower.
+- **Grappling hook (hold E):** a green marker appears when the crosshair is on a surface within 28 m that's above you. The rope reels you in, then you swing; steer with WASD. Let go of E to fly off with your momentum, or press Space to jump off with a boost. Three steel swing frames line the course; rooftops work too.
 - Enemies can't hit you on a rooftop.
 
 ## Knife & parry

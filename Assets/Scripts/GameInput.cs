@@ -34,6 +34,8 @@ public static class GameInput
     public static bool Guard => K != null && K.vKey.isPressed;
     public static bool Jump => K != null && K.spaceKey.isPressed;
     public static bool JumpPressed => K != null && K.spaceKey.wasPressedThisFrame;
+    public static bool Grapple => K != null && K.eKey.isPressed;
+    public static bool GrapplePressed => K != null && K.eKey.wasPressedThisFrame;
     public static bool MeleePressed => K != null && K.fKey.wasPressedThisFrame;
     public static bool Crouch => K != null && (K.cKey.isPressed || K.leftCtrlKey.isPressed);
     /// <summary>0-based slot of a number key pressed this frame, or -1.</summary>
@@ -62,6 +64,8 @@ public static class GameInput
     public static bool Guard => Input.GetKey(KeyCode.V);
     public static bool Jump => Input.GetKey(KeyCode.Space);
     public static bool JumpPressed => Input.GetKeyDown(KeyCode.Space);
+    public static bool Grapple => Input.GetKey(KeyCode.E);
+    public static bool GrapplePressed => Input.GetKeyDown(KeyCode.E);
     public static bool MeleePressed => Input.GetKeyDown(KeyCode.F);
     public static bool Crouch => Input.GetKey(KeyCode.C) || Input.GetKey(KeyCode.LeftControl);
     /// <summary>0-based slot of a number key pressed this frame, or -1.</summary>

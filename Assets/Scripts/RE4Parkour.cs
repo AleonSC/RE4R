@@ -10,6 +10,8 @@ using UnityEngine;
 /// - Slide: crouch while sprinting.
 /// - Landing: big falls cause a hard landing (slowdown) or damage. Press crouch just before
 ///   touching down for a safety roll that cancels both.
+/// - Grappling hook (hold E while looking at a surface in range): reels you in, then you swing on
+///   the rope. Steer with WASD, let go of E to fly off with your momentum, Space to jump off with a boost.
 /// RE4Player calls <see cref="Tick"/> once per frame from its movement step.
 /// </summary>
 [RequireComponent(typeof(RE4Player))]
@@ -49,6 +51,22 @@ public class RE4Parkour : MonoBehaviour
     public float slideEndSpeed = 3f;
     public float slideTime = 0.9f;
 
+    [Header("Grappling Hook")]
+    public float hookRange = 28f;
+    [Tooltip("Anchor must be at least this far above your feet.")]
+    public float hookMinHeight = 1.5f;
+    public float hookTravelSpeed = 70f;
+    [Tooltip("The rope reels in to this fraction of its starting length...")]
+    public float hookReelFraction = 0.7f;
+    [Tooltip("...but never shorter than this.")]
+    public float hookMinRope = 3f;
+    public float hookReelSpeed = 7f;
+    public float swingAcceleration = 9f;
+    public float hookMaxSpeed = 24f;
+    public float hookJumpBoost = 5f;
+    public float hookMaxTime = 6f;
+    public float hookCooldown = 0.8f;
+
     [Header("Landing")]
     public float hardLandingSpeed = 9f;
     public float fallDamageSpeed = 14f;
@@ -56,7 +74,7 @@ public class RE4Parkour : MonoBehaviour
     public float rollBufferTime = 0.4f;
     public float rollTime = 0.55f;
 
-    public enum Move { None, Climbing, Vaulting, WallRunning, Sliding, Rolling }
+    public enum Move { None, Climbing, Vaulting, WallRunning, Sliding, Rolling, Grappling }
     public enum Control { Normal, NoGravity, Override }
 
     public Move State { get; private set; }
@@ -66,6 +84,7 @@ public class RE4Parkour : MonoBehaviour
     public float CameraPitch { get; private set; }
     public float CameraRoll { get; private set; }
     public float EyeOffset { get; private set; }
+    public bool HookTargetValid { get; private set; }
 
     const int Mask = ~(1 << 2); // everything but Ignore Raycast (the player)
 
@@ -87,6 +106,13 @@ public class RE4Parkour : MonoBehaviour
     Vector3 slideDir, rollDir;
     float slideStart, rollStart, rollSpeed;
 
+    // Grappling hook
+    Vector3 hookTarget, anchor, swingVel;
+    float hookFiredAt, hookTravelTime, ropeLength, ropeTarget, grappleStart, groundedSince, hookReadyAt;
+    bool hookAttached;
+    LineRenderer rope;
+    Transform hookHead;
+
     float landDip;
     string popup;
     float popupUntil;
@@ -96,6 +122,18 @@ public class RE4Parkour : MonoBehaviour
     {
         player = GetComponent<RE4Player>();
         cc = GetComponent<CharacterController>();
+
+        rope = new GameObject("GrappleRope").AddComponent<LineRenderer>();
+        rope.sharedMaterial = Prims.Unlit(new Color(0.15f, 0.13f, 0.1f));
+        rope.positionCount = 2;
+        rope.startWidth = 0.012f;
+        rope.endWidth = 0.02f;
+        rope.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        rope.enabled = false;
+        hookHead = Prims.Make(PrimitiveType.Cube, null, Vector3.zero, new Vector3(0.08f, 0.08f, 0.14f),
+                              Prims.Lit(new Color(0.4f, 0.4f, 0.42f)), false).transform;
+        hookHead.name = "GrappleHook";
+        hookHead.gameObject.SetActive(false);
     }
 
     // ------------------------------------------------------------------ main step
@@ -104,6 +142,7 @@ public class RE4Parkour : MonoBehaviour
     {
         Control c = TickInner(move, ref planarVel, ref vy, dt);
         UpdateCameraFx(dt);
+        UpdateRope();
         return c;
     }
 
@@ -122,6 +161,12 @@ public class RE4Parkour : MonoBehaviour
         if (grounded && !prevGrounded && State != Move.Climbing && State != Move.Vaulting) OnLand(-vy, ref planarVel);
         prevGrounded = grounded;
 
+        // Grappling hook: fire at whatever the crosshair is on
+        UpdateHookTarget();
+        if (input && GameInput.GrapplePressed && HookTargetValid && !player.ActionLocked
+            && State != Move.Climbing && State != Move.Vaulting && State != Move.Grappling)
+            FireHook();
+
         switch (State)
         {
             case Move.Climbing:
@@ -133,6 +178,8 @@ public class RE4Parkour : MonoBehaviour
                 return TickSlide(jumpBuffered, grounded, ref planarVel, ref vy, dt);
             case Move.Rolling:
                 return TickRoll(ref planarVel);
+            case Move.Grappling:
+                return TickGrapple(move, jumpBuffered, grounded, ref planarVel, ref vy, dt);
         }
 
         if (!input || player.ActionLocked) return Control.Normal;
@@ -445,6 +492,114 @@ public class RE4Parkour : MonoBehaviour
             player.TakeDamage(Mathf.RoundToInt((impact - fallDamageSpeed) * fallDamagePerMetrePerSecond));
     }
 
+    // ------------------------------------------------------------------ grappling hook
+
+    Vector3 ChestPos => transform.position + Vector3.up * 1.3f;
+    Vector3 HandPos => player.Cam.transform.TransformPoint(new Vector3(-0.22f, -0.25f, 0.35f));
+
+    void UpdateHookTarget()
+    {
+        HookTargetValid = false;
+        if (State == Move.Grappling || Time.time < hookReadyAt || player.IsAiming) return;
+        Transform cam = player.Cam.transform;
+        if (Physics.Raycast(cam.position, cam.forward, out var h, hookRange, Mask, QueryTriggerInteraction.Ignore)
+            && !IsEnemy(h.collider) && h.point.y > transform.position.y + hookMinHeight)
+        {
+            HookTargetValid = true;
+            hookTarget = h.point;
+        }
+    }
+
+    void FireHook()
+    {
+        State = Move.Grappling;
+        anchor = hookTarget;
+        hookAttached = false;
+        hookFiredAt = Time.time;
+        hookTravelTime = Vector3.Distance(HandPos, anchor) / hookTravelSpeed;
+    }
+
+    void DetachHook()
+    {
+        State = Move.None;
+        hookAttached = false;
+        hookReadyAt = Time.time + hookCooldown;
+    }
+
+    Control TickGrapple(Vector2 move, bool jumpBuffered, bool grounded, ref Vector3 planarVel, ref float vy, float dt)
+    {
+        float now = Time.time;
+        if (!(player.InputLocked && GameInput.Grapple)) { DetachHook(); return Control.Normal; } // let go: keep momentum
+
+        if (!hookAttached)
+        {
+            if (now - hookFiredAt < hookTravelTime) return Control.Normal; // hook still flying
+            hookAttached = true;
+            grappleStart = now;
+            groundedSince = -1f;
+            ropeLength = Vector3.Distance(ChestPos, anchor);
+            ropeTarget = Mathf.Max(hookMinRope, ropeLength * hookReelFraction);
+        }
+
+        Vector3 chest = ChestPos;
+        Vector3 toAnchor = anchor - chest;
+        float dist = toAnchor.magnitude;
+        Vector3 dirIn = toAnchor / Mathf.Max(dist, 1e-3f);
+
+        if (jumpBuffered)
+        {
+            DetachHook();
+            jumpPressedAt = -10f;
+            vy = Mathf.Max(vy, 0f) + hookJumpBoost;
+            planarVel *= 1.1f;
+            return Control.Normal;
+        }
+
+        bool blocked = Physics.Linecast(chest, anchor - dirIn * 0.3f, Mask, QueryTriggerInteraction.Ignore);
+        if (grounded) { if (groundedSince < 0f) groundedSince = now; } else groundedSince = -1f;
+        if (dist < 1.2f || blocked || now - grappleStart > hookMaxTime || (groundedSince > 0f && now - groundedSince > 0.5f))
+        {
+            DetachHook();
+            return Control.Normal;
+        }
+
+        // Pendulum: gravity + steering, then the rope removes any outward velocity.
+        Vector3 vel = planarVel + Vector3.up * vy;
+        vel += Vector3.up * (player.gravity * dt);
+        vel += (transform.forward * move.y + transform.right * move.x) * (swingAcceleration * dt);
+
+        ropeLength = Mathf.MoveTowards(ropeLength, ropeTarget, hookReelSpeed * dt);
+        if (dist >= ropeLength)
+        {
+            float outward = Vector3.Dot(vel, -dirIn);
+            if (outward > 0f) vel += dirIn * outward;
+            vel += dirIn * ((dist - ropeLength) * 8f); // pull back onto the rope (also does the reel-in)
+        }
+        vel *= 1f - 0.1f * dt;
+        vel = Vector3.ClampMagnitude(vel, hookMaxSpeed);
+
+        swingVel = vel;
+        planarVel = new Vector3(vel.x, 0f, vel.z);
+        vy = vel.y;
+        return Control.NoGravity;
+    }
+
+    void UpdateRope()
+    {
+        bool show = State == Move.Grappling;
+        rope.enabled = show;
+        hookHead.gameObject.SetActive(show);
+        if (!show) return;
+
+        Vector3 start = HandPos;
+        float p = hookAttached ? 1f : Mathf.Clamp01((Time.time - hookFiredAt) / Mathf.Max(hookTravelTime, 1e-3f));
+        Vector3 end = Vector3.Lerp(start, anchor, p);
+        rope.SetPosition(0, start);
+        rope.SetPosition(1, end);
+        hookHead.position = end;
+        if ((end - start).sqrMagnitude > 1e-4f) hookHead.rotation = Quaternion.LookRotation(end - start);
+    }
+
     // ------------------------------------------------------------------ camera
 
     void UpdateCameraFx(float dt)
@@ -468,6 +623,13 @@ public class RE4Parkour : MonoBehaviour
             }
             case Move.WallRunning:
                 roll = 15f * wallSide;
+                break;
+            case Move.Grappling:
+                if (hookAttached)
+                {
+                    roll = Mathf.Clamp(-Vector3.Dot(swingVel, transform.right) * 1.2f, -14f, 14f); // bank into the swing
+                    pitch = 0f;
+                }
                 break;
             case Move.Sliding:
                 roll = 4f;
@@ -499,12 +661,27 @@ public class RE4Parkour : MonoBehaviour
 
     void OnGUI()
     {
+        float cx = Screen.width * 0.5f, cy = Screen.height * 0.5f;
+
+        // Grapple indicator: small diamond-ish marker around the screen centre when a hook point is in range
+        if (HookTargetValid && player.InputLocked)
+        {
+            var white = Texture2D.whiteTexture;
+            GUI.color = new Color(0.4f, 1f, 0.5f, 0.85f);
+            const float r = 10f, t = 2f, l = 6f;
+            GUI.DrawTexture(new Rect(cx - r - l, cy - t * 0.5f, l, t), white);
+            GUI.DrawTexture(new Rect(cx + r, cy - t * 0.5f, l, t), white);
+            GUI.DrawTexture(new Rect(cx - t * 0.5f, cy - r - l, t, l), white);
+            GUI.DrawTexture(new Rect(cx - t * 0.5f, cy + r, t, l), white);
+            GUI.color = Color.white;
+        }
+
         float remain = popupUntil - Time.unscaledTime;
         if (remain <= 0f) return;
         if (popupStyle == null)
             popupStyle = new GUIStyle(GUI.skin.label) { fontSize = 22, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
         GUI.color = new Color(0.6f, 1f, 0.6f, Mathf.Clamp01(remain * 2f));
-        GUI.Label(new Rect(Screen.width * 0.5f - 200f, Screen.height * 0.5f - 40f, 400f, 40f), popup, popupStyle);
+        GUI.Label(new Rect(cx - 200f, cy - 40f, 400f, 40f), popup, popupStyle);
         GUI.color = Color.white;
     }
 
@@ -512,5 +689,8 @@ public class RE4Parkour : MonoBehaviour
     {
         if (cc) cc.enabled = true;
         State = Move.None;
+        hookAttached = false;
+        if (rope) rope.enabled = false;
+        if (hookHead) hookHead.gameObject.SetActive(false);
     }
 }
