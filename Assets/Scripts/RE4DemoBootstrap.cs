@@ -92,6 +92,7 @@ public static class RE4DemoBootstrap
         cc.center = new Vector3(0f, 0.9f, 0f);
         var player = go.AddComponent<RE4Player>();
         player.Cam.gameObject.AddComponent<RE4Pistol>();
+        player.Cam.gameObject.AddComponent<RE4Knife>();
     }
 
     static void SpawnTargets()
@@ -103,7 +104,7 @@ public static class RE4DemoBootstrap
             RE4Target.Create(new Vector3(-2.5f + i * 2.5f, 0f, 10f + i * 5f), 180f, false, skin, new Color(0.3f, 0.35f, 0.45f));
 
         // Villagers that shamble toward you
-        Vector3[] spots = { new Vector3(-14f, 0f, 28f), new Vector3(10f, 0f, 32f), new Vector3(22f, 0f, 18f), new Vector3(-24f, 0f, 12f) };
+        Vector3[] spots = { new Vector3(5f, 0f, 7f), new Vector3(-14f, 0f, 28f), new Vector3(10f, 0f, 32f), new Vector3(22f, 0f, 18f), new Vector3(-24f, 0f, 12f) };
         foreach (var s in spots)
             RE4Target.Create(s, 180f, true, skin, new Color(0.35f, 0.28f, 0.2f));
     }

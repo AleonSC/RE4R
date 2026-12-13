@@ -44,6 +44,19 @@ public class RE4Player : MonoBehaviour
     public float LookSpeed { get; private set; }
     public Vector2 LookDelta { get; private set; }
     public bool InputLocked => Cursor.lockState == CursorLockMode.Locked;
+    /// <summary>True on the frame the mouse got captured (so that click doesn't also attack).</summary>
+    public bool JustLockedCursor { get; private set; }
+
+    [Header("Health")]
+    public int maxHealth = 100;
+    public int Health { get; private set; }
+    public float DamageFlash { get; private set; }
+
+    // Set every frame by RE4Knife.
+    [System.NonSerialized] public bool AimBlocked;
+    [System.NonSerialized] public bool ActionLocked;
+    [System.NonSerialized] public float MoveMultiplier = 1f;
+    public RE4Knife Knife { get; private set; }
 
     CharacterController cc;
     float yaw, pitch, vy;
@@ -52,10 +65,14 @@ public class RE4Player : MonoBehaviour
     Vector3 camBase;
     float kickPitch, kickYaw;
     float qtLeft, qtRate;
+    Vector3 spawnPos;
+    float deathMsgUntil;
 
     void Awake()
     {
         cc = GetComponent<CharacterController>();
+        Health = maxHealth;
+        spawnPos = transform.position;
         yaw = transform.eulerAngles.y;
 
         CamPivot = transform.Find("CameraPivot");
@@ -80,7 +97,11 @@ public class RE4Player : MonoBehaviour
         Cam.fieldOfView = hipFov;
     }
 
-    void Start() => LockCursor(true);
+    void Start()
+    {
+        Knife = GetComponentInChildren<RE4Knife>();
+        LockCursor(true);
+    }
 
     static void LockCursor(bool locked)
     {
@@ -100,21 +121,23 @@ public class RE4Player : MonoBehaviour
     {
         float dt = Time.deltaTime;
 
+        JustLockedCursor = false;
         if (GameInput.EscapePressed) LockCursor(false);
-        else if (!InputLocked && GameInput.FirePressed) LockCursor(true);
+        else if (!InputLocked && GameInput.FirePressed) { LockCursor(true); JustLockedCursor = true; }
+        DamageFlash = Mathf.MoveTowards(DamageFlash, 0f, dt * 2f);
 
-        Vector2 move = InputLocked ? GameInput.Move : Vector2.zero;
+        Vector2 move = InputLocked && !ActionLocked ? GameInput.Move : Vector2.zero;
         Vector2 look = InputLocked ? GameInput.Look : Vector2.zero;
 
         // Quick turn: hold back + tap sprint (not while aiming)
-        if (qtLeft <= 0f && InputLocked && !GameInput.Aim && GameInput.SprintPressed && move.y < -0.5f)
+        if (qtLeft <= 0f && InputLocked && !AimBlocked && !GameInput.Aim && GameInput.SprintPressed && move.y < -0.5f)
         {
             qtLeft = quickTurnTime;
             qtRate = 180f / quickTurnTime;
         }
 
-        IsAiming = InputLocked && GameInput.Aim && qtLeft <= 0f;
-        IsSprinting = !IsAiming && qtLeft <= 0f && GameInput.Sprint && move.y > 0.1f;
+        IsAiming = InputLocked && GameInput.Aim && qtLeft <= 0f && !AimBlocked && !ActionLocked;
+        IsSprinting = !IsAiming && !AimBlocked && qtLeft <= 0f && GameInput.Sprint && move.y > 0.1f;
 
         if (qtLeft > 0f)
         {
@@ -144,6 +167,7 @@ public class RE4Player : MonoBehaviour
         float speed = IsAiming ? aimMoveSpeed : (IsSprinting ? runSpeed : walkSpeed);
         if (!IsAiming && !IsSprinting && (move.y < -0.1f || Mathf.Abs(move.y) < 0.1f && move.x != 0f))
             speed *= backpedalMultiplier;
+        speed *= MoveMultiplier;
 
         Vector3 wish = (transform.right * move.x + transform.forward * move.y) * speed;
         planarVel = Vector3.Lerp(planarVel, wish, 1f - Mathf.Exp(-acceleration * dt));
@@ -163,5 +187,55 @@ public class RE4Player : MonoBehaviour
 
         float targetFov = IsAiming ? aimFov : (IsSprinting ? sprintFov : hipFov);
         Cam.fieldOfView = Mathf.Lerp(Cam.fieldOfView, targetFov, 1f - Mathf.Exp(-fovSharpness * dt));
+    }
+
+    public void Push(Vector3 velocity) => planarVel += velocity;
+
+    /// <summary>Called by enemies when their swing connects. The knife gets a chance to parry first.</summary>
+    public void ReceiveAttack(RE4Target attacker, int damage)
+    {
+        if (Knife && Knife.TryParry(attacker)) return;
+
+        Health -= damage;
+        DamageFlash = 1f;
+        AddRecoil(6f, Random.Range(-4f, 4f), 0f);
+        Vector3 away = transform.position - attacker.transform.position;
+        away.y = 0f;
+        Push(away.normalized * 4f);
+
+        if (Health <= 0)
+        {
+            Health = maxHealth;
+            cc.enabled = false;
+            transform.position = spawnPos;
+            cc.enabled = true;
+            planarVel = Vector3.zero;
+            deathMsgUntil = Time.time + 2.5f;
+        }
+    }
+
+    void OnGUI()
+    {
+        if (DamageFlash > 0f)
+        {
+            GUI.color = new Color(0.7f, 0f, 0f, DamageFlash * 0.45f);
+            GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
+        }
+
+        float frac = Mathf.Clamp01(Health / (float)maxHealth);
+        GUI.color = new Color(0f, 0f, 0f, 0.5f);
+        GUI.DrawTexture(new Rect(20f, Screen.height - 50f, 200f, 14f), Texture2D.whiteTexture);
+        GUI.color = Color.Lerp(new Color(0.9f, 0.15f, 0.1f), new Color(0.3f, 0.85f, 0.35f), frac);
+        GUI.DrawTexture(new Rect(20f, Screen.height - 50f, 200f * frac, 14f), Texture2D.whiteTexture);
+        GUI.color = Color.white;
+        GUI.Label(new Rect(226f, Screen.height - 54f, 120f, 20f), $"HP {Health}");
+
+        if (Time.time < deathMsgUntil)
+        {
+            var style = new GUIStyle(GUI.skin.label) { fontSize = 48, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+            GUI.color = new Color(0.8f, 0.1f, 0.1f);
+            GUI.Label(new Rect(0f, Screen.height * 0.35f, Screen.width, 60f), "YOU DIED", style);
+            GUI.color = Color.white;
+        }
     }
 }

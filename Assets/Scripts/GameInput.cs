@@ -31,6 +31,8 @@ public static class GameInput
     public static bool Sprint => K != null && K.leftShiftKey.isPressed;
     public static bool SprintPressed => K != null && K.leftShiftKey.wasPressedThisFrame;
     public static bool EscapePressed => K != null && K.escapeKey.wasPressedThisFrame;
+    public static bool Guard => K != null && K.spaceKey.isPressed;
+    public static bool MeleePressed => K != null && K.fKey.wasPressedThisFrame;
 #else
     public static Vector2 Move
     {
@@ -48,5 +50,7 @@ public static class GameInput
     public static bool Sprint => Input.GetKey(KeyCode.LeftShift);
     public static bool SprintPressed => Input.GetKeyDown(KeyCode.LeftShift);
     public static bool EscapePressed => Input.GetKeyDown(KeyCode.Escape);
+    public static bool Guard => Input.GetKey(KeyCode.Space);
+    public static bool MeleePressed => Input.GetKeyDown(KeyCode.F);
 #endif
 }

@@ -1,0 +1,435 @@
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+
+/// <summary>
+/// RE4 Remake–style knife + melee. Put on the player camera next to RE4Pistol.
+/// - LMB (not aiming): slash. Chain up to 3 (right slash, left slash, stab).
+/// - Hold Space: guard. Getting hit while guarding = parry (costs durability).
+///   Pressing guard within <see cref="perfectWindow"/> of the hit = PERFECT parry:
+///   brief slow-mo, cheap on durability, enemy is left wide open.
+/// - F: melee kick on an open enemy (after a headshot or perfect parry). Knocks down everyone in front.
+/// - Knife breaks at 0 durability (auto-repairs after a while in this demo).
+/// </summary>
+public class RE4Knife : MonoBehaviour
+{
+    [Header("Slash")]
+    public int slashDamage = 1;
+    public float slashRange = 1.9f;
+    public float slashTime = 0.38f;
+    public float comboWindow = 0.35f;
+    public float slashDurabilityCost = 0.5f;
+
+    [Header("Guard / Parry")]
+    public float maxDurability = 100f;
+    [Tooltip("Seconds between pressing guard and the hit landing that count as a perfect parry.")]
+    public float perfectWindow = 0.2f;
+    public float parryCost = 12f;
+    public float perfectParryCost = 2f;
+    public float parryAngle = 75f;
+    public float guardMoveMultiplier = 0.45f;
+    public float brokenRepairTime = 10f;
+
+    [Header("Melee Kick")]
+    public int kickDamage = 4;
+    public float kickRange = 2.6f;
+    public float kickTime = 0.7f;
+
+    public float Durability { get; private set; }
+    public bool IsGuarding { get; private set; }
+    public bool IsBroken => Durability <= 0f;
+
+    // Camera-space poses
+    static readonly Vector3 HiddenPos = new Vector3(-0.25f, -0.6f, 0.3f);
+    static readonly Quaternion HiddenRot = Quaternion.Euler(60f, 0f, 0f);
+    static readonly Vector3 GuardPos = new Vector3(-0.06f, -0.1f, 0.33f);
+    static readonly Quaternion GuardRot = Quaternion.Euler(-10f, 75f, 0f);
+
+    struct SlashPose { public Vector3 p0, p1; public Quaternion r0, r1; }
+    static readonly SlashPose[] Slashes =
+    {
+        new SlashPose { p0 = new Vector3(0.28f, 0.08f, 0.38f), r0 = Quaternion.Euler(-10f, -40f, -60f),
+                        p1 = new Vector3(-0.3f, -0.15f, 0.45f), r1 = Quaternion.Euler(10f, 40f, -60f) },
+        new SlashPose { p0 = new Vector3(-0.28f, 0.05f, 0.38f), r0 = Quaternion.Euler(-10f, 40f, 60f),
+                        p1 = new Vector3(0.3f, -0.12f, 0.45f), r1 = Quaternion.Euler(10f, -40f, 60f) },
+        new SlashPose { p0 = new Vector3(0f, -0.15f, 0.2f), r0 = Quaternion.Euler(0f, 0f, 90f),
+                        p1 = new Vector3(0.02f, -0.05f, 0.6f), r1 = Quaternion.Euler(0f, 0f, 90f) },
+    };
+
+    static readonly Vector3 LegPos = new Vector3(0.1f, -0.7f, 0f);
+    static readonly Quaternion LegDown = Quaternion.Euler(85f, 0f, 0f);
+    static readonly Quaternion LegUp = Quaternion.Euler(-25f, -10f, 0f);
+
+    const int IgnoreRaycastMask = ~(1 << 2);
+
+    RE4Player player;
+    Transform knife, leg;
+    float guardStart = -10f, guardBlend;
+    float slashStart = -10f;
+    int comboStep;
+    bool slashing, slashHitDone, queuedSlash;
+    float kickStart = -10f;
+    bool kicking, kickHitDone;
+    float brokenSince, parryFx;
+    string popup;
+    float popupUntil;
+    Color popupColor;
+    RE4Target meleeTarget;
+    AudioSource audioSrc;
+    AudioClip swishClip, clangClip, tingClip, thudClip;
+    GUIStyle popupStyle, promptStyle;
+
+    void Awake()
+    {
+        player = GetComponentInParent<RE4Player>();
+        if (!player) { Debug.LogError("RE4Knife needs to be under an RE4Player."); enabled = false; return; }
+        Durability = maxDurability;
+        BuildModels();
+
+        audioSrc = gameObject.AddComponent<AudioSource>();
+        audioSrc.playOnAwake = false;
+        swishClip = Sfx.Synth("Swish", 0.18f, (t, lp) => lp * Mathf.Sin(Mathf.PI * t / 0.18f) * 0.5f, 0.25f);
+        clangClip = Sfx.Metal("Clang", 0.5f, 520f, 9f);
+        tingClip = Sfx.Metal("Ting", 0.9f, 1250f, 4f);
+        thudClip = Sfx.Synth("Thud", 0.25f, (t, lp) =>
+            (Mathf.Sin(2f * Mathf.PI * 70f * t) * 0.9f + lp * 0.4f) * Mathf.Exp(-t * 20f), 0.15f);
+    }
+
+    void BuildModels()
+    {
+        var off = UnityEngine.Rendering.ShadowCastingMode.Off;
+
+        knife = new GameObject("KnifeModel").transform;
+        knife.SetParent(transform, false);
+        var handle = Prims.Lit(new Color(0.08f, 0.08f, 0.08f));
+        var steel = Prims.Lit(new Color(0.75f, 0.77f, 0.8f));
+        foreach (var go in new[]
+        {
+            Prims.Make(PrimitiveType.Cube, knife, new Vector3(0f, 0f, 0f), new Vector3(0.025f, 0.03f, 0.11f), handle, false),
+            Prims.Make(PrimitiveType.Cube, knife, new Vector3(0f, 0f, 0.06f), new Vector3(0.05f, 0.012f, 0.012f), handle, false),
+            Prims.Make(PrimitiveType.Cube, knife, new Vector3(0f, 0.004f, 0.15f), new Vector3(0.005f, 0.03f, 0.17f), steel, false),
+            Prims.Make(PrimitiveType.Cube, knife, new Vector3(0f, 0.008f, 0.24f), new Vector3(0.005f, 0.018f, 0.03f), steel, false,
+                       Quaternion.Euler(-30f, 0f, 0f)),
+        })
+            go.GetComponent<Renderer>().shadowCastingMode = off;
+        knife.gameObject.SetActive(false);
+
+        leg = new GameObject("KickLeg").transform;
+        leg.SetParent(transform, false);
+        leg.localPosition = LegPos;
+        leg.localRotation = LegDown;
+        var pants = Prims.Lit(new Color(0.18f, 0.2f, 0.26f));
+        var boot = Prims.Lit(new Color(0.12f, 0.09f, 0.06f));
+        foreach (var go in new[]
+        {
+            Prims.Make(PrimitiveType.Cube, leg, new Vector3(0f, 0f, 0.35f), new Vector3(0.16f, 0.16f, 0.7f), pants, false),
+            Prims.Make(PrimitiveType.Cube, leg, new Vector3(0f, 0.03f, 0.76f), new Vector3(0.14f, 0.2f, 0.14f), boot, false),
+        })
+            go.GetComponent<Renderer>().shadowCastingMode = off;
+        leg.gameObject.SetActive(false);
+    }
+
+    // ------------------------------------------------------------------ update
+
+    void Update()
+    {
+        float now = Time.time, dt = Time.deltaTime;
+        bool input = player.InputLocked;
+
+        if (IsBroken && now - brokenSince > brokenRepairTime) Durability = maxDurability;
+
+        // ---- Melee kick ----
+        if (!kicking) meleeTarget = FindMeleeTarget();
+        if (input && !kicking && meleeTarget && GameInput.MeleePressed)
+        {
+            kicking = true;
+            kickHitDone = false;
+            kickStart = now;
+            slashing = queuedSlash = false;
+        }
+        if (kicking)
+        {
+            float p = (now - kickStart) / kickTime;
+            if (!kickHitDone && p >= 0.3f) DoKickHit();
+            if (p >= 1f) kicking = false;
+        }
+
+        // ---- Guard ----
+        bool wantGuard = input && GameInput.Guard && !IsBroken && !kicking && !slashing && !player.IsQuickTurning;
+        if (wantGuard && !IsGuarding) guardStart = now;
+        IsGuarding = wantGuard;
+
+        // ---- Slash ----
+        bool slashPressed = input && GameInput.FirePressed && !GameInput.Aim && !player.IsAiming
+                            && !player.JustLockedCursor && !kicking && !IsGuarding && !IsBroken;
+        if (slashPressed)
+        {
+            if (!slashing)
+            {
+                comboStep = now - slashStart < slashTime + comboWindow ? (comboStep + 1) % Slashes.Length : 0;
+                StartSlash(now);
+            }
+            else if (now - slashStart > slashTime * 0.5f) queuedSlash = true;
+        }
+        if (slashing)
+        {
+            float p = (now - slashStart) / slashTime;
+            if (!slashHitDone && p >= 0.4f) DoSlashHit();
+            if (p >= 1f)
+            {
+                slashing = false;
+                if (queuedSlash)
+                {
+                    queuedSlash = false;
+                    comboStep = (comboStep + 1) % Slashes.Length;
+                    StartSlash(now);
+                }
+            }
+        }
+
+        // ---- Tell the player controller what we're doing ----
+        player.AimBlocked = IsGuarding || slashing || kicking;
+        player.ActionLocked = kicking;
+        player.MoveMultiplier = IsGuarding ? guardMoveMultiplier : (slashing ? 0.6f : 1f);
+
+        UpdateKnifeModel(now, dt);
+        UpdateLegModel(now);
+    }
+
+    void StartSlash(float now)
+    {
+        slashing = true;
+        slashHitDone = false;
+        slashStart = now;
+        audioSrc.pitch = Random.Range(0.9f, 1.15f);
+        audioSrc.PlayOneShot(swishClip);
+    }
+
+    void UpdateKnifeModel(float now, float dt)
+    {
+        guardBlend = Mathf.MoveTowards(guardBlend, IsGuarding ? 1f : 0f, dt / 0.08f);
+        Vector3 pos;
+        Quaternion rot;
+
+        if (slashing)
+        {
+            var s = Slashes[comboStep];
+            float p = Mathf.Clamp01((now - slashStart) / slashTime);
+            if (p < 0.25f)
+            {
+                float k = Mathf.SmoothStep(0f, 1f, p / 0.25f);
+                pos = Vector3.Lerp(HiddenPos, s.p0, k);
+                rot = Quaternion.Slerp(HiddenRot, s.r0, k);
+            }
+            else if (p < 0.55f)
+            {
+                float k = Mathf.SmoothStep(0f, 1f, (p - 0.25f) / 0.3f);
+                pos = Vector3.Lerp(s.p0, s.p1, k);
+                rot = Quaternion.Slerp(s.r0, s.r1, k);
+            }
+            else
+            {
+                float k = Mathf.SmoothStep(0f, 1f, (p - 0.55f) / 0.45f);
+                pos = Vector3.Lerp(s.p1, HiddenPos, k);
+                rot = Quaternion.Slerp(s.r1, HiddenRot, k);
+            }
+        }
+        else
+        {
+            float k = Mathf.SmoothStep(0f, 1f, guardBlend);
+            pos = Vector3.Lerp(HiddenPos, GuardPos, k);
+            rot = Quaternion.Slerp(HiddenRot, GuardRot, k);
+        }
+
+        // Parry impact shake
+        parryFx = Mathf.MoveTowards(parryFx, 0f, Time.unscaledDeltaTime * 4f);
+        if (parryFx > 0f)
+        {
+            pos += Random.insideUnitSphere * (0.012f * parryFx) + new Vector3(0f, 0.04f, -0.04f) * parryFx;
+            rot *= Quaternion.Euler(-25f * parryFx, 0f, 0f);
+        }
+
+        knife.localPosition = pos;
+        knife.localRotation = rot;
+        knife.gameObject.SetActive(slashing || guardBlend > 0.01f || parryFx > 0.01f);
+    }
+
+    void UpdateLegModel(float now)
+    {
+        leg.gameObject.SetActive(kicking);
+        if (!kicking) return;
+        float p = Mathf.Clamp01((now - kickStart) / kickTime);
+        float k = p < 0.3f ? Mathf.SmoothStep(0f, 1f, p / 0.3f)
+                : p < 0.45f ? 1f
+                : 1f - Mathf.SmoothStep(0f, 1f, (p - 0.45f) / 0.55f);
+        leg.localRotation = Quaternion.Slerp(LegDown, LegUp, k);
+    }
+
+    // ------------------------------------------------------------------ hits
+
+    void DoSlashHit()
+    {
+        slashHitDone = true;
+        Transform cam = player.Cam.transform;
+        float r = slashRange * 0.55f;
+        var cols = Physics.OverlapSphere(cam.position + cam.forward * r, r, IgnoreRaycastMask, QueryTriggerInteraction.Ignore);
+        var done = new HashSet<RE4Target>();
+        bool hitAny = false;
+        foreach (var c in cols)
+        {
+            var hb = c.GetComponent<TargetHitbox>();
+            if (hb && hb.owner && hb.owner.IsAlive && done.Add(hb.owner))
+            {
+                hb.owner.TakeHit(slashDamage, false, cam.forward, RE4Target.HitType.Knife);
+                hitAny = true;
+            }
+            else if (c.attachedRigidbody && !c.attachedRigidbody.isKinematic)
+            {
+                c.attachedRigidbody.AddForce(cam.forward * 3f, ForceMode.Impulse);
+            }
+        }
+        if (hitAny)
+        {
+            Durability = Mathf.Max(0f, Durability - slashDurabilityCost);
+            CheckBroken();
+            audioSrc.PlayOneShot(thudClip, 0.5f);
+        }
+    }
+
+    RE4Target FindMeleeTarget()
+    {
+        RE4Target best = null;
+        float bestD = kickRange;
+        foreach (var t in RE4Target.All)
+        {
+            if (!t.CanBeMeleed) continue;
+            Vector3 to = t.transform.position - player.transform.position;
+            to.y = 0f;
+            float d = to.magnitude;
+            if (d > bestD || Vector3.Angle(player.transform.forward, to) > 70f) continue;
+            best = t;
+            bestD = d;
+        }
+        return best;
+    }
+
+    void DoKickHit()
+    {
+        kickHitDone = true;
+        Vector3 fwd = player.transform.forward;
+        foreach (var t in RE4Target.All.ToArray())
+        {
+            if (!t.IsAlive) continue;
+            Vector3 to = t.transform.position - player.transform.position;
+            to.y = 0f;
+            if (to.magnitude > kickRange + 0.4f || Vector3.Angle(fwd, to) > 80f) continue;
+            t.Knockdown(to.normalized, t == meleeTarget ? kickDamage : 1);
+        }
+        player.AddRecoil(-3f, 0f, 0f);
+        audioSrc.pitch = 1f;
+        audioSrc.PlayOneShot(thudClip);
+    }
+
+    /// <summary>Called by RE4Player when an enemy swing lands. Returns true if parried.</summary>
+    public bool TryParry(RE4Target attacker)
+    {
+        if (!IsGuarding || IsBroken || !attacker) return false;
+
+        Vector3 to = attacker.transform.position - player.transform.position;
+        to.y = 0f;
+        if (Vector3.Angle(player.transform.forward, to) > parryAngle) return false;
+
+        bool perfect = Time.time - guardStart <= perfectWindow;
+        attacker.OnParried(perfect, to.normalized);
+        Durability = Mathf.Max(0f, Durability - (perfect ? perfectParryCost : parryCost));
+        parryFx = 1f;
+        audioSrc.pitch = 1f;
+        audioSrc.PlayOneShot(perfect ? tingClip : clangClip);
+
+        if (perfect)
+        {
+            Popup("PERFECT PARRY", new Color(1f, 0.85f, 0.3f));
+            player.AddRecoil(1f, 0f, 0f);
+            StopAllCoroutines();
+            StartCoroutine(SlowMo());
+        }
+        else
+        {
+            Popup("PARRY", Color.white);
+            player.AddRecoil(3f, Random.Range(-2f, 2f), 0f);
+            player.Push(-to.normalized * 3f);
+        }
+        CheckBroken();
+        return true;
+    }
+
+    void CheckBroken()
+    {
+        if (!IsBroken) return;
+        brokenSince = Time.time;
+        IsGuarding = false;
+        Popup("KNIFE BROKEN", new Color(1f, 0.3f, 0.3f));
+    }
+
+    IEnumerator SlowMo()
+    {
+        Time.timeScale = 0.25f;
+        yield return new WaitForSecondsRealtime(0.3f);
+        Time.timeScale = 1f;
+    }
+
+    void OnDisable()
+    {
+        Time.timeScale = 1f;
+        if (player)
+        {
+            player.AimBlocked = player.ActionLocked = false;
+            player.MoveMultiplier = 1f;
+        }
+    }
+
+    void Popup(string text, Color c)
+    {
+        popup = text;
+        popupColor = c;
+        popupUntil = Time.unscaledTime + 1f;
+    }
+
+    // ------------------------------------------------------------------ HUD
+
+    void OnGUI()
+    {
+        if (popupStyle == null)
+        {
+            popupStyle = new GUIStyle(GUI.skin.label) { fontSize = 34, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+            promptStyle = new GUIStyle(GUI.skin.label) { fontSize = 22, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+        }
+
+        float cx = Screen.width * 0.5f, cy = Screen.height * 0.5f;
+
+        if (meleeTarget && !kicking)
+        {
+            GUI.color = new Color(1f, 0.9f, 0.3f);
+            GUI.Label(new Rect(cx - 150f, cy + 60f, 300f, 40f), "[F]  KICK", promptStyle);
+        }
+
+        float remain = popupUntil - Time.unscaledTime;
+        if (remain > 0f && !string.IsNullOrEmpty(popup))
+        {
+            Color c = popupColor;
+            c.a = Mathf.Clamp01(remain * 2f);
+            GUI.color = c;
+            GUI.Label(new Rect(cx - 250f, cy - 120f, 500f, 50f), popup, popupStyle);
+        }
+
+        // Durability bar (above the health bar drawn by RE4Player)
+        float frac = Durability / maxDurability;
+        GUI.color = new Color(0f, 0f, 0f, 0.5f);
+        GUI.DrawTexture(new Rect(20f, Screen.height - 70f, 200f, 8f), Texture2D.whiteTexture);
+        GUI.color = IsBroken ? new Color(1f, 0.3f, 0.3f) : new Color(0.75f, 0.8f, 0.9f);
+        GUI.DrawTexture(new Rect(20f, Screen.height - 70f, 200f * frac, 8f), Texture2D.whiteTexture);
+        GUI.color = Color.white;
+        GUI.Label(new Rect(226f, Screen.height - 76f, 220f, 20f),
+            IsBroken ? $"KNIFE BROKEN ({Mathf.CeilToInt(brokenRepairTime - (Time.time - brokenSince))}s)" : "KNIFE");
+    }
+}

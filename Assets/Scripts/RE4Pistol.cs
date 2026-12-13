@@ -157,31 +157,14 @@ public class RE4Pistol : MonoBehaviour
         audioSrc.playOnAwake = false;
         audioSrc.spatialBlend = 0f;
 
-        const int sr = 44100;
-        shotClip = Synth("Shot", 0.4f, sr, (t, lp) =>
+        shotClip = Sfx.Synth("Shot", 0.4f, (t, lp) =>
         {
             float env = Mathf.Exp(-t * 16f);
             float boom = Mathf.Sin(2f * Mathf.PI * 85f * t) * Mathf.Exp(-t * 22f);
             return (lp * 0.9f + boom * 0.7f) * env;
         }, 0.4f);
-        clickClip = Synth("Click", 0.04f, sr, (t, lp) => (Random.value * 2f - 1f) * Mathf.Exp(-t * 200f) * 0.5f, 1f);
-        reloadClip = Synth("Reload", 0.08f, sr, (t, lp) => lp * Mathf.Exp(-t * 60f) * 0.6f, 0.6f);
-    }
-
-    /// <summary>Generate a mono clip. fn(time, lowpassedNoise) -> sample.</summary>
-    static AudioClip Synth(string name, float length, int sr, System.Func<float, float, float> fn, float lpCoef)
-    {
-        int n = Mathf.CeilToInt(length * sr);
-        var data = new float[n];
-        float lp = 0f;
-        for (int i = 0; i < n; i++)
-        {
-            lp += ((Random.value * 2f - 1f) - lp) * lpCoef;
-            data[i] = Mathf.Clamp(fn(i / (float)sr, lp), -1f, 1f);
-        }
-        var clip = AudioClip.Create(name, n, 1, sr, false);
-        clip.SetData(data, 0);
-        return clip;
+        clickClip = Sfx.Synth("Click", 0.04f, (t, lp) => (Random.value * 2f - 1f) * Mathf.Exp(-t * 200f) * 0.5f, 1f);
+        reloadClip = Sfx.Synth("Reload", 0.08f, (t, lp) => lp * Mathf.Exp(-t * 60f) * 0.6f, 0.6f);
     }
 
     // ------------------------------------------------------------------ update
@@ -428,9 +411,9 @@ public class RE4Pistol : MonoBehaviour
         GUI.Label(new Rect(Screen.width - 320, Screen.height - 90, 290, 70), ammo, bigStyle);
         GUI.color = Color.white;
 
-        GUI.Label(new Rect(16, 12, 520, 120),
+        GUI.Label(new Rect(16, 12, 900, 120),
             player.InputLocked
-                ? "WASD move · Shift sprint · S+Shift quick turn\nRMB aim · LMB fire (while aiming) · R reload · Esc release mouse"
+                ? "WASD move · Shift sprint · S+Shift quick turn · R reload · Esc release mouse\nRMB aim + LMB fire · LMB (not aiming) knife slash · Space guard/parry (tap right before a hit = perfect) · F melee kick"
                 : "Click to capture mouse", smallStyle);
     }
 

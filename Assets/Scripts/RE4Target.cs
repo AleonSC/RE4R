@@ -1,27 +1,66 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// Simple shootable dummy. Headshots stagger it hard, body shots flinch.
-/// Optionally shambles toward the player. Falls over on death and respawns.
+/// Shootable / stabbable enemy.
+/// - Villagers (chasePlayer) walk up, raise their arms (telegraph, glowing orange), then swing.
+/// - The swing can be parried with the knife. A perfect parry leaves them open for a melee kick.
+/// - Headshots stagger hard (also melee-able). Body shots / knife flinch, but not during a windup (super armor).
+/// - Falls over on death and respawns.
 /// </summary>
 public class RE4Target : MonoBehaviour
 {
+    public enum HitType { Bullet, Knife, Kick }
+    enum State { Active, Windup, Recover, Stagger, Knockdown, Dead }
+
+    public static readonly List<RE4Target> All = new List<RE4Target>();
+
+    [Header("Health")]
     public int maxHealth = 6;
+    public float respawnDelay = 4f;
+
+    [Header("Movement")]
     public bool chasePlayer = false;
     public float moveSpeed = 0.9f;
     public float aggroRange = 35f;
-    public float stopDistance = 1.8f;
-    public float respawnDelay = 4f;
+    public float stopDistance = 1.5f;
 
+    [Header("Attack")]
+    public bool canAttack = true;
+    public float attackRange = 1.9f;
+    public float attackReach = 2.4f;
+    public float windupTime = 0.9f;
+    public float recoverTime = 0.8f;
+    public float attackCooldown = 2.2f;
+    public int attackDamage = 20;
+
+    [Header("Stagger (seconds)")]
+    public float headStagger = 1.6f;
+    public float flinchTime = 0.35f;
+    public float parryStagger = 0.8f;
+    public float perfectParryStagger = 2.2f;
+    public float knockdownTime = 2f;
+
+    public bool IsAlive => state != State.Dead;
+    /// <summary>True when a melee kick prompt should appear.</summary>
+    public bool CanBeMeleed => state == State.Stagger && vulnerable;
+
+    State state = State.Active;
+    float stateUntil, nextAttack;
+    bool vulnerable;
     int hp;
     Vector3 spawnPos;
     Quaternion spawnRot;
     Transform visual;
+    readonly List<Transform> arms = new List<Transform>();
     Renderer[] rends;
     Color[] baseColors;
     Collider[] hitboxes;
-    float flash, stagger, staggerUntil, deadSince = -1f, fall;
-    Transform player;
+    float flash, tilt, fall, armAngle;
+    RE4Player player;
+
+    static readonly Color Telegraph = new Color(1f, 0.45f, 0.05f);
+    static readonly Color OpenColor = new Color(1f, 0.9f, 0.2f);
 
     public static RE4Target Create(Vector3 pos, float yaw, bool chase, Color skin, Color clothes)
     {
@@ -37,23 +76,33 @@ public class RE4Target : MonoBehaviour
         var skinMat = Prims.Lit(skin);
         var legMat = Prims.Lit(clothes * 0.6f);
 
-        void Part(PrimitiveType type, Vector3 p, Vector3 s, Material m, bool head = false, Quaternion? r = null)
+        void Part(Transform parent, PrimitiveType type, Vector3 p, Vector3 s, Material m, bool head = false)
         {
-            var go = Prims.Make(type, t.visual, p, s, m, true, r);
+            var go = Prims.Make(type, parent, p, s, m);
             var hb = go.AddComponent<TargetHitbox>();
             hb.owner = t;
             hb.isHead = head;
         }
 
-        Part(PrimitiveType.Cube, new Vector3(-0.12f, 0.45f, 0f), new Vector3(0.16f, 0.9f, 0.18f), legMat);
-        Part(PrimitiveType.Cube, new Vector3(0.12f, 0.45f, 0f), new Vector3(0.16f, 0.9f, 0.18f), legMat);
-        Part(PrimitiveType.Cube, new Vector3(0f, 1.2f, 0f), new Vector3(0.48f, 0.62f, 0.26f), bodyMat);
-        Part(PrimitiveType.Cube, new Vector3(-0.32f, 1.3f, 0.22f), new Vector3(0.12f, 0.12f, 0.55f), bodyMat);
-        Part(PrimitiveType.Cube, new Vector3(0.32f, 1.3f, 0.22f), new Vector3(0.12f, 0.12f, 0.55f), bodyMat);
-        Part(PrimitiveType.Sphere, new Vector3(0f, 1.67f, 0f), Vector3.one * 0.3f, skinMat, true);
+        Part(t.visual, PrimitiveType.Cube, new Vector3(-0.12f, 0.45f, 0f), new Vector3(0.16f, 0.9f, 0.18f), legMat);
+        Part(t.visual, PrimitiveType.Cube, new Vector3(0.12f, 0.45f, 0f), new Vector3(0.16f, 0.9f, 0.18f), legMat);
+        Part(t.visual, PrimitiveType.Cube, new Vector3(0f, 1.2f, 0f), new Vector3(0.48f, 0.62f, 0.26f), bodyMat);
+        Part(t.visual, PrimitiveType.Sphere, new Vector3(0f, 1.67f, 0f), Vector3.one * 0.3f, skinMat, true);
 
+        // Arms hang off shoulder pivots so they can be raised for the attack.
+        foreach (float side in new[] { -0.32f, 0.32f })
+        {
+            var pivot = new GameObject("ArmPivot").transform;
+            pivot.SetParent(t.visual, false);
+            pivot.localPosition = new Vector3(side, 1.3f, 0f);
+            Part(pivot, PrimitiveType.Cube, new Vector3(0f, 0f, 0.22f), new Vector3(0.12f, 0.12f, 0.55f), bodyMat);
+            t.arms.Add(pivot);
+        }
         return t;
     }
+
+    void OnEnable() => All.Add(this);
+    void OnDisable() => All.Remove(this);
 
     void Start()
     {
@@ -64,87 +113,196 @@ public class RE4Target : MonoBehaviour
         baseColors = new Color[rends.Length];
         for (int i = 0; i < rends.Length; i++) baseColors[i] = rends[i].material.color;
         hitboxes = visual.GetComponentsInChildren<Collider>();
-        var p = FindPlayer();
-        if (p) player = p.transform;
-        hp = maxHealth;
-    }
-
-    static RE4Player FindPlayer()
-    {
 #if UNITY_2023_1_OR_NEWER
-        return FindAnyObjectByType<RE4Player>();
+        player = FindAnyObjectByType<RE4Player>();
 #else
-        return FindObjectOfType<RE4Player>();
+        player = FindObjectOfType<RE4Player>();
 #endif
+        hp = maxHealth;
+        nextAttack = Time.time + Random.Range(0.5f, 2f);
     }
 
-    public void TakeHit(int damage, bool head, Vector3 dir)
+    static Vector3 Flat(Vector3 v) { v.y = 0f; return v.normalized; }
+
+    // ------------------------------------------------------------------ damage
+
+    public void TakeHit(int damage, bool head, Vector3 dir, HitType type = HitType.Bullet)
     {
-        if (deadSince >= 0f) return;
+        if (!IsAlive) return;
         hp -= damage;
         flash = 1f;
+        if (hp <= 0) { Die(); return; }
+        if (state == State.Knockdown) return;
 
-        Vector3 flat = new Vector3(dir.x, 0f, dir.z).normalized;
+        Vector3 flat = Flat(dir);
         if (head)
         {
-            stagger = 1f;
-            staggerUntil = Time.time + 1.3f;
+            Stagger(headStagger, true);
             transform.position += flat * 0.35f;
         }
-        else
+        else if (state != State.Windup) // super armor while winding up: you need a headshot or a parry
         {
-            stagger = Mathf.Max(stagger, 0.4f);
-            staggerUntil = Mathf.Max(staggerUntil, Time.time + 0.35f);
-            transform.position += flat * 0.08f;
+            if (state == State.Stagger) stateUntil = Mathf.Max(stateUntil, Time.time + flinchTime * 0.5f);
+            else Stagger(flinchTime, false);
+            transform.position += flat * (type == HitType.Knife ? 0.12f : 0.08f);
         }
+    }
 
-        if (hp <= 0) Die();
+    /// <summary>Called by the knife when this enemy's swing is parried.</summary>
+    public void OnParried(bool perfect, Vector3 dirFromPlayer)
+    {
+        if (!IsAlive) return;
+        Stagger(perfect ? perfectParryStagger : parryStagger, perfect);
+        transform.position += Flat(dirFromPlayer) * (perfect ? 0.6f : 0.3f);
+        flash = 0.6f;
+    }
+
+    /// <summary>Called by a melee kick.</summary>
+    public void Knockdown(Vector3 dir, int damage)
+    {
+        if (!IsAlive) return;
+        Vector3 flat = Flat(dir);
+        hp -= damage;
+        flash = 1f;
+        transform.position += flat * 1.2f;
+        transform.rotation = Quaternion.LookRotation(-flat); // fall away from the player
+        if (hp <= 0) { Die(); return; }
+        state = State.Knockdown;
+        stateUntil = Time.time + knockdownTime;
+        vulnerable = false;
+    }
+
+    void Stagger(float time, bool open)
+    {
+        state = State.Stagger;
+        stateUntil = Time.time + time;
+        vulnerable = open;
     }
 
     void Die()
     {
-        deadSince = Time.time;
+        state = State.Dead;
+        stateUntil = Time.time + respawnDelay;
+        vulnerable = false;
         foreach (var c in hitboxes) c.enabled = false;
     }
 
     void Respawn()
     {
-        deadSince = -1f;
-        fall = 0f;
-        stagger = 0f;
+        state = State.Active;
+        fall = tilt = armAngle = 0f;
         hp = maxHealth;
+        nextAttack = Time.time + 1.5f;
         transform.SetPositionAndRotation(spawnPos, spawnRot);
         foreach (var c in hitboxes) c.enabled = true;
     }
 
+    // ------------------------------------------------------------------ AI
+
+    void Turn(Vector3 dir, float degPerSec)
+    {
+        if (dir.sqrMagnitude < 1e-4f) return;
+        transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(dir), degPerSec * Time.deltaTime);
+    }
+
+    void Strike(Vector3 toPlayer, float dist)
+    {
+        state = State.Recover;
+        stateUntil = Time.time + recoverTime;
+        nextAttack = Time.time + attackCooldown;
+        armAngle = 35f; // snap the arms down: the swing
+        if (player && dist <= attackReach && Vector3.Angle(transform.forward, toPlayer) < 60f)
+            player.ReceiveAttack(this, attackDamage); // may call OnParried and change our state
+    }
+
     void Update()
     {
-        float dt = Time.deltaTime;
-
-        if (deadSince >= 0f)
+        float now = Time.time, dt = Time.deltaTime;
+        Vector3 toP = Vector3.zero;
+        float dist = float.MaxValue;
+        if (player)
         {
-            fall = Mathf.MoveTowards(fall, 1f, dt / 0.5f);
-            if (Time.time > deadSince + respawnDelay) Respawn();
+            toP = player.transform.position - transform.position;
+            toP.y = 0f;
+            dist = toP.magnitude;
         }
-        else if (chasePlayer && player && Time.time > staggerUntil)
+
+        float armTarget = 0f, fallTarget = 0f, tiltTarget = 0f, sway = 0f;
+        Color tint = Color.clear;
+
+        switch (state)
         {
-            Vector3 to = player.position - transform.position;
-            to.y = 0f;
-            float dist = to.magnitude;
-            if (dist < aggroRange && dist > 0.01f)
+            case State.Active:
+                if (chasePlayer && player && dist < aggroRange)
+                {
+                    Turn(toP, 120f);
+                    if (dist > stopDistance) transform.position += transform.forward * (moveSpeed * dt);
+                    sway = Mathf.Sin(now * 3f + spawnPos.x) * 4f;
+                    if (canAttack && dist < attackRange && now >= nextAttack && Vector3.Angle(transform.forward, toP) < 30f)
+                    {
+                        state = State.Windup;
+                        stateUntil = now + windupTime;
+                    }
+                }
+                break;
+
+            case State.Windup:
             {
-                Quaternion look = Quaternion.LookRotation(to);
-                transform.rotation = Quaternion.RotateTowards(transform.rotation, look, 120f * dt);
-                if (dist > stopDistance) transform.position += transform.forward * moveSpeed * dt;
+                Turn(toP, 60f);
+                float p = 1f - (stateUntil - now) / windupTime;
+                armAngle = Mathf.Lerp(0f, -110f, Mathf.SmoothStep(0f, 1f, p));
+                armTarget = armAngle;
+                tint = Telegraph;
+                tint.a = stateUntil - now < 0.25f ? 1f : p * 0.6f; // flare right before the hit = parry cue
+                if (now >= stateUntil) Strike(toP, dist);
+                break;
             }
+
+            case State.Recover:
+                if (now >= stateUntil) state = State.Active;
+                break;
+
+            case State.Stagger:
+                tiltTarget = vulnerable ? 28f : 10f;
+                if (vulnerable)
+                {
+                    armTarget = -40f;
+                    sway = Mathf.Sin(now * 12f) * 6f;
+                    tint = OpenColor;
+                    tint.a = 0.25f + 0.2f * Mathf.Sin(now * 10f);
+                }
+                if (now >= stateUntil)
+                {
+                    state = State.Active;
+                    vulnerable = false;
+                    nextAttack = Mathf.Max(nextAttack, now + 0.8f);
+                }
+                break;
+
+            case State.Knockdown:
+                fallTarget = 1f;
+                if (now >= stateUntil) { state = State.Active; nextAttack = now + 1f; }
+                break;
+
+            case State.Dead:
+                fallTarget = 1f;
+                if (now >= stateUntil) Respawn();
+                break;
         }
 
-        stagger = Mathf.MoveTowards(stagger, 0f, dt * 1.2f);
-        float sway = chasePlayer && deadSince < 0f ? Mathf.Sin(Time.time * 3f + spawnPos.x) * 4f : 0f;
-        visual.localRotation = Quaternion.Euler(-85f * fall - 25f * stagger, 0f, sway);
+        // ---- visuals ----
+        if (state != State.Windup) armAngle = Mathf.Lerp(armAngle, armTarget, 1f - Mathf.Exp(-8f * dt));
+        foreach (var a in arms) a.localRotation = Quaternion.Euler(armAngle, 0f, 0f);
+
+        fall = Mathf.MoveTowards(fall, fallTarget, dt / (fallTarget > fall ? 0.45f : 0.6f));
+        tilt = Mathf.Lerp(tilt, tiltTarget, 1f - Mathf.Exp(-12f * dt));
+        visual.localRotation = Quaternion.Euler(-85f * fall - tilt, 0f, sway);
 
         flash = Mathf.MoveTowards(flash, 0f, dt * 6f);
         for (int i = 0; i < rends.Length; i++)
-            rends[i].material.color = Color.Lerp(baseColors[i], Color.white, flash);
+        {
+            Color c = Color.Lerp(baseColors[i], tint, tint.a);
+            rends[i].material.color = Color.Lerp(c, Color.white, flash);
+        }
     }
 }
