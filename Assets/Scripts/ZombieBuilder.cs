@@ -751,7 +751,7 @@ public static class ZombieBuilder
         return go.transform;
     }
 
-    static void Hitbox(ZombieRig rig, RE4Target owner, Transform bone, Vector3 center, float radius, float height, bool head = false)
+    static void Hitbox(ZombieRig rig, RE4Target owner, Transform bone, Vector3 center, float radius, float height, bool head = false, bool leg = false)
     {
         Collider c;
         if (height <= 0f)
@@ -763,7 +763,7 @@ public static class ZombieBuilder
             var cc = bone.gameObject.AddComponent<CapsuleCollider>(); cc.center = center; cc.radius = radius; cc.height = height; cc.direction = 1; c = cc;
         }
         var hb = bone.gameObject.AddComponent<TargetHitbox>();
-        hb.owner = owner; hb.isHead = head;
+        hb.owner = owner; hb.isHead = head; hb.isLeg = leg;
         rig.hitboxes.Add(c);
     }
 
@@ -839,8 +839,8 @@ public static class ZombieBuilder
         Hitbox(rig, owner, rig.head, new Vector3(0f, 0.005f, 0.01f), 0.12f, 0f, head: true);
         foreach (var sh in new[] { rig.shA, rig.shB }) Hitbox(rig, owner, sh, new Vector3(0f, -0.15f, 0f), 0.055f, 0.38f);
         foreach (var el in new[] { rig.elA, rig.elB }) Hitbox(rig, owner, el, new Vector3(0f, -0.18f, 0f), 0.05f, 0.44f);
-        foreach (var hp in new[] { rig.hipA, rig.hipB }) Hitbox(rig, owner, hp, new Vector3(0f, -0.22f, 0f), 0.085f, 0.5f);
-        foreach (var kn in new[] { rig.kneeA, rig.kneeB }) Hitbox(rig, owner, kn, new Vector3(0f, -0.24f, 0f), 0.06f, 0.52f);
+        foreach (var hp in new[] { rig.hipA, rig.hipB }) Hitbox(rig, owner, hp, new Vector3(0f, -0.22f, 0f), 0.085f, 0.5f, leg: true);
+        foreach (var kn in new[] { rig.kneeA, rig.kneeB }) Hitbox(rig, owner, kn, new Vector3(0f, -0.24f, 0f), 0.06f, 0.52f, leg: true);
 
         return rig;
     }

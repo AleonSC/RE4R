@@ -31,6 +31,7 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 - Reticle starts wide and **focuses** while you hold still; moving, turning and firing widen it. Shots land randomly inside the circle. It turns red when fully focused.
 - Laser sight with a wobbling dot, camera recoil, 10-round mag.
 - Headshots stagger targets; body shots flinch.
+- **Leg shots**: two hits to the legs (one from the sniper) drop an enemy to one knee for 2.2 s, open for a kick. Leg shots don't break a windup's super armor.
 
 ## Shotgun (W-870 style)
 - Pump action (~1 shot/s), 5 shells, reloads one shell at a time — aim to interrupt the reload.
@@ -72,6 +73,7 @@ The villagers wear a detailed zombie body that `ZombieBuilder` generates entirel
 `ZombieBody` animates it from the `RE4Target` AI (same combat rules as above):
 - Shambling walk with a dragged leg, idle sway and twitches, chewing jaw.
 - Swing windup: arms rear back overhead, eyes and body glow **orange**. Grab windup: hunches and reaches out low, glowing **red**.
+- Leg shots: drops to one knee, hunched forward, glowing **yellow** (kickable).
 - Stagger: head snaps back, arms flail; glows **yellow** when open for a kick. Knockdown / death: falls back and goes limp.
 - Blood spray that splats on the ground, synthesised groans (no audio assets).
 

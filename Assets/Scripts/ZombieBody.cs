@@ -22,7 +22,7 @@ public class ZombieBody : MonoBehaviour
 
     RE4Target.State lastState;
     float t, phase, stateT, flinch, nextGroan;
-    float wWalk, wSwing, wGrab, wStagger, wLimp;
+    float wWalk, wSwing, wGrab, wStagger, wKneel, wLimp;
     Vector3 lastPos;
     readonly float[] P = new float[N], Q = new float[N];
 
@@ -174,7 +174,7 @@ public class ZombieBody : MonoBehaviour
         }
 
         // stagger (headshot / parry): head snaps back, arms flail; when open for a kick it reels on its heels
-        bool stag = st == RE4Target.State.Stagger;
+        bool stag = st == RE4Target.State.Stagger && !target.IsKneeling;
         float stagAmt = target.IsOpen ? 1f : 0.35f;
         wStagger = W(wStagger, stag, 9f, 3f, dt);
         if (wStagger > 0f)
@@ -187,6 +187,21 @@ public class ZombieBody : MonoBehaviour
             Q[Jaw] = 30f; Q[HipsY] = 0.95f;
             Q[HpAX] = -20f; Q[KnA] = 25f; Q[HpBX] = 15f; Q[KnB] = 18f; Q[Curl] = 30f;
             Blend(P, Q, wStagger * stagAmt);
+        }
+
+        // leg shot: drop to one knee, clutching forward, open for a kick
+        bool kneel = target.IsKneeling;
+        wKneel = W(wKneel, kneel, 7f, 2.5f, dt);
+        if (wKneel > 0f)
+        {
+            System.Array.Copy(P, Q, N);
+            Q[HipsY] = 0.52f; Q[HipsYaw] = 0f; Q[HipsZ] = 0f;
+            Q[HpAX] = -80f; Q[HpAZ] = 4f; Q[KnA] = 80f; Q[AnA] = 0f;
+            Q[HpBX] = 4f; Q[HpBZ] = -4f; Q[KnB] = 95f; Q[AnB] = 35f;
+            Q[SpX] = 26f; Q[SpZ] = 0f; Q[NkX] = 12f; Q[HdX] = 6f + Mathf.Sin(a * 3f) * 4f;
+            Q[ShAX] = -30f; Q[ShAZ] = 10f; Q[ElA] = -15f; Q[ShBX] = -15f; Q[ShBZ] = -8f; Q[ElB] = -10f;
+            Q[Jaw] = 18f + Mathf.Sin(a * 4f) * 6f; Q[Curl] = 25f;
+            Blend(P, Q, wKneel);
         }
 
         // knocked down or dead: go limp (the fall itself is RE4Target tipping the whole body back)
