@@ -10,12 +10,15 @@ using UnityEngine;
 ///           close blasts knock enemies down and interrupt attacks, mid-range blasts leave them open
 ///           for a melee kick, shell-by-shell reload (aim to interrupt).
 ///
-/// Both: must aim (RMB) to fire, low-ready otherwise, camera recoil.
+/// Sniper – bolt action, scope with 2 zoom levels (mouse wheel), scope sway, can't move while scoped,
+///          huge damage, bullet pierces up to 3 enemies in a line.
+///
+/// All: must aim (RMB) to fire, low-ready otherwise, camera recoil.
 /// Put on the player camera. Use <see cref="Add"/> from code, or add in the Inspector and pick a Kind.
 /// </summary>
 public class RE4Gun : MonoBehaviour
 {
-    public enum Kind { Pistol, Shotgun }
+    public enum Kind { Pistol, Shotgun, Sniper }
 
     public Kind kind = Kind.Pistol;
     [Tooltip("When added in the Inspector: overwrite the values below with the preset for Kind on Start.")]
@@ -41,6 +44,8 @@ public class RE4Gun : MonoBehaviour
     public float falloffEnd = 150f;
     public float falloffMinMultiplier = 1f;
     public float impactForce = 6f;
+    [Tooltip("How many enemies one bullet can pass through.")]
+    public int pierceTargets = 1;
     public float raiseTime = 0.15f;
     public float drawTime = 0.3f;
 
@@ -62,6 +67,13 @@ public class RE4Gun : MonoBehaviour
     [Tooltip("How far the aim point drifts, as a fraction of current spread.")]
     public float wobbleAmount = 0.35f;
 
+    [Header("Scope")]
+    public bool hasScope = false;
+    public float[] scopeFovs = { 18f, 8f };
+    [Tooltip("Degrees the view drifts while scoped.")]
+    public float scopeSway = 0.3f;
+    public bool lockMovementWhenAimed = false;
+
     [Header("Recoil (degrees)")]
     public float recoilKick = 2.5f;
     public float recoilPermanent = 0.5f;
@@ -70,6 +82,7 @@ public class RE4Gun : MonoBehaviour
 
     public int Ammo { get; private set; }
     public bool IsReloading { get; private set; }
+    public bool IsScoped => hasScope && initialized && enabled && aimBlend > 0.95f;
     public float Spread => spread;
 
     // Viewmodel poses (camera space), set by preset
@@ -89,6 +102,8 @@ public class RE4Gun : MonoBehaviour
     AudioSource audioSrc;
     AudioClip shotClip, clickClip, reloadClip, pumpClip;
     bool initialized, pumpPending;
+    int zoomLevel;
+    static Texture2D scopeTex;
 
     float spread, aimBlend, drawBlend, nextFire, reloadStart, kick, smoothedTurn, lastShot = -10f;
     Vector3 aimPoint, aimDir, swayPos;
@@ -117,10 +132,23 @@ public class RE4Gun : MonoBehaviour
             magazineSize = 10; reserveAmmo = 60; reloadPerShell = false; reloadTime = 1.6f;
             fireInterval = 0.22f; pellets = 1; range = 150f; bodyDamage = 1f; headDamage = 3f;
             falloffStart = falloffEnd = 150f; falloffMinMultiplier = 1f; impactForce = 6f;
-            knockdownPellets = 0; knockdownRange = 0f; staggerPellets = 0;
+            knockdownPellets = 0; knockdownRange = 0f; staggerPellets = 0; pierceTargets = 1;
+            hasScope = false; lockMovementWhenAimed = false;
             maxSpread = 4.5f; minSpread = 0.2f; focusRate = 2.2f; moveSpreadPenalty = 2f; turnSpreadPenalty = 1.2f;
             shotBloom = 2.6f; hasLaser = true; wobbleAmount = 0.35f;
             recoilKick = 2.5f; recoilPermanent = 0.5f; recoilYaw = 0.6f; modelKick = 1f;
+        }
+        else if (k == Kind.Sniper)
+        {
+            displayName = "SR M1903";
+            magazineSize = 5; reserveAmmo = 20; reloadPerShell = false; reloadTime = 2.6f;
+            fireInterval = 1.4f; pellets = 1; range = 300f; bodyDamage = 5f; headDamage = 15f;
+            falloffStart = falloffEnd = 300f; falloffMinMultiplier = 1f; impactForce = 15f;
+            knockdownPellets = 0; knockdownRange = 0f; staggerPellets = 1; pierceTargets = 3;
+            hasScope = true; lockMovementWhenAimed = true; scopeSway = 0.3f; raiseTime = 0.25f;
+            maxSpread = 3f; minSpread = 0f; focusRate = 5f; moveSpreadPenalty = 0f; turnSpreadPenalty = 0.6f;
+            shotBloom = 1.5f; hasLaser = false; wobbleAmount = 0f;
+            recoilKick = 4f; recoilPermanent = 1f; recoilYaw = 0.5f; modelKick = 1.4f;
         }
         else
         {
@@ -128,7 +156,8 @@ public class RE4Gun : MonoBehaviour
             magazineSize = 5; reserveAmmo = 30; reloadPerShell = true; reloadTime = 0.55f;
             fireInterval = 1.0f; pellets = 9; range = 40f; bodyDamage = 0.9f; headDamage = 1.8f;
             falloffStart = 4f; falloffEnd = 16f; falloffMinMultiplier = 0.15f; impactForce = 3f;
-            knockdownPellets = 5; knockdownRange = 4.5f; staggerPellets = 2;
+            knockdownPellets = 5; knockdownRange = 4.5f; staggerPellets = 2; pierceTargets = 1;
+            hasScope = false; lockMovementWhenAimed = false;
             maxSpread = 8f; minSpread = 3.5f; focusRate = 3f; moveSpreadPenalty = 1.5f; turnSpreadPenalty = 0.8f;
             shotBloom = 3f; hasLaser = false; wobbleAmount = 0f;
             recoilKick = 7f; recoilPermanent = 1.8f; recoilYaw = 1.5f; modelKick = 1.6f;
@@ -150,7 +179,9 @@ public class RE4Gun : MonoBehaviour
         initialized = true;
         Ammo = magazineSize;
         spread = maxSpread;
-        if (kind == Kind.Pistol) BuildPistolModel(); else BuildShotgunModel();
+        if (kind == Kind.Pistol) BuildPistolModel();
+        else if (kind == Kind.Sniper) BuildSniperModel();
+        else BuildShotgunModel();
         BuildEffects();
         BuildAudio();
         model.gameObject.SetActive(enabled);
@@ -233,6 +264,35 @@ public class RE4Gun : MonoBehaviour
         laserOrigin = muzzle;
     }
 
+    void BuildSniperModel()
+    {
+        lowPos = new Vector3(0.22f, -0.3f, 0.3f);
+        lowRot = Quaternion.Euler(30f, -25f, 10f);
+        aimPos = new Vector3(0f, -0.09f, 0.12f); // scope comes up to the eye
+        model = NewModelRoot("SniperModel");
+
+        var metal = Prims.Lit(new Color(0.1f, 0.1f, 0.11f));
+        var wood = Prims.Lit(new Color(0.32f, 0.2f, 0.1f));
+        var lens = Prims.Unlit(new Color(0.2f, 0.35f, 0.5f));
+        var cylRot = Quaternion.Euler(90f, 0f, 0f);
+        NoShadows(new[]
+        {
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, 0f, 0.08f), new Vector3(0.04f, 0.05f, 0.26f), metal, false),        // receiver
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, 0.008f, 0.55f), new Vector3(0.022f, 0.022f, 0.7f), metal, false),   // barrel
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, -0.025f, 0.3f), new Vector3(0.045f, 0.035f, 0.5f), wood, false),    // forestock
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, -0.045f, -0.2f), new Vector3(0.04f, 0.08f, 0.36f), wood, false, Quaternion.Euler(5f, 0f, 0f)), // stock
+            Prims.Make(PrimitiveType.Cylinder, model, new Vector3(0f, 0.06f, 0.09f), new Vector3(0.036f, 0.14f, 0.036f), metal, false, cylRot), // scope tube
+            Prims.Make(PrimitiveType.Cylinder, model, new Vector3(0f, 0.06f, 0.23f), new Vector3(0.05f, 0.02f, 0.05f), metal, false, cylRot),   // objective bell
+            Prims.Make(PrimitiveType.Cylinder, model, new Vector3(0f, 0.06f, 0.252f), new Vector3(0.04f, 0.002f, 0.04f), lens, false, cylRot),
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0.035f, 0.02f, 0.02f), new Vector3(0.03f, 0.012f, 0.012f), metal, false), // bolt handle
+        });
+
+        muzzle = new GameObject("Muzzle").transform;
+        muzzle.SetParent(model, false);
+        muzzle.localPosition = new Vector3(0f, 0.008f, 0.91f);
+        laserOrigin = muzzle;
+    }
+
     void BuildEffects()
     {
         if (hasLaser)
@@ -253,7 +313,7 @@ public class RE4Gun : MonoBehaviour
             laserDot.gameObject.SetActive(false);
         }
 
-        bool big = kind == Kind.Shotgun;
+        bool big = kind != Kind.Pistol;
         flashLight = new GameObject("MuzzleLight").AddComponent<Light>();
         flashLight.transform.SetParent(muzzle, false);
         flashLight.type = LightType.Point;
@@ -280,6 +340,19 @@ public class RE4Gun : MonoBehaviour
             shotClip = Sfx.Synth("Shot", 0.4f, (t, lp) =>
                 (lp * 0.9f + Mathf.Sin(2f * Mathf.PI * 85f * t) * Mathf.Exp(-t * 22f) * 0.7f) * Mathf.Exp(-t * 16f), 0.4f);
         }
+        else if (kind == Kind.Sniper)
+        {
+            shotClip = Sfx.Synth("SniperShot", 1.1f, (t, lp) =>
+                (lp * 1.3f * Mathf.Exp(-t * 30f) + Mathf.Sin(2f * Mathf.PI * 45f * t) * Mathf.Exp(-t * 5f) * 0.9f
+                 + lp * 0.4f * Mathf.Exp(-t * 4f)), 0.35f);
+            // Bolt: up-back ... forward-down
+            pumpClip = Sfx.Synth("Bolt", 0.45f, (t, lp) =>
+            {
+                float a = Mathf.Exp(-t * 120f);
+                float b = t > 0.25f ? Mathf.Exp(-(t - 0.25f) * 120f) : 0f;
+                return lp * (a + b) * 0.8f;
+            }, 0.9f);
+        }
         else
         {
             shotClip = Sfx.Synth("ShotgunShot", 0.8f, (t, lp) =>
@@ -304,6 +377,12 @@ public class RE4Gun : MonoBehaviour
     void OnDisable()
     {
         IsReloading = false;
+        if (player)
+        {
+            player.AimFovOverride = 0f;
+            player.AimMoveMultiplier = 1f;
+            player.ViewSway = Vector2.zero;
+        }
         aimBlend = 0f;
         if (model) model.gameObject.SetActive(false);
         if (laser) laser.enabled = false;
@@ -331,6 +410,29 @@ public class RE4Gun : MonoBehaviour
         bool wantsAim = player.IsAiming && !IsReloading && drawBlend >= 1f;
         aimBlend = Mathf.MoveTowards(aimBlend, wantsAim ? 1f : 0f, dt / raiseTime);
         bool aimed = wantsAim && aimBlend > 0.95f;
+
+        // ---- Scope: zoom, no movement, sway, bolt dip ----
+        if (hasScope)
+        {
+            if (IsScoped)
+            {
+                float wheel = GameInput.Scroll;
+                if (wheel > 0.01f) zoomLevel = Mathf.Min(zoomLevel + 1, scopeFovs.Length - 1);
+                else if (wheel < -0.01f) zoomLevel = Mathf.Max(zoomLevel - 1, 0);
+            }
+            player.AimFovOverride = aimBlend > 0.5f ? scopeFovs[zoomLevel] : 0f;
+
+            Vector2 sway = Vector2.zero;
+            if (IsScoped)
+            {
+                float st = Time.time * 0.5f;
+                sway = new Vector2(Mathf.PerlinNoise(st, 1.7f) - 0.5f, Mathf.PerlinNoise(8.3f, st) - 0.5f) * (2f * scopeSway);
+                float cyc = Mathf.InverseLerp(fireInterval * 0.25f, fireInterval * 0.85f, Time.time - lastShot);
+                if (cyc > 0f && cyc < 1f) sway.y += Mathf.Sin(cyc * Mathf.PI) * 1.2f; // working the bolt
+            }
+            player.ViewSway = sway;
+        }
+        player.AimMoveMultiplier = lockMovementWhenAimed && wantsAim ? 0f : 1f;
 
         // ---- Reticle focus ----
         smoothedTurn = Mathf.Lerp(smoothedTurn, player.LookSpeed, 1f - Mathf.Exp(-10f * dt));
@@ -509,6 +611,7 @@ public class RE4Gun : MonoBehaviour
 
         model.localPosition = pos;
         model.localRotation = rot;
+        model.gameObject.SetActive(!IsScoped); // looking through the scope
     }
 
     // ------------------------------------------------------------------ firing
@@ -518,7 +621,7 @@ public class RE4Gun : MonoBehaviour
         Ammo--;
         nextFire = Time.time + fireInterval;
         lastShot = Time.time;
-        pumpPending = pump != null;
+        pumpPending = pumpClip != null;
 
         // Per-target pellet tally so a shotgun blast is resolved as one hit.
         var tally = new Dictionary<RE4Target, (float dmg, int count, bool head, float dist)>();
@@ -529,29 +632,36 @@ public class RE4Gun : MonoBehaviour
             Vector2 r = Random.insideUnitCircle * spread;
             Vector3 dir = Quaternion.AngleAxis(r.x, cam.up) * Quaternion.AngleAxis(r.y, cam.right) * aimDir;
 
-            if (!Physics.Raycast(cam.position, dir, out RaycastHit hit, range, IgnoreRaycastMask, QueryTriggerInteraction.Ignore))
-                continue;
-
-            float fall = Mathf.Lerp(1f, falloffMinMultiplier, Mathf.InverseLerp(falloffStart, falloffEnd, hit.distance));
-            var box = hit.collider.GetComponent<TargetHitbox>();
-            if (box && box.owner && box.owner.IsAlive)
+            // Walk along the ray: pass through up to pierceTargets enemies, stop at the first wall/object.
+            var hits = Physics.RaycastAll(cam.position, dir, range, IgnoreRaycastMask, QueryTriggerInteraction.Ignore);
+            System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+            var pierced = new HashSet<RE4Target>();
+            float sparkSize = pellets > 1 ? 0.05f : 0.08f;
+            foreach (var hit in hits)
             {
-                tally.TryGetValue(box.owner, out var e);
-                e.dmg += (box.isHead ? headDamage : bodyDamage) * fall;
-                e.count++;
-                e.head |= box.isHead;
-                e.dist = hit.distance;
-                tally[box.owner] = e;
+                var box = hit.collider.GetComponent<TargetHitbox>();
+                if (box && box.owner)
+                {
+                    if (!box.owner.IsAlive || !pierced.Add(box.owner)) continue; // already hit this enemy (head+body)
+                    float fall = Mathf.Lerp(1f, falloffMinMultiplier, Mathf.InverseLerp(falloffStart, falloffEnd, hit.distance));
+                    tally.TryGetValue(box.owner, out var e);
+                    e.dmg += (box.isHead ? headDamage : bodyDamage) * fall;
+                    e.count++;
+                    e.head |= box.isHead;
+                    e.dist = hit.distance;
+                    tally[box.owner] = e;
+                    SpawnSpark(hit.point, new Color(0.6f, 0.05f, 0.05f), sparkSize);
+                    if (pierced.Count >= pierceTargets) break;
+                }
+                else
+                {
+                    SpawnDecal(hit);
+                    if (hit.rigidbody && !hit.rigidbody.isKinematic)
+                        hit.rigidbody.AddForceAtPosition(dir * impactForce, hit.point, ForceMode.Impulse);
+                    SpawnSpark(hit.point, new Color(1f, 0.85f, 0.5f), sparkSize);
+                    break;
+                }
             }
-            else if (!box)
-            {
-                SpawnDecal(hit);
-            }
-
-            if (hit.rigidbody && !hit.rigidbody.isKinematic)
-                hit.rigidbody.AddForceAtPosition(dir * impactForce, hit.point, ForceMode.Impulse);
-
-            SpawnSpark(hit.point, box ? new Color(0.6f, 0.05f, 0.05f) : new Color(1f, 0.85f, 0.5f), pellets > 1 ? 0.05f : 0.08f);
         }
 
         Vector3 flatFwd = cam.forward;
@@ -634,8 +744,12 @@ public class RE4Gun : MonoBehaviour
 
         Camera cam = player.Cam;
 
+        if (IsScoped && !IsReloading)
+        {
+            DrawScope();
+        }
         // Reticle (only when aimed)
-        if (aimBlend > 0.95f && !IsReloading)
+        else if (aimBlend > 0.95f && !IsReloading)
         {
             Vector3 sp = cam.WorldToScreenPoint(aimPoint);
             if (sp.z > 0f)
@@ -663,9 +777,63 @@ public class RE4Gun : MonoBehaviour
 
         GUI.Label(new Rect(16, 12, 1000, 120),
             player.InputLocked
-                ? "WASD move · Shift sprint · S+Shift quick turn · R reload · 1/2 or wheel switch weapon · C/Ctrl crouch (tap = dodge) · Q dash · Esc release mouse\n" +
+                ? "WASD move · Shift sprint · S+Shift quick turn · R reload · 1/2/3 or wheel switch weapon · C/Ctrl crouch (tap = dodge) · Q dash · Esc release mouse\n" +
                   "RMB aim + LMB fire · LMB (not aiming) knife slash · Space guard/parry (tap right before a hit = perfect) · F melee kick"
                 : "Click to capture mouse", smallStyle);
+    }
+
+    static Texture2D MakeScopeMask(int size)
+    {
+        var tex = new Texture2D(size, size, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear };
+        float c = (size - 1) * 0.5f, r = c * 0.97f;
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float d = Vector2.Distance(new Vector2(x, y), new Vector2(c, c));
+                float edge = Mathf.Clamp01((d - (r - size * 0.04f)) / (size * 0.04f)); // dark vignette at the rim
+                tex.SetPixel(x, y, new Color(0f, 0f, 0f, d >= r ? 1f : edge * edge));
+            }
+        tex.Apply();
+        return tex;
+    }
+
+    void DrawScope()
+    {
+        if (!scopeTex) scopeTex = MakeScopeMask(512);
+        float w = Screen.width, h = Screen.height;
+        float size = Mathf.Min(w, h) * 0.96f;
+        float x0 = (w - size) * 0.5f, y0 = (h - size) * 0.5f;
+        var white = Texture2D.whiteTexture;
+
+        GUI.color = Color.black;
+        GUI.DrawTexture(new Rect(0f, 0f, x0 + 1f, h), white);
+        GUI.DrawTexture(new Rect(x0 + size - 1f, 0f, w - x0 - size + 1f, h), white);
+        GUI.DrawTexture(new Rect(0f, 0f, w, y0 + 1f), white);
+        GUI.DrawTexture(new Rect(0f, y0 + size - 1f, w, h - y0 - size + 1f), white);
+        GUI.color = Color.white;
+        GUI.DrawTexture(new Rect(x0, y0, size, size), scopeTex);
+
+        // Crosshair: thick outer posts, thin center lines
+        float cx = w * 0.5f, cy = h * 0.5f, half = size * 0.5f, gap = size * 0.12f;
+        GUI.color = new Color(0f, 0f, 0f, 0.9f);
+        GUI.DrawTexture(new Rect(cx - half, cy - 0.75f, half * 2f, 1.5f), white);
+        GUI.DrawTexture(new Rect(cx - 0.75f, cy - half, 1.5f, half * 2f), white);
+        GUI.DrawTexture(new Rect(cx - half, cy - 3f, half - gap, 6f), white);
+        GUI.DrawTexture(new Rect(cx + gap, cy - 3f, half - gap, 6f), white);
+        GUI.DrawTexture(new Rect(cx - 3f, cy + gap, 6f, half - gap), white);
+
+        // Spread ring (shrinks to nothing when steady)
+        float px = Mathf.Tan(spread * Mathf.Deg2Rad) / Mathf.Tan(player.Cam.fieldOfView * 0.5f * Mathf.Deg2Rad) * h * 0.5f;
+        if (px > 4f)
+        {
+            GUI.color = new Color(1f, 1f, 1f, 0.6f);
+            GUI.DrawTexture(new Rect(cx - px, cy - px, px * 2f, px * 2f), ringTex);
+        }
+        GUI.color = new Color(1f, 0.2f, 0.1f);
+        GUI.DrawTexture(new Rect(cx - 2f, cy - 2f, 4f, 4f), dotTex);
+        GUI.color = new Color(1f, 1f, 1f, 0.7f);
+        GUI.Label(new Rect(x0 + size - 200f, y0 + size - 60f, 160f, 30f), $"x{Mathf.RoundToInt(70f / scopeFovs[zoomLevel])}  (wheel)", smallStyle);
+        GUI.color = Color.white;
     }
 
     void OnDestroy()

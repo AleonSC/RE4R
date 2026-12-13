@@ -17,7 +17,7 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 | RMB (hold) | Aim (slow walk, zoom, laser) |
 | LMB | Fire (only while aiming) |
 | R | Reload |
-| 1 / 2 / mouse wheel | Switch pistol / shotgun |
+| 1 / 2 / 3 / mouse wheel | Switch pistol / shotgun / sniper (wheel zooms while scoped) |
 | LMB (not aiming) | Knife slash (tap up to 3× for a combo) |
 | Space (hold) | Knife guard / parry |
 | F | Melee kick (when prompted) |
@@ -37,6 +37,13 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 - 9 pellets land inside the wide reticle; damage falls off hard past ~4 m.
 - Point-blank (5+ pellets within 4.5 m) **knocks enemies down**. 2+ pellets **staggers them open** for a kick, even mid-windup.
 - No laser; reticle is centered.
+
+## Sniper rifle (SR M1903 style)
+- Aim = look through the scope. Two zoom levels (mouse wheel). You can't move while scoped.
+- Bolt action (~1.4 s between shots), 5 rounds, 2.6 s reload.
+- Slow scope sway; the spread ring shrinks to nothing when you hold steady.
+- Headshot kills a villager outright, body shot staggers. The bullet **pierces up to 3 enemies** in a line (try the green dummies).
+- Extra dummies at 45 m and 70 m for scope practice.
 
 ## Dash (RE3R-style)
 - **Q** bursts ~2.6 m in your movement direction (backwards with no input). Can't aim mid-dash; 0.6 s cooldown.

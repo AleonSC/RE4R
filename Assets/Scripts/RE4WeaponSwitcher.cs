@@ -29,6 +29,7 @@ public class RE4WeaponSwitcher : MonoBehaviour
         int slot = GameInput.WeaponSlotPressed;
         if (slot >= 0 && slot < guns.Length && slot != current) Select(slot);
 
+        if (guns[current].IsScoped) return; // wheel zooms the scope instead
         float wheel = GameInput.Scroll;
         if (wheel > 0.01f) Select(current - 1);
         else if (wheel < -0.01f) Select(current + 1);

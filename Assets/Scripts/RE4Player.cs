@@ -80,6 +80,10 @@ public class RE4Player : MonoBehaviour
     [System.NonSerialized] public bool AimBlocked;
     [System.NonSerialized] public bool ActionLocked;
     [System.NonSerialized] public float MoveMultiplier = 1f;
+    // Set every frame by the active RE4Gun (scope).
+    [System.NonSerialized] public float AimFovOverride;
+    [System.NonSerialized] public float AimMoveMultiplier = 1f;
+    [System.NonSerialized] public Vector2 ViewSway;
     public RE4Knife Knife { get; private set; }
 
     CharacterController cc;
@@ -202,6 +206,7 @@ public class RE4Player : MonoBehaviour
 
         // ---- Look ----
         float sens = lookSensitivity * (IsAiming ? aimSensitivityMultiplier : 1f);
+        if (IsAiming && AimFovOverride > 0f) sens *= AimFovOverride / aimFov; // slower look when zoomed in
         Vector2 lookDeg = look * sens;
         yaw += lookDeg.x;
         pitch = Mathf.Clamp(pitch - lookDeg.y, -maxPitch, maxPitch);
@@ -224,7 +229,7 @@ public class RE4Player : MonoBehaviour
             float dp = (Time.time - dashStart) / dashTime;
             roll += Mathf.Sin(dp * Mathf.PI) * 8f * -dashRollSide;
         }
-        CamPivot.localRotation = Quaternion.Euler(pitch - kickPitch, kickYaw, roll);
+        CamPivot.localRotation = Quaternion.Euler(pitch - kickPitch + ViewSway.y, kickYaw + ViewSway.x, roll);
 
         float eye = IsDodging ? dodgeEyeHeight : (IsCrouching ? crouchEyeHeight : eyeHeight);
         if (IsDashing) eye -= Mathf.Sin((Time.time - dashStart) / dashTime * Mathf.PI) * 0.15f;
@@ -239,6 +244,7 @@ public class RE4Player : MonoBehaviour
         if (!IsAiming && !IsSprinting && (move.y < -0.1f || Mathf.Abs(move.y) < 0.1f && move.x != 0f))
             speed *= backpedalMultiplier;
         speed *= MoveMultiplier;
+        if (IsAiming) speed *= AimMoveMultiplier;
         if (IsCrouching) speed *= IsDodging ? 0.3f : crouchSpeedMultiplier;
 
         Vector3 wish = (transform.right * move.x + transform.forward * move.y) * speed;
@@ -263,7 +269,7 @@ public class RE4Player : MonoBehaviour
         Vector3 bob = new Vector3(Mathf.Cos(bobT) * amp * 0.6f, Mathf.Abs(Mathf.Sin(bobT)) * amp, 0f);
         Cam.transform.localPosition = Vector3.Lerp(Cam.transform.localPosition, camBase + bob, 1f - Mathf.Exp(-15f * dt));
 
-        float targetFov = IsAiming ? aimFov : (IsSprinting || IsDashing ? sprintFov : hipFov);
+        float targetFov = IsAiming ? (AimFovOverride > 0f ? AimFovOverride : aimFov) : (IsSprinting || IsDashing ? sprintFov : hipFov);
         Cam.fieldOfView = Mathf.Lerp(Cam.fieldOfView, targetFov, 1f - Mathf.Exp(-fovSharpness * dt));
     }
 
