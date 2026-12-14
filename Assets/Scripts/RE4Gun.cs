@@ -21,12 +21,15 @@ using UnityEngine;
 ///       or corpses can be picked back up. Reload while loaded swaps to proximity mine bolts and back.
 ///       Almost silent: barely draws zombies.
 ///
+/// Rocket launcher – one rocket, long reload, tiny reserve. The rocket (<see cref="RE4Rocket"/>) speeds up,
+///       flies straight and explodes on contact: a huge blast that flattens a crowd and hurts you up close.
+///
 /// All: must aim (RMB) to fire, low-ready otherwise, camera recoil.
 /// Put on the player camera. Use <see cref="Add"/> from code, or add in the Inspector and pick a Kind.
 /// </summary>
 public class RE4Gun : MonoBehaviour
 {
-    public enum Kind { Pistol, Shotgun, Sniper, TMP, BoltThrower }
+    public enum Kind { Pistol, Shotgun, Sniper, TMP, BoltThrower, RocketLauncher }
 
     public Kind kind = Kind.Pistol;
     [Tooltip("When added in the Inspector: overwrite the values below with the preset for Kind on Start.")]
@@ -120,6 +123,7 @@ public class RE4Gun : MonoBehaviour
     RE4Player player;
     Transform model, muzzle, laserOrigin, laserDot, pump;
     Transform railBolt, railMine, bowString; // bolt thrower: the loaded bolt, and the string (moves when cocked)
+    Transform loadedRocket;                  // rocket launcher: warhead sticking out of the tube
     Vector3 stringCocked;
     bool loadedMine;
     float pickupFlash;
@@ -205,6 +209,18 @@ public class RE4Gun : MonoBehaviour
             recoilKick = 1.6f; recoilPermanent = 0.3f; recoilYaw = 0.3f; modelKick = 1.1f;
             mineReserve = 3;
         }
+        else if (k == Kind.RocketLauncher)
+        {
+            displayName = "ROCKET LAUNCHER";
+            magazineSize = 1; reserveAmmo = 2; reloadPerShell = false; reloadTime = 2.6f;
+            fireInterval = 1f; automatic = false; pellets = 1; range = 300f; bodyDamage = RE4Rocket.DirectHitDamage; headDamage = RE4Rocket.DirectHitDamage;
+            falloffStart = falloffEnd = 300f; falloffMinMultiplier = 1f; impactForce = 30f;
+            knockdownPellets = 0; knockdownRange = 0f; staggerPellets = 0; pierceTargets = 1;
+            hasScope = false; lockMovementWhenAimed = false; raiseTime = 0.35f;
+            maxSpread = 4f; minSpread = 0.3f; focusRate = 2f; moveSpreadPenalty = 2f; turnSpreadPenalty = 1.2f;
+            shotBloom = 3f; hasLaser = false; wobbleAmount = 0.2f;
+            recoilKick = 5f; recoilPermanent = 1.5f; recoilYaw = 0.8f; modelKick = 1.6f;
+        }
         else
         {
             displayName = "W-870"; automatic = false;
@@ -238,6 +254,7 @@ public class RE4Gun : MonoBehaviour
         else if (kind == Kind.Sniper) BuildSniperModel();
         else if (kind == Kind.TMP) BuildTmpModel();
         else if (kind == Kind.BoltThrower) BuildBoltThrowerModel();
+        else if (kind == Kind.RocketLauncher) BuildRocketLauncherModel();
         else BuildShotgunModel();
         BuildEffects();
         BuildAudio();
@@ -423,6 +440,40 @@ public class RE4Gun : MonoBehaviour
         laserOrigin.localPosition = new Vector3(0f, -0.03f, 0.3f);
     }
 
+    void BuildRocketLauncherModel()
+    {
+        // Carried on the right shoulder: the tube runs past your ear, the sight is on its left side.
+        lowPos = new Vector3(0.24f, -0.24f, 0.12f);
+        lowRot = Quaternion.Euler(18f, -12f, 6f);
+        aimPos = new Vector3(0.15f, -0.07f, 0.02f);
+        model = NewModelRoot("RocketLauncherModel");
+
+        var tube = Prims.Lit(new Color(0.24f, 0.28f, 0.19f));
+        var metal = Prims.Lit(new Color(0.1f, 0.1f, 0.11f));
+        var pad = Prims.Lit(new Color(0.15f, 0.13f, 0.1f));
+        var cyl = Quaternion.Euler(90f, 0f, 0f);
+        NoShadows(new[]
+        {
+            Prims.Make(PrimitiveType.Cylinder, model, new Vector3(0f, 0f, 0.22f), new Vector3(0.09f, 0.5f, 0.09f), tube, false, cyl),       // tube
+            Prims.Make(PrimitiveType.Cylinder, model, new Vector3(0f, 0f, 0.7f), new Vector3(0.1f, 0.025f, 0.1f), metal, false, cyl),      // muzzle ring
+            Prims.Make(PrimitiveType.Cylinder, model, new Vector3(0f, 0f, -0.27f), new Vector3(0.105f, 0.035f, 0.105f), metal, false, cyl), // venturi flare
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, -0.08f, 0.1f), new Vector3(0.03f, 0.1f, 0.04f), metal, false, Quaternion.Euler(-12f, 0f, 0f)), // grip
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, -0.075f, 0.32f), new Vector3(0.03f, 0.09f, 0.035f), metal, false, Quaternion.Euler(10f, 0f, 0f)), // fore grip
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, -0.04f, -0.05f), new Vector3(0.07f, 0.03f, 0.16f), pad, false),          // shoulder pad
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(-0.065f, 0.02f, 0.12f), new Vector3(0.04f, 0.05f, 0.06f), metal, false),     // optical sight
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, -0.05f, 0.14f), new Vector3(0.008f, 0.025f, 0.05f), metal, false),       // trigger guard
+        });
+
+        // The loaded warhead pokes out of the front of the tube.
+        loadedRocket = RE4Rocket.BuildMesh(model, false);
+        loadedRocket.localPosition = new Vector3(0f, 0f, 0.98f);
+
+        muzzle = new GameObject("Muzzle").transform;
+        muzzle.SetParent(model, false);
+        muzzle.localPosition = new Vector3(0f, 0f, 0.74f);
+        laserOrigin = muzzle;
+    }
+
     void BuildEffects()
     {
         if (hasLaser)
@@ -443,7 +494,7 @@ public class RE4Gun : MonoBehaviour
             laserDot.gameObject.SetActive(false);
         }
 
-        bool big = kind == Kind.Shotgun || kind == Kind.Sniper;
+        bool big = kind == Kind.Shotgun || kind == Kind.Sniper || kind == Kind.RocketLauncher;
         flashLight = new GameObject("MuzzleLight").AddComponent<Light>();
         flashLight.transform.SetParent(muzzle, false);
         flashLight.type = LightType.Point;
@@ -478,6 +529,12 @@ public class RE4Gun : MonoBehaviour
             shotSfx = Sfx.TmpShot();
             reloadStartSfx = Sfx.MagOut(1.1f);
             reloadEndSfx = Sfx.MagIn(1.1f);
+        }
+        else if (kind == Kind.RocketLauncher)
+        {
+            shotSfx = Sfx.RocketLaunch();
+            reloadStartSfx = Sfx.MagOut(0.6f);
+            reloadEndSfx = Sfx.MagIn(0.6f);
         }
         else if (kind == Kind.BoltThrower)
         {
@@ -797,6 +854,9 @@ public class RE4Gun : MonoBehaviour
             railMine.gameObject.SetActive(onRail && mineShown);
         }
 
+        if (loadedRocket)
+            loadedRocket.gameObject.SetActive(Ammo > 0 || (IsReloading && Time.time - reloadStart > reloadTime * 0.6f));
+
         Viewmodel.Apply(model, pos, rot, player.Cam);
         model.gameObject.SetActive(!IsScoped); // looking through the scope
     }
@@ -823,9 +883,30 @@ public class RE4Gun : MonoBehaviour
         StartReload();
     }
 
+    void FireRocket(Transform cam)
+    {
+        Ammo--;
+        nextFire = Time.time + fireInterval;
+        lastShot = Time.time;
+        RE4Target.MakeNoise(transform.position, 60f);
+
+        Vector2 r = Random.insideUnitCircle * spread;
+        Vector3 dir = Quaternion.AngleAxis(r.x, cam.up) * Quaternion.AngleAxis(r.y, cam.right) * aimDir;
+        RE4Rocket.Launch(this, cam.position, dir, muzzle.position + muzzle.forward * 0.25f);
+
+        spread = Mathf.Min(spread + shotBloom, maxSpread);
+        player.AddRecoil(recoilKick, Random.Range(-recoilYaw, recoilYaw), recoilPermanent);
+        kick = 1f;
+        flashTimer = 0.1f;
+        flashLight.enabled = true;
+        flashMesh.SetActive(true);
+        audioSrc.PlayOneShot(shotSfx.Next());
+    }
+
     void Fire(Transform cam)
     {
         if (kind == Kind.BoltThrower) { FireBolt(cam); return; }
+        if (kind == Kind.RocketLauncher) { FireRocket(cam); return; }
         Ammo--;
         nextFire = Time.time + fireInterval;
         lastShot = Time.time;
@@ -1036,7 +1117,7 @@ public class RE4Gun : MonoBehaviour
         string L(GameAction a) => KeyBindings.Label(a);
         string move = L(GameAction.MoveForward) + L(GameAction.MoveLeft) + L(GameAction.MoveBack) + L(GameAction.MoveRight);
         return $"{move} move · {L(GameAction.Sprint)} sprint · {L(GameAction.MoveBack)}+{L(GameAction.Sprint)} quick turn · {L(GameAction.Reload)} reload · " +
-               $"{L(GameAction.Weapon1)}/{L(GameAction.Weapon2)}/{L(GameAction.Weapon3)}/{L(GameAction.Weapon5)}/{L(GameAction.Weapon6)}/{L(GameAction.Weapon4)} or wheel switch weapon ({L(GameAction.Weapon5)} = TMP, {L(GameAction.Weapon6)} = bolt thrower, {L(GameAction.Weapon4)} = knife) · {L(GameAction.Crouch)} crouch (tap = dodge) · {L(GameAction.Dash)} dash · Esc pause / controls\n" +
+               $"{L(GameAction.Weapon1)}/{L(GameAction.Weapon2)}/{L(GameAction.Weapon3)}/{L(GameAction.Weapon5)}/{L(GameAction.Weapon6)}/{L(GameAction.Weapon7)}/{L(GameAction.Weapon4)} or wheel switch weapon ({L(GameAction.Weapon5)} = TMP, {L(GameAction.Weapon6)} = bolt thrower, {L(GameAction.Weapon7)} = rocket launcher, {L(GameAction.Weapon4)} = knife) · {L(GameAction.Crouch)} crouch (tap = dodge) · {L(GameAction.Dash)} dash · Esc pause / controls\n" +
                $"Gun: {L(GameAction.Aim)} aim + {L(GameAction.Fire)} fire (hold for TMP) · Knife: {L(GameAction.Fire)} slash · {L(GameAction.Guard)} guard/parry (any weapon; tap right before a hit = perfect) · {L(GameAction.Melee)} melee kick\n" +
                $"PARKOUR: {L(GameAction.Jump)} jump / climb / vault · hold {L(GameAction.Jump)} in air to grab ledges · run along a wall to wall-run, {L(GameAction.Jump)} to wall-jump · " +
                $"{L(GameAction.Crouch)} while sprinting = slide · {L(GameAction.Crouch)} before landing = safety roll · hold {L(GameAction.Grapple)} = grappling hook (green marker = in range)";
