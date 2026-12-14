@@ -775,13 +775,14 @@ public class RE4Gun : MonoBehaviour
             $"<size=18>{displayName}{(IsReloading && reloadPerShell ? "  ·  loading" : "")}</size>", bigStyle);
         GUI.color = Color.white;
 
-        GUI.Label(new Rect(16, 12, 1000, 120),
-            player.InputLocked
-                ? "WASD move · Shift sprint · S+Shift quick turn · R reload · 1/2/3 or wheel switch weapon · C/Ctrl crouch (tap = dodge) · Q dash · Esc release mouse\n" +
-                  "RMB aim + LMB fire · LMB (not aiming) knife slash · V guard/parry (tap right before a hit = perfect) · F melee kick\n" +
-                  "PARKOUR: Space jump / climb / vault · hold Space in air to grab ledges · run along a wall to wall-run, Space to wall-jump · C while sprinting = slide · C before landing = safety roll · hold E = grappling hook (green marker = in range)"
-                : "Click to capture mouse", smallStyle);
+        GUI.Label(new Rect(16, 12, 1000, 120), HelpText(player.InputLocked), smallStyle);
     }
+
+    public static string HelpText(bool inputLocked) => inputLocked
+        ? "WASD move · Shift sprint · S+Shift quick turn · R reload · 1/2/3/4 or wheel switch weapon (4 = knife) · C/Ctrl crouch (tap = dodge) · Q dash · Esc release mouse\n" +
+          "Gun: RMB aim + LMB fire · Knife: LMB slash (tap for combo) · V guard/parry (any weapon; tap right before a hit = perfect) · F melee kick\n" +
+          "PARKOUR: Space jump / climb / vault · hold Space in air to grab ledges · run along a wall to wall-run, Space to wall-jump · C while sprinting = slide · C before landing = safety roll · hold E = grappling hook (green marker = in range)"
+        : "Click to capture mouse";
 
     static Texture2D MakeScopeMask(int size)
     {

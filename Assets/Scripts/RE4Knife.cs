@@ -4,8 +4,9 @@ using UnityEngine;
 
 /// <summary>
 /// RE4 Remake–style knife + melee. Put on the player camera next to the RE4Gun(s).
-/// - LMB (not aiming): slash. Chain up to 3 (right slash, left slash, stab).
-/// - Hold V: guard. Getting hit while guarding = parry (costs durability).
+/// - Equip it like a gun (key 4 / mouse wheel, via RE4WeaponSwitcher).
+/// - LMB while equipped: slash. Chain up to 3 (right slash, left slash, stab).
+/// - Hold V: guard (works with any weapon equipped, like RE4R). Getting hit while guarding = parry (costs durability).
 ///   Pressing guard within <see cref="perfectWindow"/> of the hit = PERFECT parry:
 ///   brief slow-mo, cheap on durability, enemy is left wide open.
 /// - F: melee kick on an open enemy (after a headshot or perfect parry). Knocks down everyone in front.
@@ -39,11 +40,27 @@ public class RE4Knife : MonoBehaviour
     public bool IsGuarding { get; private set; }
     public bool IsBroken => Durability <= 0f;
 
+    /// <summary>True when the knife is the selected weapon (set by RE4WeaponSwitcher).
+    /// Without a switcher it stays equipped so slashing still works.</summary>
+    public bool Equipped
+    {
+        get => equipped;
+        set
+        {
+            if (equipped == value) return;
+            equipped = value;
+            if (!value) slashing = queuedSlash = false;
+        }
+    }
+    bool equipped = true;
+
     // Camera-space poses
     static readonly Vector3 HiddenPos = new Vector3(-0.25f, -0.6f, 0.3f);
     static readonly Quaternion HiddenRot = Quaternion.Euler(60f, 0f, 0f);
     static readonly Vector3 GuardPos = new Vector3(-0.06f, -0.1f, 0.33f);
     static readonly Quaternion GuardRot = Quaternion.Euler(-10f, 75f, 0f);
+    static readonly Vector3 ReadyPos = new Vector3(0.2f, -0.2f, 0.36f);
+    static readonly Quaternion ReadyRot = Quaternion.Euler(-15f, -12f, -20f);
 
     struct SlashPose { public Vector3 p0, p1; public Quaternion r0, r1; }
     static readonly SlashPose[] Slashes =
@@ -64,7 +81,7 @@ public class RE4Knife : MonoBehaviour
 
     RE4Player player;
     Transform knife, leg;
-    float guardStart = -10f, guardBlend;
+    float guardStart = -10f, guardBlend, equipBlend;
     float slashStart = -10f;
     int comboStep;
     bool slashing, slashHitDone, queuedSlash;
@@ -77,7 +94,7 @@ public class RE4Knife : MonoBehaviour
     RE4Target meleeTarget;
     AudioSource audioSrc;
     AudioClip swishClip, clangClip, tingClip, thudClip;
-    GUIStyle popupStyle, promptStyle;
+    GUIStyle popupStyle, promptStyle, bigStyle, smallStyle;
 
     void Awake()
     {
@@ -161,7 +178,7 @@ public class RE4Knife : MonoBehaviour
         IsGuarding = wantGuard;
 
         // ---- Slash ----
-        bool slashPressed = input && GameInput.FirePressed && !GameInput.Aim && !player.IsAiming
+        bool slashPressed = input && Equipped && GameInput.FirePressed && !player.IsAiming
                             && !player.JustLockedCursor && !kicking && !IsGuarding && !IsBroken && !parkourBusy;
         if (slashPressed)
         {
@@ -192,6 +209,7 @@ public class RE4Knife : MonoBehaviour
         player.AimBlocked = IsGuarding || slashing || kicking;
         player.ActionLocked = kicking;
         player.MoveMultiplier = IsGuarding ? guardMoveMultiplier : (slashing ? 0.6f : 1f);
+        player.NoAimWeapon = Equipped && !AnyGunEquipped();
 
         UpdateKnifeModel(now, dt);
         UpdateLegModel(now);
@@ -209,6 +227,10 @@ public class RE4Knife : MonoBehaviour
     void UpdateKnifeModel(float now, float dt)
     {
         guardBlend = Mathf.MoveTowards(guardBlend, IsGuarding ? 1f : 0f, dt / 0.08f);
+        equipBlend = Mathf.MoveTowards(equipBlend, Equipped && !kicking ? 1f : 0f, dt / 0.2f);
+        float e = Mathf.SmoothStep(0f, 1f, equipBlend);
+        Vector3 restPos = Vector3.Lerp(HiddenPos, ReadyPos, e);
+        Quaternion restRot = Quaternion.Slerp(HiddenRot, ReadyRot, e);
         Vector3 pos;
         Quaternion rot;
 
@@ -219,8 +241,8 @@ public class RE4Knife : MonoBehaviour
             if (p < 0.25f)
             {
                 float k = Mathf.SmoothStep(0f, 1f, p / 0.25f);
-                pos = Vector3.Lerp(HiddenPos, s.p0, k);
-                rot = Quaternion.Slerp(HiddenRot, s.r0, k);
+                pos = Vector3.Lerp(restPos, s.p0, k);
+                rot = Quaternion.Slerp(restRot, s.r0, k);
             }
             else if (p < 0.55f)
             {
@@ -231,15 +253,15 @@ public class RE4Knife : MonoBehaviour
             else
             {
                 float k = Mathf.SmoothStep(0f, 1f, (p - 0.55f) / 0.45f);
-                pos = Vector3.Lerp(s.p1, HiddenPos, k);
-                rot = Quaternion.Slerp(s.r1, HiddenRot, k);
+                pos = Vector3.Lerp(s.p1, restPos, k);
+                rot = Quaternion.Slerp(s.r1, restRot, k);
             }
         }
         else
         {
             float k = Mathf.SmoothStep(0f, 1f, guardBlend);
-            pos = Vector3.Lerp(HiddenPos, GuardPos, k);
-            rot = Quaternion.Slerp(HiddenRot, GuardRot, k);
+            pos = Vector3.Lerp(restPos, GuardPos, k);
+            rot = Quaternion.Slerp(restRot, GuardRot, k);
         }
 
         // Parry impact shake
@@ -252,7 +274,7 @@ public class RE4Knife : MonoBehaviour
 
         knife.localPosition = pos;
         knife.localRotation = rot;
-        knife.gameObject.SetActive(slashing || guardBlend > 0.01f || parryFx > 0.01f);
+        knife.gameObject.SetActive(slashing || equipBlend > 0.01f || guardBlend > 0.01f || parryFx > 0.01f);
     }
 
     void UpdateLegModel(float now)
@@ -384,7 +406,7 @@ public class RE4Knife : MonoBehaviour
         Time.timeScale = 1f;
         if (player)
         {
-            player.AimBlocked = player.ActionLocked = false;
+            player.AimBlocked = player.ActionLocked = player.NoAimWeapon = false;
             player.MoveMultiplier = 1f;
         }
     }
@@ -398,12 +420,34 @@ public class RE4Knife : MonoBehaviour
 
     // ------------------------------------------------------------------ HUD
 
+    RE4Gun[] guns;
+
+    bool AnyGunEquipped()
+    {
+        if (guns == null) guns = GetComponents<RE4Gun>();
+        foreach (var g in guns) if (g && g.enabled) return true;
+        return false;
+    }
+
     void OnGUI()
     {
         if (popupStyle == null)
         {
             popupStyle = new GUIStyle(GUI.skin.label) { fontSize = 34, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
             promptStyle = new GUIStyle(GUI.skin.label) { fontSize = 22, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+            bigStyle = new GUIStyle(GUI.skin.label) { fontSize = 40, fontStyle = FontStyle.Bold, alignment = TextAnchor.LowerRight, richText = true };
+            smallStyle = new GUIStyle(GUI.skin.label) { fontSize = 14 };
+        }
+
+        // Weapon HUD + controls help (the guns draw these when one of them is equipped)
+        if (Equipped && !AnyGunEquipped())
+        {
+            GUI.color = IsBroken ? new Color(1f, 0.3f, 0.3f) : Color.white;
+            GUI.Label(new Rect(Screen.width - 320, Screen.height - 90, 290, 70), $"{Mathf.CeilToInt(Durability)}<size=24>%</size>", bigStyle);
+            GUI.color = new Color(1f, 1f, 1f, 0.7f);
+            GUI.Label(new Rect(Screen.width - 320, Screen.height - 120, 290, 30), "<size=18>Combat Knife</size>", bigStyle);
+            GUI.color = Color.white;
+            GUI.Label(new Rect(16, 12, 1000, 120), RE4Gun.HelpText(player.InputLocked), smallStyle);
         }
 
         float cx = Screen.width * 0.5f, cy = Screen.height * 0.5f;

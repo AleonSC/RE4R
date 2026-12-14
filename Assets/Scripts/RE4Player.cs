@@ -80,6 +80,8 @@ public class RE4Player : MonoBehaviour
     [System.NonSerialized] public bool AimBlocked;
     [System.NonSerialized] public bool ActionLocked;
     [System.NonSerialized] public float MoveMultiplier = 1f;
+    // Set by RE4Knife while the knife is the equipped weapon (nothing to aim).
+    [System.NonSerialized] public bool NoAimWeapon;
     // Set every frame by the active RE4Gun (scope).
     [System.NonSerialized] public float AimFovOverride;
     [System.NonSerialized] public float AimMoveMultiplier = 1f;
@@ -201,7 +203,7 @@ public class RE4Player : MonoBehaviour
         }
         if (IsDashing) IsCrouching = false;
 
-        IsAiming = InputLocked && GameInput.Aim && qtLeft <= 0f && !AimBlocked && !ActionLocked && !IsDashing && !parkourBusy;
+        IsAiming = InputLocked && GameInput.Aim && !NoAimWeapon && qtLeft <= 0f && !AimBlocked && !ActionLocked && !IsDashing && !parkourBusy;
         IsSprinting = !IsAiming && !AimBlocked && !IsCrouching && qtLeft <= 0f && GameInput.Sprint && move.y > 0.1f;
 
         if (qtLeft > 0f)
