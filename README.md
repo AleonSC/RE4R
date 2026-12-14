@@ -120,7 +120,9 @@ The villagers wear a detailed zombie body that `ZombieBuilder` generates entirel
 - Shambling walk with a dragged leg and floppy arms, organic (noise-based) idle sway and twitches, chewing jaw.
 - Swing windup: arms rear back overhead, eyes and body glow **orange**. Grab windup: hunches and reaches out low, glowing **red**.
 - Leg shots: drops to one knee, hunched forward, glowing **yellow** (kickable).
-- Stagger: head snaps back, arms flail; glows **yellow** when open for a kick. Knockdown / death: falls back and goes limp.
+- Stagger: head snaps back, arms flail; glows **yellow** when open for a kick.
+- Knockdown (kick / point-blank shotgun): stumbles back, slams onto its back, writhes and paws at the air, then sits up, gets a foot and a knee under it and stands (3 s). Still shootable while down.
+- Death: **ragdoll** (`ZombieRagdoll`). Physics bodies and joints are built at spawn and stay kinematic until death, then the body keeps its momentum and is thrown along the killing blow (kicks launch it). Shooting or slashing a corpse shoves the limb you hit; you walk through corpses.
 - Blood spray that splats on the ground, synthesised groans (no audio assets).
 
 Spawn more with `RE4Target.CreateZombie(position, yaw, variant)`; `variant` changes shirt colour, speed and size.
