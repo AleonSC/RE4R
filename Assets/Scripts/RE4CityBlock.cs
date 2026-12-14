@@ -76,6 +76,8 @@ public static class RE4CityBlock
         // Clock faces (decor)
         Box(15f, 24.95f, 5f, 0.15f, 5f, glass, 16f, false);
         Box(24.95f, 15f, 0.15f, 5f, 5f, glass, 16f, false);
+        // Updraft vent at the tower's foot: paraglide in and ride it up past the roof.
+        RE4Updraft.Create(P(17.5f, 31f, 0.15f), 2.5f, 32f);
     }
 
     // ------------------------------------------------------------------ B: tenements (12 m, 3 m gaps)
