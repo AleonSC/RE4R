@@ -37,6 +37,11 @@ Defaults listed; every key except Esc can be rebound.
 - Saved in PlayerPrefs. HUD prompts (`[F] KICK`, the help text) show your current keys.
 - Code: `KeyBindings` (map + save), `GameInput` (reads it), `RE4PauseMenu` (UI, auto-added to the player).
 
+## Night
+- The world is dark: no sun, black sky, near-black ambient and a little black fog.
+- A small light around the player (~7 m, `PlayerLight` in `RE4DemoBootstrap`) — zombies walk out of the darkness into it.
+- Street lamps cast a small pool under the head; interior lamps light a few metres. Muzzle flashes and glowing zombie eyes show in the dark.
+
 ## RE4R feel
 - Can only shoot while aiming; gun sits at low-ready otherwise.
 - Aiming slows you to a crawl and lowers look sensitivity.
