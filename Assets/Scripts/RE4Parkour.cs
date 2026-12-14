@@ -372,8 +372,8 @@ public class RE4Parkour : MonoBehaviour
         {
             Vector3 dir = transform.right * side;
             if (!Physics.Raycast(transform.position + Vector3.up * 1f, dir, out var h, 0.85f, Mask, QueryTriggerInteraction.Ignore)
-                || Mathf.Abs(h.normal.y) > 0.2f || IsEnemy(h.collider))
-                continue;
+                || Mathf.Abs(h.normal.y) > 0.2f || IsEnemy(h.collider) || h.collider.GetComponent<NoGrapple>())
+                continue; // (no wall-running up the boundary walls)
             if (!Physics.Raycast(transform.position + Vector3.up * 1.6f, dir, 1f, Mask, QueryTriggerInteraction.Ignore))
                 continue; // too short to run on
 
