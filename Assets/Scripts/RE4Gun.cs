@@ -27,6 +27,9 @@ using UnityEngine;
 /// Flash grenade – thrown like the grenade; no damage, but stuns every zombie that sees the flash and
 ///       whites out your screen if you look at it.
 ///
+/// Incendiary grenade – thrown like the grenade, bursts on impact into a pool of fire (<see cref="RE4Fire"/>)
+///       that sets zombies alight. Don't stand in it.
+///
 /// Rocket launcher – one rocket, long reload, tiny reserve. The rocket (<see cref="RE4Rocket"/>) speeds up,
 ///       flies straight and explodes on contact: a huge blast that flattens a crowd and hurts you up close.
 ///
@@ -35,10 +38,10 @@ using UnityEngine;
 /// </summary>
 public class RE4Gun : MonoBehaviour
 {
-    public enum Kind { Pistol, Shotgun, Sniper, TMP, BoltThrower, RocketLauncher, Grenade, FlashGrenade }
+    public enum Kind { Pistol, Shotgun, Sniper, TMP, BoltThrower, RocketLauncher, Grenade, FlashGrenade, IncendiaryGrenade }
 
     /// <summary>Thrown with an arc preview instead of fired (hand grenade, flash grenade).</summary>
-    public bool IsThrowable => kind == Kind.Grenade || kind == Kind.FlashGrenade;
+    public bool IsThrowable => kind == Kind.Grenade || kind == Kind.FlashGrenade || kind == Kind.IncendiaryGrenade;
 
     public Kind kind = Kind.Pistol;
     [Tooltip("When added in the Inspector: overwrite the values below with the preset for Kind on Start.")]
@@ -223,10 +226,10 @@ public class RE4Gun : MonoBehaviour
             recoilKick = 1.6f; recoilPermanent = 0.3f; recoilYaw = 0.3f; modelKick = 1.1f;
             mineReserve = 3;
         }
-        else if (k == Kind.Grenade || k == Kind.FlashGrenade)
+        else if (k == Kind.Grenade || k == Kind.FlashGrenade || k == Kind.IncendiaryGrenade)
         {
-            displayName = k == Kind.FlashGrenade ? "FLASH GRENADE" : "HAND GRENADE";
-            magazineSize = 1; reserveAmmo = k == Kind.FlashGrenade ? 3 : 4; reloadPerShell = false; reloadTime = 0.7f;
+            displayName = k == Kind.FlashGrenade ? "FLASH GRENADE" : k == Kind.IncendiaryGrenade ? "INCENDIARY GRENADE" : "HAND GRENADE";
+            magazineSize = 1; reserveAmmo = k == Kind.Grenade ? 4 : 3; reloadPerShell = false; reloadTime = 0.7f;
             fireInterval = 0.5f; automatic = false; pellets = 1; range = 0f; bodyDamage = 0f; headDamage = 0f;
             falloffStart = falloffEnd = 0f; falloffMinMultiplier = 1f; impactForce = 0f;
             knockdownPellets = 0; knockdownRange = 0f; staggerPellets = 0; pierceTargets = 1;
@@ -514,7 +517,7 @@ public class RE4Gun : MonoBehaviour
             // Fist wrapped around the body
             Prims.Make(PrimitiveType.Cube, model, new Vector3(0.012f, -0.02f, -0.01f), new Vector3(0.07f, 0.06f, 0.09f), skin, false),
         });
-        heldGrenade = RE4Grenade.BuildMesh(model, out _, live: false, flash: kind == Kind.FlashGrenade);
+        heldGrenade = RE4Grenade.BuildMesh(model, out _, live: false, flash: kind == Kind.FlashGrenade, fire: kind == Kind.IncendiaryGrenade);
         heldGrenade.localPosition = new Vector3(-0.01f, 0.03f, 0.01f);
 
         muzzle = new GameObject("ReleasePoint").transform;
@@ -589,7 +592,7 @@ public class RE4Gun : MonoBehaviour
         Ammo--;
         nextFire = Time.time + fireInterval;
         lastShot = Time.time;
-        RE4Grenade.Throw(this, GrenadeRelease(cam), RE4Grenade.ThrowVelocity(cam.forward, cam.right), kind == Kind.FlashGrenade);
+        RE4Grenade.Throw(this, GrenadeRelease(cam), RE4Grenade.ThrowVelocity(cam.forward, cam.right), kind == Kind.FlashGrenade, kind == Kind.IncendiaryGrenade);
         player.AddRecoil(recoilKick, Random.Range(-recoilYaw, recoilYaw), recoilPermanent);
         audioSrc.PlayOneShot(shotSfx.Next());
         StartReload(); // pull the next one off the belt
@@ -1273,7 +1276,7 @@ public class RE4Gun : MonoBehaviour
         string L(GameAction a) => KeyBindings.Label(a);
         string move = L(GameAction.MoveForward) + L(GameAction.MoveLeft) + L(GameAction.MoveBack) + L(GameAction.MoveRight);
         return $"{move} move · {L(GameAction.Sprint)} sprint · {L(GameAction.MoveBack)}+{L(GameAction.Sprint)} quick turn · {L(GameAction.Reload)} reload · " +
-               $"{L(GameAction.Weapon1)}/{L(GameAction.Weapon2)}/{L(GameAction.Weapon3)}/{L(GameAction.Weapon5)}/{L(GameAction.Weapon6)}/{L(GameAction.Weapon7)}/{L(GameAction.Weapon8)}/{L(GameAction.Weapon9)}/{L(GameAction.Weapon4)} or wheel switch weapon ({L(GameAction.Weapon5)} = TMP, {L(GameAction.Weapon6)} = bolt thrower, {L(GameAction.Weapon7)} = rocket launcher, {L(GameAction.Weapon8)} = grenade, {L(GameAction.Weapon9)} = flash grenade, {L(GameAction.Weapon4)} = knife) · {L(GameAction.Crouch)} crouch (tap = dodge) · {L(GameAction.Dash)} dash · Esc pause / controls\n" +
+               $"{L(GameAction.Weapon1)}/{L(GameAction.Weapon2)}/{L(GameAction.Weapon3)}/{L(GameAction.Weapon5)}/{L(GameAction.Weapon6)}/{L(GameAction.Weapon7)}/{L(GameAction.Weapon8)}/{L(GameAction.Weapon9)}/{L(GameAction.Weapon10)}/{L(GameAction.Weapon4)} or wheel switch weapon ({L(GameAction.Weapon5)} = TMP, {L(GameAction.Weapon6)} = bolt thrower, {L(GameAction.Weapon7)} = rocket launcher, {L(GameAction.Weapon8)} = grenade, {L(GameAction.Weapon9)} = flash grenade, {L(GameAction.Weapon10)} = incendiary, {L(GameAction.Weapon4)} = knife) · {L(GameAction.Crouch)} crouch (tap = dodge) · {L(GameAction.Dash)} dash · Esc pause / controls\n" +
                $"Gun: {L(GameAction.Aim)} aim + {L(GameAction.Fire)} fire (hold for TMP) · Knife: {L(GameAction.Fire)} slash · {L(GameAction.Guard)} guard/parry (any weapon; tap right before a hit = perfect) · {L(GameAction.Melee)} melee kick\n" +
                $"PARKOUR: {L(GameAction.Jump)} jump / climb / vault · hold {L(GameAction.Jump)} in air to grab ledges · run along a wall to wall-run, {L(GameAction.Jump)} to wall-jump · " +
                $"{L(GameAction.Crouch)} while sprinting = slide · {L(GameAction.Crouch)} before landing = safety roll · hold {L(GameAction.Grapple)} = grappling hook (green marker = in range)";
