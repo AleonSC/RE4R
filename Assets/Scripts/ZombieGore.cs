@@ -48,6 +48,8 @@ public class ZombieGore : MonoBehaviour
         if (l.dmg >= l.hp) Sever(l, dir);
     }
 
+    static readonly Vector3 Gone = Vector3.one * 1e-4f; // collapses a bone's skinned verts onto its joint
+
     void Sever(Limb l, Vector3 dir)
     {
         // everything below the cut goes with it
@@ -62,14 +64,15 @@ public class ZombieGore : MonoBehaviour
         if (rootJoint) DestroyImmediate(rootJoint); // it was tied to the body; inner joints (elbow, knee) stay
         if (!gib.GetComponent<Rigidbody>()) gib.AddComponent<Rigidbody>().mass = l.leg ? 6f : 2f;
         foreach (var hb in gib.GetComponentsInChildren<TargetHitbox>()) Destroy(hb);
+        foreach (var bs in gib.GetComponentsInChildren<BloodSpurt>()) Destroy(bs);
         var cc = ZombieBody.PlayerCollider();
         foreach (var c in gib.GetComponentsInChildren<Collider>())
         {
-            var cr = c.GetComponent<Renderer>();
-            c.enabled = !cr || cr.enabled; // parts shot off earlier stay gone
+            c.enabled = c.transform.lossyScale.x > 0.01f; // parts shot off earlier stay gone
             foreach (var own in rig.hitboxes) Physics.IgnoreCollision(c, own);
             if (cc) Physics.IgnoreCollision(c, cc);
         }
+        SkinGib(src, gib.transform);
         var srcRb = src.GetComponent<Rigidbody>();
         Vector3 baseVel = srcRb && !srcRb.isKinematic ? Velocity(srcRb) : vel;
         Vector3 flat = dir; flat.y = 0f; flat = flat.sqrMagnitude > 1e-4f ? flat.normalized : Vector3.zero;
@@ -81,12 +84,11 @@ public class ZombieGore : MonoBehaviour
             rb.angularVelocity = Random.insideUnitSphere * 12f;
         }
         gib.AddComponent<Gib>();
-        var spurtGib = gib.AddComponent<BloodSpurt>();
-        spurtGib.Init(gib.transform, true, 0.8f);
+        gib.AddComponent<BloodSpurt>().Init(gib.transform, true, 0.8f);
 
-        // --- hide the real segment, leave a stump
-        foreach (var r in src.GetComponentsInChildren<Renderer>()) r.enabled = false;
+        // --- hide the real segment (shrink its bone to nothing), leave a stump
         foreach (var c in src.GetComponentsInChildren<Collider>()) { c.enabled = false; ragdoll.Severed.Add(c); }
+        src.localScale = Gone;
         float rad = l.leg ? (src == rig.hipA || src == rig.hipB ? 0.17f : 0.12f) : (src == rig.shA || src == rig.shB ? 0.11f : 0.09f);
         l.stump = Prims.Make(PrimitiveType.Sphere, src.parent, src.localPosition, new Vector3(rad, rad * 0.7f, rad), ZombieBuilder.BloodMaterial, false);
         l.stump.name = "Stump";
@@ -96,7 +98,35 @@ public class ZombieGore : MonoBehaviour
         else target.LoseArm(l.side);
     }
 
-    /// <summary>Respawned: grow everything back.</summary>
+    /// <summary>The body is one skinned mesh: give the gib its own copy whose bones are the gib's (copied)
+    /// transforms for the severed part, and a collapsed point for everything else.</summary>
+    void SkinGib(Transform src, Transform gib)
+    {
+        var map = new Dictionary<Transform, Transform>();
+        Map(src, gib, map);
+        var hidden = new GameObject("Collapsed").transform;
+        hidden.SetParent(gib, false);
+        hidden.localScale = Gone;
+        var bones = rig.skin.bones;
+        var gb = new Transform[bones.Length];
+        for (int i = 0; i < bones.Length; i++) gb[i] = bones[i] && map.TryGetValue(bones[i], out var g) ? g : hidden;
+        var smr = gib.gameObject.AddComponent<SkinnedMeshRenderer>();
+        smr.sharedMesh = rig.skin.sharedMesh;
+        smr.sharedMaterials = rig.skin.sharedMaterials;
+        smr.bones = gb;
+        smr.rootBone = gib;
+        smr.quality = SkinQuality.Bone1;
+        smr.localBounds = new Bounds(Vector3.down * 0.4f, Vector3.one * 2f);
+    }
+
+    static void Map(Transform a, Transform b, Dictionary<Transform, Transform> map)
+    {
+        map[a] = b;
+        int n = Mathf.Min(a.childCount, b.childCount);
+        for (int i = 0; i < n; i++) Map(a.GetChild(i), b.GetChild(i), map);
+    }
+
+    /// <summary>Respawned or reused from the pool: grow everything back.</summary>
     public void Regrow()
     {
         foreach (var l in limbs.Values)
@@ -105,7 +135,7 @@ public class ZombieGore : MonoBehaviour
             if (!l.off) continue;
             l.off = false;
             if (l.stump) { Destroy(l.stump); l.stump = null; }
-            foreach (var r in l.bone.GetComponentsInChildren<Renderer>()) r.enabled = true;
+            l.bone.localScale = Vector3.one;
             foreach (var c in l.bone.GetComponentsInChildren<Collider>()) c.enabled = true;
         }
         ragdoll.Severed.Clear();
@@ -163,14 +193,11 @@ public class BloodSpurt : MonoBehaviour
         acc += dt * 45f * k * pulse;
         Vector3 outDir = alongUp ? src.up : -src.up;
         Vector3 at = alongUp ? src.position : transform.position;
-        var mat = ZombieBuilder.BloodMaterial;
         while (acc >= 1f)
         {
             acc -= 1f;
-            float s = Random.Range(0.012f, 0.028f);
-            var d = Prims.Make(PrimitiveType.Sphere, null, at, Vector3.one * s, mat, false);
-            d.name = "Blood";
-            d.AddComponent<BloodDrop>().vel = outDir * Random.Range(1f, 2.6f) * (0.4f + 0.6f * k) + Random.insideUnitSphere * 0.5f;
+            BloodDrop.Spawn(at, Random.Range(0.012f, 0.028f),
+                            outDir * Random.Range(1f, 2.6f) * (0.4f + 0.6f * k) + Random.insideUnitSphere * 0.5f);
         }
     }
 }

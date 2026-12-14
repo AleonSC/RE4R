@@ -119,6 +119,10 @@ public class ZombieBody : MonoBehaviour
         System.Array.Clear(Vel, 0, N);
         springsReady = false;
         ragdoll.Deactivate(); // was lying ragdolled when it was pooled
+        gore.Regrow();
+        wCrawl = vCrawl = 0f;
+        gore.Regrow();
+        wCrawl = vCrawl = 0f;
         moveVel = Vector3.zero;
         eyesSet = shrieked = tintWasOn = false;
         eyesDirty = true;

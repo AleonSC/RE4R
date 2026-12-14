@@ -276,6 +276,8 @@ public class RE4Target : MonoBehaviour
         legHits = 0;
         kneeling = vulnerable = isGrab = diving = diveHit = false;
         IsFlying = false;
+        Crawling = false; armsLost = 0; // limbs grow back (ZombieGore.Regrow via body.Revive)
+        attackRange = baseRange; attackReach = baseReach; canAttack = baseCanAttack; // speed and grab come from SetupZombie
         Tint = Color.clear;
         nextAttack = Time.time + Random.Range(0.5f, 2f);
         visual.localRotation = Quaternion.identity;
