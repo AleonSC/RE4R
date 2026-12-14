@@ -54,8 +54,7 @@ Defaults listed; every key except Esc can be rebound.
 - Aim = look through the scope. Two zoom levels (mouse wheel). You can't move while scoped.
 - Bolt action (~1.4 s between shots), 5 rounds, 2.6 s reload.
 - Slow scope sway; the spread ring shrinks to nothing when you hold steady.
-- Headshot kills a villager outright, body shot staggers. The bullet **pierces up to 3 enemies** in a line (try the green dummies).
-- Extra dummies at 45 m and 70 m for scope practice.
+- Headshot kills a zombie outright, body shot staggers. The bullet **pierces up to 3 enemies** in a line.
 
 ## Dash (RE3R-style)
 - **Q** bursts ~2.6 m in your movement direction (backwards with no input). Can't aim mid-dash; 0.6 s cooldown.
@@ -69,7 +68,10 @@ Defaults listed; every key except Esc can be rebound.
 - Top-right shows wave, zombies alive / max, and kills. All numbers are tunable on the spawner.
 
 ## City block: "Block 01 — Market Quarter"
-Built from the level design mockup, 40 m east of spawn (turn right and walk). 125 × 90 m.
+Built from the level design mockup, 125 × 90 m. This is the whole map: you spawn at its south-west corner (Canal Road / Mill Lane) facing north.
+- **Outer ring:** 21 more buildings (5–18 m) line the far side of every street, with 6 m cross-streets through to a back alley. Fire escapes on the street faces of the taller ones; steel footbridges link the two 10 m roofs on the north row and the two 11 m roofs on the west row. Water tanks on 12 m+ roofs are grapple points.
+- **Interiors:** 7 outer-ring buildings are enterable (front door on the street, back door on the alley). Inside: a floor every ~4 m, lamps, tables/shelves/counters as cover, a zombie on the ground floor, and switchback ramps up the back wall to a roof hatch.
+- **Walls:** 50 m concrete walls stand behind the back alley. Too tall to climb, and you can't grapple or wall-run on them, so you can't leave. Zombies never spawn outside them.
 - **Combat route (beats 1–4):** zombies on Mill Lane (west street) → zombie ambush in the plaza (fountain + barricades for cover) → market hall interior through the west arches (stalls as cover) → service yard crates. Enemies only wake when you get within 14 m, so each beat triggers in turn.
 - **Up top (beats 5–7):** climb the fire-escape stack in the 4 m wall-run alley to the tenement roofs (12 m, 3 m gaps), then grapple the clock tower lip (24 m) for a sniper perch over the plaza.
 - **Shortcut:** from Canal Road climb dumpster → crate → shop roofs, grapple the market hall lantern (G3), then the B2 water tower (G2).
@@ -78,15 +80,15 @@ Built from the level design mockup, 40 m east of spawn (turn right and walk). 12
 - Enemies slide around walls instead of walking through them.
 
 ## Parkour (Dying Light 2 style)
-Course is behind the spawn (quick turn: S + Shift).
+Use the city's roofs, alleys, fire escapes and containers.
 - **Jump** (Space) with coyote time and input buffering; sprint-jumps carry momentum, air control is low.
 - **Climb / mantle:** jump at a ledge up to ~2.3 m above your feet. Holding Space in the air grabs ledges as they come into reach.
-- **Vault:** sprint + Space at a low, thin wall (orange) to hop over without losing speed.
+- **Vault:** sprint + Space at a low, thin wall to hop over without losing speed.
 - **Wall climb boost:** hold Space + forward into a tall wall while airborne for one extra kick upward.
-- **Wall run:** be airborne at speed next to a wall while holding forward. **Space** to wall-jump off (chain between the parallel walls).
+- **Wall run:** be airborne at speed next to a wall while holding forward. **Space** to wall-jump off (chain across the 3–4 m alleys).
 - **Slide:** C/Ctrl while sprinting. Space during a slide to slide-jump.
-- **Landing:** falls over ~9 m/s are a hard landing (slowdown); over ~14 m/s also hurt. Press **C just before landing** for a **safety roll** that cancels both — try it off the 8 m tower.
-- **Grappling hook (hold E):** a green marker appears when the crosshair is on a surface within 28 m that's above you. The rope reels you in, then you swing; steer with WASD. Let go of E to fly off with your momentum, or press Space to jump off with a boost. Three steel swing frames line the course; rooftops work too.
+- **Landing:** falls over ~9 m/s are a hard landing (slowdown); over ~14 m/s also hurt. Press **C just before landing** for a **safety roll** that cancels both — try it off a 12 m tenement roof.
+- **Grappling hook (hold E):** a green marker appears when the crosshair is on a surface within 28 m that's above you. The rope reels you in, then you swing; steer with WASD. Let go of E to fly off with your momentum, or press Space to jump off with a boost. Rooftops, the water tower, the lantern and the crane all work; the boundary walls don't.
 - Enemies can't hit you on a rooftop.
 
 ## Knife & parry

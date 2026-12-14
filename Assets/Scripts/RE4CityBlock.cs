@@ -4,14 +4,31 @@ using UnityEngine;
 /// "Block 01 — Market Quarter": the city block from the level design mockup (plan + section).
 /// 125 × 90 m. Ground combat route (Mill Lane → plaza → market hall → service yard → alley)
 /// with a rooftop parkour layer (shop roofs → hall roof → tenements → clock tower) and 4 grapple points.
+/// An outer ring of buildings lines the far side of the surrounding streets, backed by a service alley
+/// and the 50 m boundary walls.
 ///
 /// Coordinates follow the plan: x = metres east of the block's NW corner, s = metres south of it.
 /// </summary>
 public static class RE4CityBlock
 {
-    /// <summary>World position of the block's north-west corner.</summary>
-    public static readonly Vector3 Origin = new Vector3(40f, 0f, 45f);
+    /// <summary>World position of the block's north-west corner (block is centred on the world origin).</summary>
+    public static readonly Vector3 Origin = new Vector3(-62.5f, 0f, 45f);
     public const float Width = 125f, Depth = 90f;
+    /// <summary>Width of the streets that ring the block.</summary>
+    public const float StreetMargin = 8f;
+    /// <summary>The outer ring of buildings stands between these distances out from the block.</summary>
+    public const float RingNear = 10f, RingFar = 24f;
+    /// <summary>The boundary walls stand this far out from the block, behind the outer ring's back alley.</summary>
+    public const float WallMargin = 30f, WallHeight = 50f, WallThickness = 2f;
+
+    public static bool Built { get; private set; }
+    /// <summary>South-west corner (Canal Road / Mill Lane), facing north.</summary>
+    public static Vector3 PlayerSpawn => P(3f, 86f, 0.1f);
+
+    /// <summary>True if a world point is on the playable side of the boundary walls.</summary>
+    public static bool InsideWalls(Vector3 p, float inset = 0.5f) =>
+        p.x > Origin.x - WallMargin + inset && p.x < Origin.x + Width + WallMargin - inset &&
+        p.z < Origin.z + WallMargin - inset && p.z > Origin.z - Depth - WallMargin + inset;
 
     /// <summary>True if a world point is inside the block's footprint (plus a margin).</summary>
     public static bool Contains(Vector3 p, float margin = 5f) =>
@@ -49,8 +66,8 @@ public static class RE4CityBlock
         window = Prims.Lit(new Color(0.18f, 0.22f, 0.27f));
         water = Prims.Lit(new Color(0.55f, 0.7f, 0.8f));
 
-        // ---- Ground: road all round, raised pavement inside ----
-        Box(-8f, -8f, Width + 16f, Depth + 16f, 0.02f, road);
+        // ---- Ground: road out to the walls, raised pavement inside ----
+        Box(-WallMargin, -WallMargin, Width + 2f * WallMargin, Depth + 2f * WallMargin, 0.02f, road);
         Box(7f, 7f, 111f, 76f, 0.15f, pavement);
 
         BuildTower();
@@ -60,7 +77,249 @@ public static class RE4CityBlock
         BuildMarketHall();
         BuildShops();
         BuildConstructionSite();
+        BuildOuterRing();
+        BuildBoundaryWalls();
         SpawnEnemies();
+        Built = true;
+    }
+
+    // ------------------------------------------------------------------ Outer ring (across the streets)
+
+    enum Side { North, South, West, East }
+
+    /// <summary>
+    /// A row of buildings on each side, across the street from the block, with 6 m cross-streets
+    /// through to the back alley. Corner buildings fill the four corners.
+    /// <c>Side</c> passed to <see cref="RingBuilding"/> is the direction its street face points.
+    /// Each entry is (start, length, height); start/length run along the side (x for N/S, s for W/E).
+    /// </summary>
+    static void BuildOuterRing()
+    {
+        float n = RingNear, f = RingFar;
+
+        // Corners (14 × 14)
+        RingBuilding(-f, -f, f - n, f - n, 15f, high, Side.South, fireEscape: false);
+        RingBuilding(Width + n, -f, f - n, f - n, 13f, mid2, Side.South, fireEscape: false);
+        RingBuilding(-f, Depth + n, f - n, f - n, 9f, mid, Side.North, fireEscape: false);
+        RingBuilding(Width + n, Depth + n, f - n, f - n, 16f, tower, Side.North, fireEscape: true);
+
+        // North row (faces south onto the north street)
+        // (start, length, height, interior)
+        Row(Side.North, new[] { (-4f, 24f, 10f, false), (26f, 22f, 10f, true), (54f, 30f, 7f, true), (90f, 39f, 18f, false) });
+        // South row (faces north onto Canal Road)
+        Row(Side.South, new[] { (-4f, 18f, 6f, false), (20f, 26f, 11f, true), (52f, 20f, 16f, true), (78f, 24f, 8f, false), (108f, 21f, 12f, false) });
+        // West row (faces east onto Mill Lane)
+        Row(Side.West, new[] { (-4f, 30f, 11f, true), (32f, 20f, 11f, false), (58f, 14f, 6f, false), (78f, 16f, 16f, false) });
+        // East row (faces west onto the east street)
+        Row(Side.East, new[] { (-4f, 22f, 14f, false), (24f, 28f, 8f, true), (58f, 18f, 12f, true), (82f, 12f, 5f, false) });
+
+        // Footbridges over two cross-streets between equal-height roofs (grapple across the rest)
+        Box(20f, -18f, 6f, 2f, 0.3f, steel, 10f);        // north row, 10 m roofs
+        Box(-18f, 26f, 2f, 6f, 0.3f, steel, 11f);        // west row, 11 m roofs
+    }
+
+    static void Row(Side side, (float start, float len, float h, bool interior)[] blds)
+    {
+        Material[] mats = { mid, high, low, mid2 };
+        for (int i = 0; i < blds.Length; i++)
+        {
+            var (a, len, h, inside) = blds[i];
+            var m = h >= 14f ? high : h <= 7f ? low : mats[(i + (int)side) % mats.Length];
+            bool fe = h >= 9f && i % 2 == 0 && !inside; // interiors have their own stairs to the roof
+            float dep = RingFar - RingNear;
+            switch (side) // each row faces back toward the block
+            {
+                case Side.North: RingBuilding(a, -RingFar, len, dep, h, m, Side.South, fe, inside); break;
+                case Side.South: RingBuilding(a, Depth + RingNear, len, dep, h, m, Side.North, fe, inside); break;
+                case Side.West: RingBuilding(-RingFar, a, dep, len, h, m, Side.East, fe, inside); break;
+                case Side.East: RingBuilding(Width + RingNear, a, dep, len, h, m, Side.West, fe, inside); break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// One outer-ring building: body, pavement strip and windows on the street face, rooftop clutter,
+    /// and optionally a fire-escape staircase (2.2 m steps) up the street face to the roof,
+    /// or an enterable interior.
+    /// </summary>
+    static void RingBuilding(float x, float s, float w, float d, float h, Material m, Side face, bool fireEscape,
+                             bool interior = false)
+    {
+        if (interior) Interior(x, s, w, d, h, m, face);
+        else Box(x, s, w, d, h, m);
+        int floors = Mathf.Max(1, Mathf.FloorToInt((h - 1f) / 3f));
+        int first = interior ? 1 : 0; // no fake windows over the front door
+
+        // Pavement + windows on the street face
+        switch (face)
+        {
+            case Side.North:
+                Box(x, s - 2f, w, 2f, 0.15f, pavement);
+                Windows(x, w, s, north: true, floors: floors, firstFloor: first);
+                break;
+            case Side.South:
+                Box(x, s + d, w, 2f, 0.15f, pavement);
+                Windows(x, w, s + d, north: false, floors: floors, firstFloor: first);
+                break;
+            case Side.West:
+                Box(x - 2f, s, 2f, d, 0.15f, pavement);
+                WindowsEW(s, d, x, west: true, floors: floors, firstFloor: first);
+                break;
+            case Side.East:
+                Box(x + w, s, 2f, d, 0.15f, pavement);
+                WindowsEW(s, d, x + w, west: false, floors: floors, firstFloor: first);
+                break;
+        }
+
+        // Rooftop clutter: AC unit, vent, and a water tank on the taller ones
+        Box(x + w * 0.25f, s + d * 0.3f, 2f, 1.5f, 1.2f, mid2, h);
+        Box(x + w * 0.65f, s + d * 0.6f, 1f, 1f, 0.8f, dark, h);
+        if (h >= 12f) Box(x + w * 0.5f, s + d * 0.2f, 2.5f, 2.5f, 2.5f, water, h + 0.6f);
+        // Parapet on the street edge
+        switch (face)
+        {
+            case Side.North: Box(x, s - 0.01f, w, 0.3f, 0.6f, m, h); break;
+            case Side.South: Box(x, s + d - 0.29f, w, 0.3f, 0.6f, m, h); break;
+            case Side.West: Box(x - 0.01f, s, 0.3f, d, 0.6f, m, h); break;
+            case Side.East: Box(x + w - 0.29f, s, 0.3f, d, 0.6f, m, h); break;
+        }
+
+        if (!fireEscape) return;
+        // Steps against the street face, climbing toward the building's start; top step reaches the roof.
+        int steps = Mathf.CeilToInt(h / 2.2f);
+        for (int i = 0; i < steps; i++)
+        {
+            float sh = Mathf.Min(2.2f * (i + 1), h);
+            float along = 1.5f * (steps - 1 - i) + 1f;
+            switch (face)
+            {
+                case Side.North: Box(x + along, s - 1.5f, 1.5f, 1.5f, sh, steel); break;
+                case Side.South: Box(x + along, s + d, 1.5f, 1.5f, sh, steel); break;
+                case Side.West: Box(x - 1.5f, s + along, 1.5f, 1.5f, sh, steel); break;
+                case Side.East: Box(x + w, s + along, 1.5f, 1.5f, sh, steel); break;
+            }
+        }
+    }
+
+    /// <summary>Decorative window grid on an east or west facade (no colliders).</summary>
+    static void WindowsEW(float s, float d, float faceX, bool west, int floors, int firstFloor = 0)
+    {
+        float xOff = west ? faceX - 0.1f : faceX;
+        for (int f = firstFloor; f < floors; f++)
+            for (float ws = s + 2f; ws + 1.4f < s + d - 1f; ws += 3.5f)
+                Box(xOff, ws, 0.1f, 1.4f, 1.8f, window, 1.2f + f * 3f, false);
+    }
+
+    // ------------------------------------------------------------------ Interiors
+
+    static int interiorVariant = 60;
+
+    /// <summary>
+    /// A hollow outer-ring building you can walk into: front door on the street, back door on the alley,
+    /// a floor every ~4 m, switchback ramps up the back wall (alternating between two bays) and a roof hatch.
+    /// Each storey gets a lamp and some cover; the ground floor has a zombie.
+    /// Needs a length (along the street) of at least 18 m.
+    /// Local frame: a = metres along the street face, c = metres in from the back (alley) wall.
+    /// </summary>
+    static void Interior(float x, float s, float w, float d, float h, Material m, Side face)
+    {
+        bool alongX = face == Side.North || face == Side.South;
+        float len = alongX ? w : d, dep = alongX ? d : w;
+        const float t = 0.4f, slab = 0.3f, rampW = 2f, run = 6f, doorW = 2.4f, doorH = 3f, floor0 = 0.15f;
+
+        // Local rect → Box
+        void L(float a, float c, float la, float lc, float hh, Material mat, float y = 0f, bool collide = true)
+        {
+            if (alongX) Box(x + a, face == Side.South ? s + c : s + d - c - lc, la, lc, hh, mat, y, collide);
+            else Box(face == Side.East ? x + c : x + w - c - lc, s + a, lc, la, hh, mat, y, collide);
+        }
+        // Local point → world
+        Vector3 LP(float a, float c, float y) => alongX
+            ? P(x + a, face == Side.South ? s + c : s + d - c, y)
+            : P(face == Side.East ? x + c : x + w - c, s + a, y);
+
+        // A wall along the street axis at depth c, with a door between a0 and a0 + doorW.
+        void DoorWall(float c, float a0)
+        {
+            L(0f, c, a0, t, h, m);
+            L(a0 + doorW, c, len - a0 - doorW, t, h, m);
+            L(a0, c, doorW, t, h - doorH, m, doorH);
+        }
+
+        // Shell
+        DoorWall(dep - t, len * 0.5f - doorW * 0.5f);   // front, onto the street
+        DoorWall(0f, len - doorW - 1f);                 // back, onto the alley
+        L(0f, t, t, dep - 2f * t, h, m);                // ends
+        L(len - t, t, t, dep - 2f * t, h, m);
+        L(t, t, len - 2f * t, dep - 2f * t, floor0, pavement); // ground floor
+
+        // Storeys: n levels above the ground, the last being the roof.
+        int n = Mathf.Max(1, Mathf.RoundToInt(h / 4f));
+        float storey = h / n;
+        (float a0, float a1) Bay(int k) => (k % 2 == 1) ? (1.5f, 1.5f + run) : (2.5f + run, 2.5f + 2f * run);
+
+        for (int k = 1; k <= n; k++)
+        {
+            float yTop = k * storey, yBot = k == 1 ? floor0 : (k - 1) * storey;
+            var (a0, a1) = Bay(k);
+
+            // Slab at yTop with a stairwell hole over this storey's ramp (the roof hatch when k == n)
+            L(t, t + rampW, len - 2f * t, dep - 2f * t - rampW, slab, k == n ? m : pavement, yTop - slab);
+            L(t, t, a0 - t, rampW, slab, k == n ? m : pavement, yTop - slab);
+            L(a1, t, len - t - a1, rampW, slab, k == n ? m : pavement, yTop - slab);
+
+            // Ramp up the back wall
+            Vector3 bot = LP(a0, t + rampW * 0.5f, yBot), top = LP(a1, t + rampW * 0.5f, yTop);
+            Vector3 dir = top - bot;
+            Prims.Make(PrimitiveType.Cube, null, (bot + top) * 0.5f - Vector3.up * 0.15f,
+                       new Vector3(rampW, 0.3f, dir.magnitude), steel, true,
+                       Quaternion.LookRotation(dir.normalized, Vector3.up)).name = "CityBlock";
+        }
+
+        // Per storey: lamp + cover (kept off the ramp strip and the door lines)
+        for (int k = 0; k < n; k++)
+        {
+            float y = k == 0 ? floor0 : k * storey;
+            L(len * 0.3f, dep * 0.55f, 2.5f, 1.2f, 0.9f, crate, y);         // table
+            L(len * 0.65f, dep * 0.4f, 0.6f, 3f, 2f, dark, y);              // shelving
+            if (k == 0) L(len * 0.15f, dep - t - 1.6f, 3f, 0.8f, 1.1f, mid2, y); // counter by the front
+
+            var lamp = new GameObject("InteriorLamp").AddComponent<Light>();
+            lamp.type = LightType.Point;
+            lamp.color = new Color(1f, 0.82f, 0.6f);
+            lamp.intensity = 1.4f;
+            lamp.range = Mathf.Max(len, dep) * 0.8f;
+            lamp.shadows = LightShadows.None;
+            lamp.transform.position = LP(len * 0.5f, dep * 0.5f, y + storey - 0.7f);
+        }
+
+        // Something waiting inside
+        var z = RE4Target.CreateZombie(LP(len * 0.75f, dep * 0.6f, floor0), Random.Range(0f, 360f), interiorVariant++);
+        z.aggroRange = 10f;
+    }
+
+    // ------------------------------------------------------------------ Boundary walls
+
+    /// <summary>
+    /// 50 m walls behind the outer ring's service alley. Too tall to climb or grapple over from any roof,
+    /// and marked NoGrapple so the hook won't attach to them at all.
+    /// </summary>
+    static void BuildBoundaryWalls()
+    {
+        var concrete = Prims.Lit(new Color(0.46f, 0.45f, 0.43f));
+        float m = WallMargin, t = WallThickness, h = WallHeight;
+        var walls = new[]
+        {
+            Box(-m - t, -m - t, t, Depth + 2f * (m + t), h, concrete),         // west
+            Box(Width + m, -m - t, t, Depth + 2f * (m + t), h, concrete),      // east
+            Box(-m, -m - t, Width + 2f * m, t, h, concrete),                   // north
+            Box(-m, Depth + m, Width + 2f * m, t, h, concrete),                // south
+        };
+        foreach (var w in walls)
+        {
+            w.name = "BoundaryWall";
+            w.AddComponent<NoGrapple>();
+        }
     }
 
     // ------------------------------------------------------------------ A: clock tower (24 m)
@@ -105,10 +364,10 @@ public static class RE4CityBlock
     }
 
     /// <summary>Decorative window grid on a north or south facade (no colliders).</summary>
-    static void Windows(float x, float w, float faceS, bool north, int floors)
+    static void Windows(float x, float w, float faceS, bool north, int floors, int firstFloor = 0)
     {
         float sOff = north ? faceS - 0.1f : faceS; // just outside the wall
-        for (int f = 0; f < floors; f++)
+        for (int f = firstFloor; f < floors; f++)
             for (float wx = x + 2f; wx + 1.4f < x + w - 1f; wx += 3.5f)
                 Box(wx, sOff, 1.4f, 0.1f, 1.8f, window, 1.2f + f * 3f, false);
     }
