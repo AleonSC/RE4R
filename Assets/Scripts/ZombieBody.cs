@@ -73,6 +73,7 @@ public class ZombieBody : MonoBehaviour
         target.Noticed += OnNoticed;
         target.Died += OnDied;
         target.KnockedDown += OnKnockedDown;
+        target.Ragdolling += OnRagdolled;
         ragdoll = new ZombieRagdoll(rig); // built now, in the rest pose, so joint limits are neutral
         gore = gameObject.AddComponent<ZombieGore>();
         gore.Init(target, rig, ragdoll);
@@ -229,7 +230,7 @@ public class ZombieBody : MonoBehaviour
     void OnDestroy()
     {
         if (!target) return;
-        target.Damaged -= OnDamaged; target.Striking -= OnStriking; target.Noticed -= OnNoticed; target.Died -= OnDied; target.KnockedDown -= OnKnockedDown;
+        target.Damaged -= OnDamaged; target.Striking -= OnStriking; target.Noticed -= OnNoticed; target.Died -= OnDied; target.KnockedDown -= OnKnockedDown; target.Ragdolling -= OnRagdolled;
     }
 
     void OnNoticed() { if (!target.sprinter) Groan(1.1f); } // sprinters shriek instead
@@ -257,11 +258,62 @@ public class ZombieBody : MonoBehaviour
         Vector3 dir = hitDir; dir.y = 0f;
         dir = dir.sqrMagnitude > 1e-4f ? dir.normalized : -transform.forward;
         float dmg = target.LastDamage;
+        if (target.LastDropKick != Vector3.zero)
+        {
+            // Drop-kicked to death: sent flying, harder than a live one.
+            Vector3 launch = target.LastDropKick * 1.25f;
+            ragdoll.Activate(moveVel * 0.3f + launch, Flat(launch) * 90f, ragdoll.Chest, PlayerCollider());
+            glow.enabled = false;
+            return;
+        }
         Vector3 vel = moveVel + dir * (kicked ? 4.5f : 0.6f + 0.15f * dmg) + Vector3.up * (kicked ? 1.8f : 0.4f);
         var part = hitHead ? ragdoll.Head : ragdoll.Chest;
         float punch = kicked ? 60f : (hitHead ? 12f : 20f) + 4f * dmg;
         ragdoll.Activate(vel, dir * punch, part, PlayerCollider());
         glow.enabled = false;
+    }
+
+    static Vector3 Flat(Vector3 v) { v.y = 0f; return v.sqrMagnitude > 1e-6f ? v.normalized : Vector3.zero; }
+
+    // ------------------------------------------------------------------ drop kick: live ragdoll, then get up
+
+    float ragdolledAt;
+    /// <summary>How long into the knockdown (FallPose) the zombie is when it starts getting up off its back.</summary>
+    const float GetUpFrom = 1.2f;
+
+    void OnRagdolled(Vector3 launch)
+    {
+        FallSound();
+        ragdolledAt = Time.time;
+        ragdoll.Activate(moveVel * 0.3f + launch, Flat(launch) * 70f, ragdoll.Chest, PlayerCollider());
+        glow.enabled = false;
+    }
+
+    /// <summary>Once the body has come to rest, hand it back to the animation, lying where it landed.</summary>
+    void TickRagdollRecovery()
+    {
+        float since = Time.time - ragdolledAt;
+#if UNITY_6000_0_OR_NEWER
+        Vector3 v = ragdoll.Hips.linearVelocity;
+#else
+        Vector3 v = ragdoll.Hips.velocity;
+#endif
+        if (since < 1.3f || (since < 4.5f && v.sqrMagnitude > 0.3f * 0.3f)) return;
+
+        // The lying pose (KLie) has the hips 0.6 m behind the root and the head further back along -forward.
+        Vector3 hips = ragdoll.Hips.position;
+        Vector3 d = Flat(ragdoll.Head.position - hips);
+        if (d == Vector3.zero) d = -transform.forward;
+        ragdoll.Deactivate();
+        target.EndRagdoll(hips - d * 0.6f, -d, Mathf.Max(0.5f, target.knockdownTime - GetUpFrom));
+
+        // Resume the knockdown lying flat, then climb up; the pose snaps to lying (no springs from the old pose).
+        lastState = RE4Target.State.Knockdown;
+        stateT = GetUpFrom;
+        wFall = 1f; vFall = 0f;
+        springsReady = false;
+        lastPos = transform.position;
+        moveVel = Vector3.zero;
     }
 
     public static CharacterController PlayerCollider()
@@ -325,6 +377,7 @@ public class ZombieBody : MonoBehaviour
         if (ragdoll.Active)
         {
             if (!target.IsAlive) return; // physics owns the body now
+            if (target.Ragdolled) { TickRagdollRecovery(); return; } // drop-kicked: flying, then lying
             ragdoll.Deactivate();         // respawned
             gore.Regrow();
             springsReady = false;

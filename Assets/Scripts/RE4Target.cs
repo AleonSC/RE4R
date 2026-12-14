@@ -141,6 +141,12 @@ public class RE4Target : MonoBehaviour
     /// <summary>The hit that landed last: damage, and whether it was a kick/point-blank blast.</summary>
     public int LastDamage { get; private set; }
     public bool LastHitKnockdown { get; private set; }
+    /// <summary>Launch velocity of the drop kick that landed last (zero if the last hit was something else).</summary>
+    public Vector3 LastDropKick { get; private set; }
+    /// <summary>Drop-kicked: the body is a live physics ragdoll until ZombieBody stands it back up (EndRagdoll).</summary>
+    public bool Ragdolled { get; private set; }
+    /// <summary>Raised when a drop kick sends it flying as a ragdoll (alive), with the launch velocity.</summary>
+    public event System.Action<Vector3> Ragdolling;
 
     State state = State.Active;
     float stateUntil, nextAttack;
@@ -280,7 +286,7 @@ public class RE4Target : MonoBehaviour
         var rot = Quaternion.Euler(0f, yaw, 0f);
         transform.SetPositionAndRotation(pos, rot);
         float timeOffset = SetupZombie(variant, spr);
-        LastDamage = 0; LastHitKnockdown = false;
+        LastDamage = 0; LastHitKnockdown = false; LastDropKick = Vector3.zero; Ragdolled = false;
         spawnPos = pos;
         spawnRot = rot;
         state = State.Active;
@@ -358,7 +364,7 @@ public class RE4Target : MonoBehaviour
         hp -= damage;
         flash = 1f;
         Notice();
-        LastDamage = damage; LastHitKnockdown = false;
+        LastDamage = damage; LastHitKnockdown = false; LastDropKick = Vector3.zero;
         Damaged?.Invoke(head, dir);
         if (hp <= 0) { Die(); return; }
         if (state == State.Knockdown) return;
@@ -397,11 +403,12 @@ public class RE4Target : MonoBehaviour
     public void Knockdown(Vector3 dir, int damage)
     {
         if (!IsAlive) return;
+        if (Ragdolled) { TakeHit(damage, false, dir, HitType.Kick); return; } // already flying: don't yank the root
         Vector3 flat = Flat(dir);
         hp -= damage;
         flash = 1f;
         Notice();
-        LastDamage = damage; LastHitKnockdown = true;
+        LastDamage = damage; LastHitKnockdown = true; LastDropKick = Vector3.zero;
         Damaged?.Invoke(false, dir);
         if (hp <= 0) { Die(); return; } // a ragdoll gets launched instead of shoved
         if (Crawling) { transform.position += flat * 0.6f; Stagger(headStagger, false); return; } // already on the ground
@@ -411,6 +418,44 @@ public class RE4Target : MonoBehaviour
         stateUntil = Time.time + knockdownTime;
         vulnerable = false;
         KnockedDown?.Invoke();
+    }
+
+    /// <summary>
+    /// Sprinting drop kick: the body goes limp and flies as a physics ragdoll (ZombieBody), then gets back up
+    /// where it lands. Kills launch the corpse the same way. Fliers and simple bodies just get knocked down.
+    /// </summary>
+    public void DropKick(Vector3 launch, int damage)
+    {
+        if (!IsAlive) return;
+        if (!customBody || Flies || Ragdolled) { Knockdown(launch, damage); return; }
+        hp -= damage;
+        flash = 1f;
+        Notice();
+        LastDamage = damage; LastHitKnockdown = true; LastDropKick = launch;
+        Damaged?.Invoke(false, launch);
+        if (hp <= 0) { Die(); return; } // ZombieBody launches the corpse with LastDropKick
+        diving = false;
+        kneeling = false;
+        vulnerable = false;
+        state = State.Knockdown;
+        stateUntil = Time.time + 30f; // ZombieBody ends it (EndRagdoll) once the body settles
+        Ragdolled = true;
+        Ragdolling?.Invoke(launch);
+    }
+
+    /// <summary>Called by ZombieBody when the ragdoll has settled: the root moves to where the body lies and
+    /// the knockdown carries on from lying on its back, getting up over <paramref name="getUpTime"/>.</summary>
+    public void EndRagdoll(Vector3 rootPos, Vector3 forward, float getUpTime)
+    {
+        Ragdolled = false;
+        forward.y = 0f;
+        if (forward.sqrMagnitude < 1e-4f) forward = transform.forward;
+        transform.SetPositionAndRotation(rootPos, Quaternion.LookRotation(forward.normalized));
+        Vector3 p = transform.position;
+        p.y = GroundY();
+        transform.position = p;
+        airVy = 0f;
+        stateUntil = Time.time + getUpTime;
     }
 
     /// <summary>Flash grenade: stunned and open for a kick for the given time, even mid-windup.
@@ -440,7 +485,7 @@ public class RE4Target : MonoBehaviour
         attackRange = 1.5f;
         attackReach = 2f;
         legHits = 0;
-        Stagger(1.2f, false);
+        if (!Ragdolled) Stagger(1.2f, false);
     }
 
     /// <summary>An arm was shot off: no more two-handed grabs; with both gone it can't attack at all.</summary>
@@ -474,6 +519,7 @@ public class RE4Target : MonoBehaviour
 
     void Die()
     {
+        Ragdolled = false;
         state = State.Dead;
         diving = false;
         stateUntil = Time.time + respawnDelay;
@@ -486,6 +532,8 @@ public class RE4Target : MonoBehaviour
     void Respawn()
     {
         state = State.Active;
+        Ragdolled = false;
+        LastDropKick = Vector3.zero;
         fall = tilt = armAngle = 0f;
         hp = maxHealth;
         legHits = 0;
@@ -954,7 +1002,7 @@ public class RE4Target : MonoBehaviour
             else airVy = 0f;
             IsFlying = !falls && pos.y > groundY + 0.3f;
         }
-        else if (state != State.Dead) FollowGround(dt);
+        else if (state != State.Dead && !Ragdolled) FollowGround(dt); // (a ragdoll's root must stay put)
 
         // ---- visuals ----
         if (state != State.Windup) armAngle = Mathf.Lerp(armAngle, armTarget, 1f - Mathf.Exp(-8f * dt));
@@ -964,7 +1012,7 @@ public class RE4Target : MonoBehaviour
         tilt = Mathf.Lerp(tilt, tiltTarget, 1f - Mathf.Exp(-12f * dt));
         // Custom bodies animate their own fall (ZombieBody) and ragdoll on death: leave the visual alone.
         if (!customBody) visual.localRotation = Quaternion.Euler(-85f * fall - tilt, 0f, sway);
-        else if (state != State.Dead) visual.localRotation = Quaternion.Euler(-tilt, 0f, sway);
+        else if (state != State.Dead && !Ragdolled) visual.localRotation = Quaternion.Euler(-tilt, 0f, sway);
 
         flash = Mathf.MoveTowards(flash, 0f, dt * 6f);
         Tint = tint;

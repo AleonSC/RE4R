@@ -158,7 +158,10 @@ public class RE4Knife : MonoBehaviour
 
         // ---- Melee kick ----
         if (!kicking) meleeTarget = FindMeleeTarget();
-        if (input && !kicking && meleeTarget && GameInput.MeleePressed)
+        // (F while sprinting is the parkour drop kick instead)
+        bool dropKick = player.Parkour && (player.Parkour.State == RE4Parkour.Move.DropKicking
+                                           || GameInput.Sprint && GameInput.Move.y > 0.1f);
+        if (input && !kicking && meleeTarget && GameInput.MeleePressed && !dropKick)
         {
             kicking = true;
             kickHitDone = false;
@@ -278,7 +281,9 @@ public class RE4Knife : MonoBehaviour
 
     void UpdateLegModel(float now)
     {
-        leg.gameObject.SetActive(kicking);
+        bool dropKick = player.Parkour && player.Parkour.State == RE4Parkour.Move.DropKicking;
+        leg.gameObject.SetActive(kicking || dropKick);
+        if (dropKick) { leg.localRotation = LegUp; return; }
         if (!kicking) return;
         float p = Mathf.Clamp01((now - kickStart) / kickTime);
         float k = p < 0.3f ? Mathf.SmoothStep(0f, 1f, p / 0.3f)

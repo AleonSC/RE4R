@@ -16,6 +16,8 @@ using UnityEngine;
 ///   that way (back eject). Crouch lets go.
 /// - Wall run: hold Shift + forward and jump at a wall (anything short of head-on). Space = wall jump off it
 ///   (which chains into another wall run while Shift is still held).
+/// - Drop kick: F while sprinting. Leap feet-first; zombies you hit fly off as ragdolls (and get back up
+///   where they land, unless it killed them). You land on your back and spring up.
 /// - Slide: crouch while sprinting.
 /// - Landing: big falls cause a hard landing (slowdown) or damage. Press crouch just before
 ///   touching down for a safety roll that cancels both.
@@ -54,12 +56,12 @@ public class RE4Parkour : MonoBehaviour
     public float vaultTime = 0.45f;
 
     [Header("Vault Launch")]
-    public float vaultLaunchSpeed = 18f;
-    public float vaultLaunchUp = 6.5f;
+    public float vaultLaunchSpeed = 26f;
+    public float vaultLaunchUp = 8f;
     [Tooltip("Press Space this long after a vault ends and it still launches.")]
     public float vaultLaunchWindow = 0.2f;
     [Tooltip("How fast the launch speed bleeds off in the air (1/s).")]
-    public float vaultLaunchDrag = 0.25f;
+    public float vaultLaunchDrag = 0.12f;
 
     [Header("Vertical Wall Run")]
     public float wallClimbSpeed = 7.5f;
@@ -95,6 +97,15 @@ public class RE4Parkour : MonoBehaviour
     public float wallRunBlend = 10f;
     [Tooltip("Lose the wall for this long (a window, a gap) before the run ends.")]
     public float wallRunGrace = 0.12f;
+
+    [Header("Drop Kick")]
+    public float dropKickSpeed = 11f;
+    public float dropKickUp = 4f;
+    [Tooltip("Launch speed given to a zombie you hit (on top of a bit of lift).")]
+    public float dropKickLaunch = 11f, dropKickLift = 3.5f;
+    public int dropKickDamage = 3;
+    [Tooltip("Time on your back after landing before you can move again.")]
+    public float dropKickRecover = 0.35f;
 
     [Header("Slide")]
     public float slideSpeed = 8.5f;
@@ -152,7 +163,7 @@ public class RE4Parkour : MonoBehaviour
     [Tooltip("Run speed coming out of a safety roll; eases back to normal over rollBoostTime.")]
     public float rollBoostSpeed = 9f, rollBoostTime = 1.5f;
 
-    public enum Move { None, Climbing, Vaulting, WallRunning, Sliding, Rolling, Grappling, Gliding, Hanging, WallClimbing }
+    public enum Move { None, Climbing, Vaulting, WallRunning, Sliding, Rolling, Grappling, Gliding, Hanging, WallClimbing, DropKicking }
     public enum Control { Normal, NoGravity, Override }
 
     public Move State { get; private set; }
@@ -212,6 +223,15 @@ public class RE4Parkour : MonoBehaviour
     Vector3 launchVel;
     float launchStart, vaultEndedAt = -10f;
     bool launching;
+
+    // Drop kick
+    Vector3 dkVel;
+    float dkStart, dkLandedAt;
+    bool dkHitAny;
+    readonly System.Collections.Generic.HashSet<RE4Target> dkHit = new System.Collections.Generic.HashSet<RE4Target>();
+    static readonly Collider[] dkCols = new Collider[32];
+    AudioSource dkSrc;
+    Sfx.Bank kickSfx;
 
     // Slide / roll
     Vector3 slideDir, rollDir;
@@ -331,9 +351,19 @@ public class RE4Parkour : MonoBehaviour
                 return TickHang(move, jumpBuffered, ref planarVel, ref vy, dt);
             case Move.WallClimbing:
                 return TickWallClimb(move, jumpBuffered, grounded, ref planarVel, ref vy, dt);
+            case Move.DropKicking:
+                return TickDropKick(grounded, ref planarVel, ref vy, dt);
         }
 
         if (!input || player.ActionLocked) return Control.Normal;
+
+        // F while sprinting: drop kick.
+        if (GameInput.MeleePressed && GameInput.Sprint && move.y > 0.1f && !player.IsAiming
+            && new Vector3(planarVel.x, 0f, planarVel.z).magnitude >= 3f)
+        {
+            StartDropKick(grounded, ref planarVel, ref vy);
+            return Control.Normal;
+        }
 
         // Space right after a vault: launch off it.
         if (jumpBuffered && now - vaultEndedAt <= vaultLaunchWindow)
@@ -1109,6 +1139,98 @@ public class RE4Parkour : MonoBehaviour
         return Control.NoGravity;
     }
 
+    // ------------------------------------------------------------------ drop kick
+
+    void StartDropKick(bool grounded, ref Vector3 planarVel, ref float vy)
+    {
+        Vector3 dir = Flat(transform.forward);
+        float hs = new Vector3(planarVel.x, 0f, planarVel.z).magnitude;
+        dkVel = dir * Mathf.Max(dropKickSpeed, hs * 1.1f);
+        planarVel = dkVel;
+        vy = grounded ? dropKickUp : Mathf.Max(vy, dropKickUp * 0.5f);
+        dkStart = Time.time;
+        dkLandedAt = -1f;
+        dkHitAny = false;
+        dkHit.Clear();
+        launching = false;
+        rollBoostUntil = -10f;
+        lastGrounded = -10f;
+        prevGrounded = false;
+        State = Move.DropKicking;
+        if (!dkSrc)
+        {
+            dkSrc = gameObject.AddComponent<AudioSource>();
+            dkSrc.playOnAwake = false;
+            dkSrc.spatialBlend = 0f;
+            dkSrc.priority = 25;
+            kickSfx = Sfx.Kick();
+        }
+    }
+
+    Control TickDropKick(bool grounded, ref Vector3 planarVel, ref float vy, float dt)
+    {
+        float now = Time.time, t = now - dkStart;
+        Vector3 dir = dkVel.sqrMagnitude > 1e-4f ? dkVel.normalized : Flat(transform.forward);
+
+        // On your back after landing: slide to a stop, then spring up.
+        if (dkLandedAt > 0f)
+        {
+            dkVel = Vector3.Lerp(dkVel, Vector3.zero, 1f - Mathf.Exp(-8f * dt));
+            planarVel = dkVel;
+            if (now - dkLandedAt >= dropKickRecover) State = Move.None;
+            return Control.Normal;
+        }
+        if ((grounded && t > 0.15f) || t > 1.5f)
+        {
+            dkLandedAt = now;
+            landDip = Mathf.Max(landDip, 0.7f);
+            dkVel *= 0.5f;
+            planarVel = dkVel;
+            return Control.Normal;
+        }
+
+        // Feet first: anything in front of the boots at hip height gets kicked.
+        Vector3 c = transform.position + Vector3.up * 0.9f + dir * 0.55f;
+        int n = Physics.OverlapSphereNonAlloc(c, 0.7f, dkCols, Mask, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < n; i++)
+        {
+            var col = dkCols[i];
+            var box = col.GetComponent<TargetHitbox>();
+            if (box && box.owner)
+            {
+                if (box.owner.IsAlive)
+                {
+                    if (!dkHit.Add(box.owner)) continue;
+                    Vector3 away = Flat(box.owner.transform.position - transform.position);
+                    if (away == Vector3.zero || Vector3.Dot(away, dir) < 0.2f) away = dir;
+                    away = (away + dir).normalized;
+                    box.owner.DropKick(away * dropKickLaunch + Vector3.up * dropKickLift, dropKickDamage);
+                    OnDropKickHit();
+                    continue;
+                }
+            }
+            // Corpses and loose props just get booted.
+            var rb = col.attachedRigidbody;
+            if (rb && !rb.isKinematic) rb.AddForce((dir * 6f + Vector3.up * 2f) * rb.mass, ForceMode.Impulse);
+        }
+
+        planarVel = dkVel;
+        return Control.Normal;
+    }
+
+    void OnDropKickHit()
+    {
+        if (!dkHitAny)
+        {
+            // Bounce back off the first body, all your momentum went into it.
+            dkHitAny = true;
+            dkVel = -dkVel.normalized * 2.5f;
+            if (dkSrc) dkSrc.PlayOneShot(kickSfx.Next(), 1f);
+            landDip = Mathf.Max(landDip, 0.4f);
+        }
+        RE4Target.MakeNoise(transform.position, 15f);
+    }
+
     // ------------------------------------------------------------------ vault launch
 
     void VaultLaunch(ref Vector3 planarVel, ref float vy)
@@ -1687,6 +1809,21 @@ public class RE4Parkour : MonoBehaviour
                 float p = Mathf.Clamp01((Time.time - vrStart) / vrDur);
                 pitch = -10f * Mathf.Sin(Mathf.Min(p * 2f, 1f) * Mathf.PI * 0.5f); // look up the wall
                 eye = Mathf.Sin(p * Mathf.PI * 6f) * 0.04f;                         // footfalls
+                break;
+            }
+            case Move.DropKicking:
+            {
+                // Lean back as the legs go out, flat on your back on landing, then up.
+                float p = Mathf.Clamp01((Time.time - dkStart) / 0.25f);
+                pitch = -14f * Mathf.SmoothStep(0f, 1f, p);
+                eye = -0.35f * Mathf.SmoothStep(0f, 1f, p);
+                roll = 5f;
+                if (dkLandedAt > 0f)
+                {
+                    float r = Mathf.Clamp01((Time.time - dkLandedAt) / dropKickRecover);
+                    pitch = -18f * (1f - r);
+                    eye = -0.9f * (1f - Mathf.SmoothStep(0f, 1f, r));
+                }
                 break;
             }
             case Move.WallRunning:
