@@ -127,6 +127,8 @@ public class RE4Target : MonoBehaviour
     public event System.Action<bool, Vector3> Damaged;
     /// <summary>Raised once when this enemy dies.</summary>
     public event System.Action<RE4Target> Died;
+    /// <summary>Raised once when any enemy dies (e.g. for loot drops).</summary>
+    public static event System.Action<RE4Target> AnyDied;
     /// <summary>
     /// If set (and respawnOnDeath is off), called when the corpse's time is up instead of destroying it:
     /// the object is deactivated and handed back for reuse (see ReviveAsZombie).
@@ -469,6 +471,7 @@ public class RE4Target : MonoBehaviour
         vulnerable = false;
         foreach (var c in hitboxes) c.enabled = false;
         Died?.Invoke(this);
+        AnyDied?.Invoke(this);
     }
 
     void Respawn()
