@@ -129,7 +129,7 @@ public class RE4Gun : MonoBehaviour
     GameObject flashMesh;
     float flashTimer;
     AudioSource audioSrc;
-    Sfx.Bank shotSfx, actionSfx, dryFireSfx, reloadStartSfx, reloadEndSfx;
+    Sfx.Bank shotSfx, actionSfx, dryFireSfx, reloadStartSfx, reloadEndSfx, mineReloadSfx, unloadSfx;
     static Sfx.Bank hitFleshSfx, hitSurfaceSfx;
     bool initialized, pumpPending;
     int zoomLevel;
@@ -482,8 +482,10 @@ public class RE4Gun : MonoBehaviour
         else if (kind == Kind.BoltThrower)
         {
             shotSfx = Sfx.BoltShot();
-            reloadStartSfx = Sfx.BoltCrank();
-            reloadEndSfx = Sfx.ShellIn();
+            reloadStartSfx = Sfx.BoltCock(reloadTime, false); // timed to the cocking animation
+            mineReloadSfx = Sfx.BoltCock(reloadTime, true);
+            reloadEndSfx = Sfx.BoltClip();
+            unloadSfx = Sfx.BoltUnload();
         }
         else if (kind == Kind.Sniper)
         {
@@ -683,6 +685,7 @@ public class RE4Gun : MonoBehaviour
         if (IsReloading) return;
         if ((loadedMine ? reserveAmmo : mineReserve) <= 0) { audioSrc.PlayOneShot(dryFireSfx.Next()); return; }
         if (loadedMine) mineReserve += Ammo; else reserveAmmo += Ammo;
+        if (Ammo > 0 && unloadSfx != null) audioSrc.PlayOneShot(unloadSfx.Next());
         Ammo = 0;
         useMines = !loadedMine;
         StartReload();
@@ -695,7 +698,8 @@ public class RE4Gun : MonoBehaviour
         if (IsReloading || Ammo >= magazineSize || CurrentReserve <= 0) return;
         IsReloading = true;
         reloadStart = Time.time + (reloadPerShell ? 0.25f : 0f); // short lead-in before the first shell
-        if (reloadStartSfx != null) audioSrc.PlayOneShot(reloadStartSfx.Next());
+        var startSfx = kind == Kind.BoltThrower && useMines && mineReloadSfx != null ? mineReloadSfx : reloadStartSfx;
+        if (startSfx != null) audioSrc.PlayOneShot(startSfx.Next());
     }
 
     void UpdateReload()
