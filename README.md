@@ -67,7 +67,7 @@ Defaults listed; every key except Esc can be rebound.
 - Starts at 6 alive, one spawn every 3 s. Every 30 s is a new wave: +1 max alive (up to 24) and spawns 10% faster (down to one every 0.8 s).
 - **Sprinters** join from wave 2 (10% of spawns, +5% a wave, up to 35%). Gaunt, red eyes, a shriek when they spot you, then a full sprint at ~5 m/s, just under your own sprint. Only 5 HP and a quicker swing (0.6 s windup), so drop them before they close or parry the swing. Spawn one yourself with `RE4Target.CreateZombie(pos, yaw, variant, sprinter: true)`.
 - **Fliers** join from wave 3 (8% of spawns, +4% a wave, up to 25%); two also perch on the clock tower. Bat-winged, they take off with a shriek and circle ~6 m above you. When one hovers and glows **orange** it's about to dive-bomb (25 dmg). **Parry** it (V) to knock it out of the air, or **dodge/dash** late so it misses and slams into the ground, stunned and open for a kick. Any stagger in the air (headshot, shotgun) drops it too. 6 HP. Spawn one with `RE4Target.CreateZombie(pos, yaw, variant, flier: true)`.
-- Spawned bodies disappear 6 s after death. The hand-placed zombies still respawn where they started.
+- Spawned bodies disappear 6 s after death and are pooled for reuse; corpses count toward the max, so the scene never holds more bodies than the slider allows. The hand-placed zombies still respawn where they started.
 - Top-right shows wave, zombies alive / max, and kills. All numbers are tunable on the spawner.
 
 ## City block: "Block 01 — Market Quarter"
@@ -80,6 +80,7 @@ Built from the level design mockup, 125 × 90 m. This is the whole map: you spaw
 - **Shortcut:** from Canal Road climb dumpster → crate → shop roofs, grapple the market hall lantern (G3), then the B2 water tower (G2).
 - **Construction site:** container stairs (2.2 / 4.4 / 6.6 m) and a crane jib (G4) to swing from.
 - **Streets:** procedural textures at real-world scale (cracked asphalt, 60 cm paving slabs, a cobbled plaza, concrete service yard and hall floor, a dirt construction site). Kerbstones, gutters with storm drains, worn lane paint (double yellow / dashed white), zebra crossings with stop lines, manholes, asphalt repair patches, lamp posts every 20 m, corner bollards, hydrants and bins. Code: `RE4Streets`.
+- **Buildings:** brick and weathered-render textures, framed windows (plain, curtained or with blinds) with stone sills and lintels, the odd AC unit or flower box, plinths, floor bands and cornices, panelled doors, drainpipes, tar-and-gravel roofs, shop signs and striped awnings, a roller door and clerestory windows on the warehouse. All decor, no colliders, so parkour is unchanged. Code: `RE4Buildings`.
 - Grapple: aim at a ledge (yellow marker) and tap **E** to zip up and mantle over it. Aim at a beam / underside (green marker) and hold **E** to swing; release to fly off, **Space** to jump off.
 - Paraglider: in the air (2.5 m+ up), press **Space** to open it. Look to steer, **W** dive, **S** slow, **A/D** drift. Updraft vents (faint rising rings) lift you: one at the clock tower's foot, one in the plaza by the market hall's west arches. **Space** / crouch stows it; push forward into a ledge to grab it.
 - Enemies slide around walls instead of walking through them.
@@ -137,3 +138,5 @@ Spawn more with `RE4Target.CreateZombie(position, yaw, variant)`; `variant` chan
 - **Tactics**: only 2 attack at once; the rest hover at arm's length and circle, so they **surround** you instead of queueing. In the open they **flank**, curving in from your sides.
 - **Aim dodge**: aim at a walker's head from 5–30 m and it may juke sideways (sprinters don't bother).
 - The endless spawner's horde always knows where you are. Tuning: `RE4Target` (Senses / Tactics), `RE4Target.MaxAttackers`.
+
+Horde performance: each zombie is one skinned mesh (one renderer); its bone hitboxes ride the ragdoll's kinematic bodies, so moving them is cheap. Pooled zombies come back with the ragdoll switched off. Zombies push apart via a per-frame spatial hash. Animation runs every frame only when close and on screen (every 2nd/4th/8th frame further out or off screen), settled corpses stop animating, small parts and shadows drop with distance. Telegraph lights (4 at a time), idle groans (~6/s horde-wide, only within earshot) and blood drops (ring of 400) are budgeted. You get 0.4 s of invulnerability after an enemy hit.

@@ -121,6 +121,11 @@ public class RE4Target : MonoBehaviour
     public event System.Action<bool, Vector3> Damaged;
     /// <summary>Raised once when this enemy dies.</summary>
     public event System.Action<RE4Target> Died;
+    /// <summary>
+    /// If set (and respawnOnDeath is off), called when the corpse's time is up instead of destroying it:
+    /// the object is deactivated and handed back for reuse (see ReviveAsZombie).
+    /// </summary>
+    public System.Action<RE4Target> Expired;
     /// <summary>Raised when a kick/blast knocks it off its feet (after it has been shoved back).</summary>
     public event System.Action KnockedDown;
     /// <summary>The hit that landed last: damage, and whether it was a kick/point-blank blast.</summary>
@@ -143,6 +148,7 @@ public class RE4Target : MonoBehaviour
     Collider[] hitboxes;
     float flash, tilt, fall, armAngle;
     RE4Player player;
+    ZombieBody body;
 
     // brain
     Vector3 lastKnown, home, wanderGoal, stuckDir, progressPos;
@@ -157,6 +163,7 @@ public class RE4Target : MonoBehaviour
     {
         var root = new GameObject(chase ? "Villager" : "Dummy");
         root.transform.SetPositionAndRotation(pos, Quaternion.Euler(0f, yaw, 0f));
+        AddKinematicBody(root);
         var t = root.AddComponent<RE4Target>();
         t.chasePlayer = chase;
 
@@ -197,43 +204,100 @@ public class RE4Target : MonoBehaviour
     {
         var root = new GameObject("Zombie");
         root.transform.SetPositionAndRotation(pos, Quaternion.Euler(0f, yaw, 0f));
+        // (no root rigidbody: ZombieRagdoll puts a kinematic body on every hitbox bone)
         var t = root.AddComponent<RE4Target>();
         t.chasePlayer = true;
-        t.maxHealth = 8;
-        t.knockdownTime = 3f; // long enough for the fall, a writhe on the ground and the climb back up
         t.customBody = true;
+        t.flier = flier;
         t.visual = new GameObject("Visual").transform;
         t.visual.SetParent(root.transform, false);
+        float timeOffset = t.SetupZombie(variant, sprinter);
+        var rig = ZombieBuilder.Build(t.visual, t, variant);
+        if (flier) root.AddComponent<ZombieWings>().Init(t);
+        t.body = root.AddComponent<ZombieBody>();
+        t.body.Init(t, rig, timeOffset);
+        return t;
+    }
+
+    /// <summary>Per-variant zombie stats (flier must already be set). Returns the animation time offset.</summary>
+    float SetupZombie(int variant, bool spr)
+    {
         var rnd = new System.Random(variant * 7919 + 13);
-        t.moveSpeed *= 0.75f + 0.3f * (float)rnd.NextDouble();
-        t.visual.localScale = Vector3.one * (0.95f + 0.1f * (float)rnd.NextDouble());
-        if (sprinter)
+        maxHealth = 8;
+        knockdownTime = 3f; // long enough for the fall, a writhe on the ground and the climb back up
+        moveSpeed = 0.9f * (0.75f + 0.3f * (float)rnd.NextDouble());
+        turnRate = 120f;
+        windupTime = 0.9f;
+        attackCooldown = 2.2f;
+        attackDamage = 20;
+        grabChance = 0.35f;
+        flyHeight = 5.5f;
+        sprinter = spr;
+        visual.localScale = Vector3.one * (0.95f + 0.1f * (float)rnd.NextDouble());
+        if (spr)
         {
-            t.sprinter = true;
-            t.moveSpeed = 4.9f + 0.4f * (float)rnd.NextDouble(); // just under your 5.5 m/s sprint
-            t.turnRate = 320f;
-            t.maxHealth = 5;
-            t.windupTime = 0.6f;
-            t.attackCooldown = 1.6f;
-            t.grabChance = 0.15f;
-            t.visual.localScale = Vector3.Scale(t.visual.localScale, new Vector3(0.9f, 1.03f, 0.9f)); // gaunt
+            moveSpeed = 4.9f + 0.4f * (float)rnd.NextDouble(); // just under your 5.5 m/s sprint
+            turnRate = 320f;
+            maxHealth = 5;
+            windupTime = 0.6f;
+            attackCooldown = 1.6f;
+            grabChance = 0.15f;
+            visual.localScale = Vector3.Scale(visual.localScale, new Vector3(0.9f, 1.03f, 0.9f)); // gaunt
         }
         if (flier)
         {
-            t.flier = true;
-            t.maxHealth = 6;
-            t.attackDamage = 25;
-            t.windupTime = 0.9f;
-            t.attackCooldown = 3.5f;
-            t.turnRate = 240f;
-            t.grabChance = 0f;
-            t.orbitDir = rnd.NextDouble() < 0.5 ? 1f : -1f;
-            t.flyHeight += (float)rnd.NextDouble() * 2f;
+            maxHealth = 6;
+            attackDamage = 25;
+            windupTime = 0.9f;
+            attackCooldown = 3.5f;
+            turnRate = 240f;
+            grabChance = 0f;
+            orbitDir = rnd.NextDouble() < 0.5 ? 1f : -1f;
+            flyHeight += (float)rnd.NextDouble() * 2f;
         }
-        var rig = ZombieBuilder.Build(t.visual, t, variant);
-        if (flier) root.AddComponent<ZombieWings>().Init(t);
-        root.AddComponent<ZombieBody>().Init(t, rig, (float)rnd.NextDouble() * 50f);
-        return t;
+        return (float)rnd.NextDouble() * 50f;
+    }
+
+    /// <summary>
+    /// Reuses a pooled (deactivated) zombie as a fresh one: no rebuild, no allocation spike.
+    /// The pooled zombie keeps its kind of body (flier or walker); sprinter and variant can change.
+    /// </summary>
+    public void ReviveAsZombie(Vector3 pos, float yaw, int variant, bool spr)
+    {
+        var rot = Quaternion.Euler(0f, yaw, 0f);
+        transform.SetPositionAndRotation(pos, rot);
+        float timeOffset = SetupZombie(variant, spr);
+        LastDamage = 0; LastHitKnockdown = false;
+        spawnPos = pos;
+        spawnRot = rot;
+        state = State.Active;
+        fall = tilt = armAngle = flash = airVy = 0f;
+        hp = maxHealth;
+        legHits = 0;
+        kneeling = vulnerable = isGrab = diving = diveHit = false;
+        IsFlying = false;
+        Tint = Color.clear;
+        nextAttack = Time.time + Random.Range(0.5f, 2f);
+        visual.localRotation = Quaternion.identity;
+        if (hitboxes != null) foreach (var c in hitboxes) c.enabled = true;
+        // brain
+        Mind = huntsPlayer ? Awareness.Alert : Awareness.Unaware;
+        seesPlayer = wantsMove = false;
+        home = wanderGoal = progressPos = lastKnown = pos;
+        lastSeen = searchUntil = nextWander = nextJuke = jukeUntil = stuckUntil = nextCircleFlip = 0f;
+        nextThink = Time.time + Random.Range(0f, 0.2f);
+        nextProgress = Time.time + 1f;
+        if (body) body.Revive(variant, timeOffset);
+        gameObject.SetActive(true);
+    }
+
+    // Kinematic so the bone hitboxes that move every frame aren't treated as (expensive to move) static colliders.
+    static void AddKinematicBody(GameObject go)
+    {
+        var rb = go.AddComponent<Rigidbody>();
+        rb.isKinematic = true;
+        rb.useGravity = false;
+        rb.interpolation = RigidbodyInterpolation.None;
     }
 
     void OnEnable() => All.Add(this);
@@ -404,8 +468,11 @@ public class RE4Target : MonoBehaviour
     /// <summary>A loud sound at pos (gunshot etc.): enemies within radius go to investigate.</summary>
     public static void MakeNoise(Vector3 pos, float radius)
     {
-        foreach (var t in All.ToArray()) t.Hear(pos, radius);
+        noiseList.Clear();
+        noiseList.AddRange(All); // copy: hearing can't change All, but stay safe if it ever does
+        foreach (var t in noiseList) t.Hear(pos, radius);
     }
+    static readonly List<RE4Target> noiseList = new List<RE4Target>();
 
     void Hear(Vector3 pos, float radius)
     {
@@ -454,8 +521,17 @@ public class RE4Target : MonoBehaviour
     static bool Occluded(Vector3 a, Vector3 b)
     {
         Vector3 d = b - a; float len = d.magnitude;
-        foreach (var h in Physics.RaycastAll(a, d / len, len, ~(1 << 2), QueryTriggerInteraction.Ignore))
-            if (!h.collider.GetComponent<TargetHitbox>()) return true;
+        return WallHit(a, d / len, len);
+    }
+
+    static readonly RaycastHit[] RayBuf = new RaycastHit[32];
+
+    /// <summary>True if anything but an enemy body part lies on the ray (no allocations).</summary>
+    static bool WallHit(Vector3 from, Vector3 dir, float len)
+    {
+        int n = Physics.RaycastNonAlloc(from, dir, RayBuf, len, ~(1 << 2), QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < n; i++)
+            if (!RayBuf[i].collider.TryGetComponent<TargetHitbox>(out _)) return true;
         return false;
     }
 
@@ -476,11 +552,18 @@ public class RE4Target : MonoBehaviour
         }
     }
 
+    static int attackersFrame = -1, attackersCount;
+
+    /// <summary>Enemies winding up or swinging. Counted once per frame, then kept current as attacks start.</summary>
     static int ActiveAttackers()
     {
-        int n = 0;
-        foreach (var t in All) if (t.state == State.Windup || t.state == State.Recover) n++;
-        return n;
+        if (attackersFrame != Time.frameCount)
+        {
+            attackersFrame = Time.frameCount;
+            attackersCount = 0;
+            foreach (var t in All) if (t.state == State.Windup || t.state == State.Recover) attackersCount++;
+        }
+        return attackersCount;
     }
 
     // ------------------------------------------------------------------ steering
@@ -573,14 +656,8 @@ public class RE4Target : MonoBehaviour
         }
         else dir = Wander(now, pos, out speed);
 
-        // keep a little personal space so a crowd spreads out
-        foreach (var t in All)
-        {
-            if (t == this || !t.IsAlive || t.IsFlying) continue;
-            Vector3 d = pos - t.transform.position; d.y = 0f;
-            float m = d.magnitude;
-            if (m < 0.9f && m > 1e-3f) dir += d / m * (0.9f - m) * 2.5f;
-        }
+        // keep a little personal space so a crowd spreads out (spatial hash: O(n), not O(n²))
+        dir += Separation(pos) * 2.5f;
 
         // stuck on something the grid didn't know about: try another way for a moment
         wantsMove = dir.sqrMagnitude > 0.01f && speed > 0.1f;
@@ -621,10 +698,58 @@ public class RE4Target : MonoBehaviour
         transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(dir), degPerSec * Time.deltaTime);
     }
 
+    // ------------------------------------------------------------------ crowd separation
+    // A spatial hash (1 m cells, rebuilt once per frame) so each zombie only checks its neighbours.
+    const float SepRadius = 0.9f;
+    static readonly Dictionary<int, List<RE4Target>> grid = new Dictionary<int, List<RE4Target>>();
+    static int gridFrame = -1;
+
+    static int CellKey(int x, int z) => x * 73856093 ^ z * 19349663;
+
+    static void BuildGrid()
+    {
+        if (gridFrame == Time.frameCount) return;
+        gridFrame = Time.frameCount;
+        if (grid.Count > 4096) grid.Clear(); // keep the table from growing as the horde roams
+        foreach (var l in grid.Values) l.Clear();
+        foreach (var t in All)
+        {
+            if (!t.IsAlive || t.IsFlying) continue;
+            Vector3 p = t.transform.position;
+            int k = CellKey(Mathf.FloorToInt(p.x), Mathf.FloorToInt(p.z));
+            if (!grid.TryGetValue(k, out var l)) grid[k] = l = new List<RE4Target>();
+            l.Add(t);
+        }
+    }
+
+    /// <summary>Sum of pushes away from nearby enemies: each (0.9 m - distance) along the direction away.</summary>
+    Vector3 Separation(Vector3 p)
+    {
+        BuildGrid();
+        Vector3 push = Vector3.zero;
+        int cx = Mathf.FloorToInt(p.x), cz = Mathf.FloorToInt(p.z);
+        for (int dx = -1; dx <= 1; dx++)
+            for (int dz = -1; dz <= 1; dz++)
+            {
+                if (!grid.TryGetValue(CellKey(cx + dx, cz + dz), out var l)) continue;
+                for (int i = 0; i < l.Count; i++)
+                {
+                    var o = l[i];
+                    if (o == this) continue;
+                    Vector3 d = p - o.transform.position; d.y = 0f;
+                    float m = d.magnitude;
+                    if (m < SepRadius && m > 1e-3f) push += d / m * (SepRadius - m);
+                }
+            }
+        return push;
+    }
+
+    static readonly float[] StepAngles = { 0f, 45f, -45f, 90f, -90f };
+
     /// <summary>Walk forward, sliding around walls instead of through them (no navmesh in the demo).</summary>
     void StepAround(Vector3 forward, float distance)
     {
-        foreach (float angle in new[] { 0f, 45f, -45f, 90f, -90f })
+        foreach (float angle in StepAngles)
         {
             Vector3 dir = Quaternion.Euler(0f, angle, 0f) * forward;
             if (Blocked(dir)) continue;
@@ -635,10 +760,7 @@ public class RE4Target : MonoBehaviour
 
     bool Blocked(Vector3 dir)
     {
-        var hits = Physics.RaycastAll(transform.position + Vector3.up * 0.6f, dir, 0.7f, ~(1 << 2), QueryTriggerInteraction.Ignore);
-        foreach (var h in hits)
-            if (!h.collider.GetComponent<TargetHitbox>()) return true; // a wall, not an enemy body part
-        return false;
+        return WallHit(transform.position + Vector3.up * 0.6f, dir, 0.7f); // a wall, not an enemy body part
     }
 
     /// <summary>Can't hit a player standing on a rooftop.</summary>
@@ -713,6 +835,7 @@ public class RE4Target : MonoBehaviour
                         && Vector3.Angle(transform.forward, toP) < 30f && ActiveAttackers() < MaxAttackers)
                     {
                         state = State.Windup;
+                        attackersCount++;
                         isGrab = Random.value < grabChance;
                         currentWindup = isGrab ? grabWindupTime : windupTime;
                         stateUntil = now + currentWindup;
@@ -774,6 +897,7 @@ public class RE4Target : MonoBehaviour
                 if (now >= stateUntil)
                 {
                     if (respawnOnDeath) Respawn();
+                    else if (Expired != null) { gameObject.SetActive(false); Expired(this); }
                     else Destroy(gameObject);
                 }
                 break;
@@ -821,17 +945,16 @@ public class RE4Target : MonoBehaviour
     float GroundY()
     {
         float best = float.NegativeInfinity;
-        foreach (var h in Physics.RaycastAll(transform.position + Vector3.up * 0.5f, Vector3.down, 120f, ~(1 << 2),
-                                             QueryTriggerInteraction.Ignore))
-            if (!h.collider.GetComponent<TargetHitbox>() && h.point.y > best) best = h.point.y;
+        int n = Physics.RaycastNonAlloc(transform.position + Vector3.up * 0.5f, Vector3.down, RayBuf, 120f, ~(1 << 2),
+                                        QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < n; i++)
+            if (!RayBuf[i].collider.TryGetComponent<TargetHitbox>(out _) && RayBuf[i].point.y > best) best = RayBuf[i].point.y;
         return float.IsNegativeInfinity(best) ? 0f : best;
     }
 
     bool FlyBlocked(Vector3 dir, float distance)
     {
-        foreach (var h in Physics.RaycastAll(Body, dir, distance, ~(1 << 2), QueryTriggerInteraction.Ignore))
-            if (!h.collider.GetComponent<TargetHitbox>()) return true;
-        return false;
+        return WallHit(Body, dir, distance);
     }
 
     bool CanSeePlayer()

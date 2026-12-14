@@ -91,6 +91,13 @@ public class RE4Gun : MonoBehaviour
     Vector3 aimPos = new Vector3(0.10f, -0.13f, 0.36f);
 
     const int IgnoreRaycastMask = ~(1 << 2);
+    // Reused every shot (no per-shot garbage with a horde on screen).
+    static readonly RaycastHit[] shotHits = new RaycastHit[64];
+    static readonly System.Comparison<RaycastHit> HitDistanceCmp = (a, b) => a.distance.CompareTo(b.distance);
+    static readonly IComparer<RaycastHit> HitDistance = Comparer<RaycastHit>.Create(HitDistanceCmp);
+    readonly Dictionary<RE4Target, (float dmg, int count, bool head, bool leg, float dist)> shotTally =
+        new Dictionary<RE4Target, (float dmg, int count, bool head, bool leg, float dist)>();
+    readonly HashSet<RE4Target> shotPierced = new HashSet<RE4Target>();
 
     RE4Player player;
     Transform model, muzzle, laserOrigin, laserDot, pump;
@@ -333,6 +340,7 @@ public class RE4Gun : MonoBehaviour
     {
         audioSrc = gameObject.AddComponent<AudioSource>();
         audioSrc.playOnAwake = false;
+        audioSrc.priority = 16; // never lose your own weapon sounds to a horde of groans
         audioSrc.spatialBlend = 0f;
 
         if (kind == Kind.Pistol)
@@ -625,7 +633,8 @@ public class RE4Gun : MonoBehaviour
         pumpPending = pumpClip != null;
 
         // Per-target pellet tally so a shotgun blast is resolved as one hit.
-        var tally = new Dictionary<RE4Target, (float dmg, int count, bool head, bool leg, float dist)>();
+        var tally = shotTally;
+        tally.Clear();
 
         for (int i = 0; i < pellets; i++)
         {
@@ -634,13 +643,15 @@ public class RE4Gun : MonoBehaviour
             Vector3 dir = Quaternion.AngleAxis(r.x, cam.up) * Quaternion.AngleAxis(r.y, cam.right) * aimDir;
 
             // Walk along the ray: pass through up to pierceTargets enemies, stop at the first wall/object.
-            var hits = Physics.RaycastAll(cam.position, dir, range, IgnoreRaycastMask, QueryTriggerInteraction.Ignore);
-            System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
-            var pierced = new HashSet<RE4Target>();
+            int nHits = Physics.RaycastNonAlloc(cam.position, dir, shotHits, range, IgnoreRaycastMask, QueryTriggerInteraction.Ignore);
+            System.Array.Sort(shotHits, 0, nHits, HitDistance);
+            var pierced = shotPierced;
+            pierced.Clear();
             float sparkSize = pellets > 1 ? 0.05f : 0.08f;
-            foreach (var hit in hits)
+            for (int h = 0; h < nHits; h++)
             {
-                var box = hit.collider.GetComponent<TargetHitbox>();
+                var hit = shotHits[h];
+                hit.collider.TryGetComponent<TargetHitbox>(out var box);
                 if (box && box.owner)
                 {
                     float fall = Mathf.Lerp(1f, falloffMinMultiplier, Mathf.InverseLerp(falloffStart, falloffEnd, hit.distance));

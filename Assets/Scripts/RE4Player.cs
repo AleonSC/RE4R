@@ -43,6 +43,8 @@ public class RE4Player : MonoBehaviour
     public float dashCooldown = 0.6f;
     [Tooltip("An attack landing this soon after starting a dash = perfect dodge (invulnerable).")]
     public float perfectDodgeWindow = 0.2f;
+    [Tooltip("After an enemy hit lands, further enemy hits are ignored for this long (so a surrounding horde can't kill you in one frame).")]
+    public float hitInvulnerability = 0.4f;
     [Tooltip("How long (real seconds) the slow-mo + instant reticle focus lasts after a perfect dodge.")]
     public float perfectDodgeSlowMo = 0.6f;
     public float perfectFocusTime = 1.5f;
@@ -98,14 +100,14 @@ public class RE4Player : MonoBehaviour
     float kickPitch, kickYaw;
     float qtLeft, qtRate;
     Vector3 spawnPos;
-    float deathMsgUntil, dodgeMsgUntil;
+    float deathMsgUntil, dodgeMsgUntil, invulnUntil;
     string dodgeMsg = "DODGED";
     Color dodgeMsgColor = new Color(0.6f, 0.9f, 1f);
     float dashStart = -10f, perfectFocusUntil = -10f;
     Vector3 dashDir;
     float dashRollSide;
     float dodgeUntil = -10f, dodgeSide = 1f;
-    GUIStyle promptStyle;
+    GUIStyle promptStyle, deathStyle;
 
     void Awake()
     {
@@ -321,6 +323,8 @@ public class RE4Player : MonoBehaviour
             return AttackResult.Dodged;
         }
         if (blockable && Knife && Knife.TryParry(attacker)) return AttackResult.Parried;
+        if (Time.time < invulnUntil) return AttackResult.Hit; // just got hit: brief grace period, no damage
+        invulnUntil = Time.time + hitInvulnerability;
 
         Vector3 away = transform.position - attacker.transform.position;
         away.y = 0f;
@@ -406,7 +410,9 @@ public class RE4Player : MonoBehaviour
 
         if (Time.time < deathMsgUntil)
         {
-            var style = new GUIStyle(GUI.skin.label) { fontSize = 48, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+            if (deathStyle == null)
+                deathStyle = new GUIStyle(GUI.skin.label) { fontSize = 48, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+            var style = deathStyle;
             GUI.color = new Color(0.8f, 0.1f, 0.1f);
             GUI.Label(new Rect(0f, Screen.height * 0.35f, Screen.width, 60f), "YOU DIED", style);
             GUI.color = Color.white;

@@ -105,6 +105,7 @@ public class RE4Knife : MonoBehaviour
 
         audioSrc = gameObject.AddComponent<AudioSource>();
         audioSrc.playOnAwake = false;
+        audioSrc.priority = 16; // never lose your own weapon sounds to a horde of groans
         swishClip = Sfx.Synth("Swish", 0.18f, (t, lp) => lp * Mathf.Sin(Mathf.PI * t / 0.18f) * 0.5f, 0.25f);
         clangClip = Sfx.Metal("Clang", 0.5f, 520f, 9f);
         tingClip = Sfx.Metal("Ting", 0.9f, 1250f, 4f);
@@ -296,7 +297,8 @@ public class RE4Knife : MonoBehaviour
         Transform cam = player.Cam.transform;
         float r = slashRange * 0.55f;
         var cols = Physics.OverlapSphere(cam.position + cam.forward * r, r, IgnoreRaycastMask, QueryTriggerInteraction.Ignore);
-        var done = new HashSet<RE4Target>();
+        var done = slashDone;
+        done.Clear();
         bool hitAny = false;
         foreach (var c in cols)
         {
@@ -319,6 +321,9 @@ public class RE4Knife : MonoBehaviour
         }
     }
 
+    readonly HashSet<RE4Target> slashDone = new HashSet<RE4Target>();
+    readonly List<RE4Target> kickTargets = new List<RE4Target>();
+
     RE4Target FindMeleeTarget()
     {
         RE4Target best = null;
@@ -340,7 +345,9 @@ public class RE4Knife : MonoBehaviour
     {
         kickHitDone = true;
         Vector3 fwd = player.transform.forward;
-        foreach (var t in RE4Target.All.ToArray())
+        kickTargets.Clear();
+        kickTargets.AddRange(RE4Target.All); // copy: a kill can change All while we iterate
+        foreach (var t in kickTargets)
         {
             if (!t.IsAlive) continue;
             Vector3 to = t.transform.position - player.transform.position;
