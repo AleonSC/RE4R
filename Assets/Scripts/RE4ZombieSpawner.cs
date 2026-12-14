@@ -113,7 +113,7 @@ public class RE4ZombieSpawner : MonoBehaviour
                                      QueryTriggerInteraction.Ignore))
                 continue; // something in the way (or another zombie)
 
-            pos = new Vector3(feet.x, 0f, feet.z);
+            pos = feet; // on the pavement, not sunk to road level
             return true;
         }
         pos = default;

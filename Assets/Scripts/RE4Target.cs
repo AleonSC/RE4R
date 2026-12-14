@@ -954,6 +954,7 @@ public class RE4Target : MonoBehaviour
             else airVy = 0f;
             IsFlying = !falls && pos.y > groundY + 0.3f;
         }
+        else if (state != State.Dead) FollowGround(dt);
 
         // ---- visuals ----
         if (state != State.Windup) armAngle = Mathf.Lerp(armAngle, armTarget, 1f - Mathf.Exp(-8f * dt));
@@ -987,6 +988,21 @@ public class RE4Target : MonoBehaviour
         for (int i = 0; i < n; i++)
             if (!RayBuf[i].collider.TryGetComponent<TargetHitbox>(out _) && RayBuf[i].point.y > best) best = RayBuf[i].point.y;
         return float.IsNegativeInfinity(best) ? 0f : best;
+    }
+
+    /// <summary>Walkers ride the surface under them (kerbs, pavement, ramps) instead of staying at y = 0 with
+    /// their feet sunk into anything raised. Steps up to knee height snap; drops fall with gravity.</summary>
+    void FollowGround(float dt)
+    {
+        Vector3 pos = transform.position;
+        float g = GroundY();
+        if (pos.y > g + 0.02f)
+        {
+            airVy -= 20f * dt;
+            pos.y = Mathf.Max(g, pos.y + airVy * dt);
+        }
+        else { airVy = 0f; pos.y = g; }
+        transform.position = pos;
     }
 
     bool FlyBlocked(Vector3 dir, float distance)
