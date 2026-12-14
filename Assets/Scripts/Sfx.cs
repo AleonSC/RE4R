@@ -29,6 +29,7 @@ public static class Sfx
         // Fights: zombie swings/lunges, falls and gore are 3D at the zombie; blows, bites and grunts are yours.
         public const float ZombieSwing = -6f, BodyFall = -7f, LimbOff = -2f, BodyBlow = -4f, Bite = -5f, Pain = -8f;
         // measured: swing -17, lunge -15, body fall -18, limb off -18 (at 1.5 m), blow -16, bite -14, grunt -20
+        public const float Holster = -16f, Equip = -14f; // weapon switching
         public const float Step = -6f, Land = -6f, Scuff = -16f, ZombieDrag = -10f, CrawlSlap = -8f;
         public const float GrappleFire = -6f, GrappleBite = -4f, GrappleTaut = -10f, GrappleReel = -16f, GrappleRelease = -11f;
         // Ambience beds sit well under everything; distant events are faint.
@@ -1233,6 +1234,58 @@ public static class Sfx
         for (int i = 0; i < 6; i++) Noise(d, r, Range(r, 0.05f, 0.35f), 80f, Range(r, 0.08f, 0.2f), 300f, 2000f, 0.003f, 0.06f); // dribbles
         Thump(d, 0f, 170f, 100f, 40f, 30f, 0.4f);
         return Finish("LimbOff" + v, d, Level.LimbOff, 1.5f);
+    });
+
+    // ------------------------------------------------------------------ weapon switching
+
+    /// <summary>Putting the current weapon away: cloth and leather rustle, soft knock against gear.</summary>
+    public static Bank Holster() => new Bank(3, v =>
+    {
+        var r = new System.Random(6000 + v);
+        var d = New(0.3f);
+        Sweep(d, r, 0f, Range(r, 0.14f, 0.2f), 1500f, 600f, 0.9f, 0.4f);
+        Thock(d, r, Range(r, 0.12f, 0.17f), 220f, 0.25f);
+        return Finish("Holster" + v, d, Level.Holster);
+    });
+
+    public enum Draw { Pistol, Smg, Long, Crossbow, Knife }
+
+    /// <summary>Bringing a weapon up, by type: handguns clear the holster and click off safe, long guns
+    /// swing off the sling and are gripped with a rattle, the crossbow creaks, the knife leaves its sheath.</summary>
+    public static Bank Equip(Draw kind) => new Bank(2, v =>
+    {
+        var r = new System.Random(6100 + (int)kind * 10 + v);
+        var d = New(0.55f);
+        switch (kind)
+        {
+            case Draw.Pistol:
+            case Draw.Smg:
+                Sweep(d, r, 0f, 0.12f, 700f, 2200f, 1.5f, 0.35f);          // leather holster
+                Clack(d, r, 0.11f, 1800f, 0.35f);                         // grip in the hand
+                Click(d, r, 0.24f, kind == Draw.Smg ? 2600f : 3000f, 0.45f); // safety off
+                if (kind == Draw.Smg) Clack(d, r, 0.33f, 2200f, 0.25f);   // magazine tapped home
+                break;
+            case Draw.Long:
+                Sweep(d, r, 0f, 0.22f, 500f, 1400f, 1f, 0.45f);           // sling and jacket
+                Thock(d, r, 0.18f, 180f, 0.5f);                           // stock into the shoulder
+                Clack(d, r, 0.2f, 1400f, 0.35f);
+                for (int i = 0; i < 3; i++) Click(d, r, Range(r, 0.21f, 0.32f), Range(r, 1800f, 2600f), 0.12f); // sling swivels rattling
+                break;
+            case Draw.Crossbow:
+                Sweep(d, r, 0f, 0.2f, 500f, 1400f, 1f, 0.4f);
+                Thock(d, r, 0.17f, 200f, 0.45f);
+                Sweep(d, r, 0.2f, 0.18f, 480f, 380f, 18f, 0.1f);          // limbs creak under tension
+                Click(d, r, 0.36f, 2400f, 0.35f);                         // latch
+                break;
+            default:
+                // Steel sliding out of the sheath: a narrow, rising scrape and a ringing release.
+                Sweep(d, r, 0f, 0.22f, 2500f, 5500f, 6f, 0.35f);
+                Sweep(d, r, 0f, 0.22f, 800f, 1600f, 1.5f, 0.15f);
+                Metal(d, r, 0.2f, Range(r, 2600f, 3000f), 12f, 0.18f, 4);
+                break;
+        }
+        Reverb(d, 0.4f, 0.06f, 5000f);
+        return Finish("Equip" + kind + v, d, Level.Equip, 1.2f);
     });
 
     // ------------------------------------------------------------------ positional one-shots
