@@ -62,7 +62,8 @@ public class RE4Footsteps : MonoBehaviour
         wasGrounded = grounded;
 
         // Grabbing a ledge / vaulting: hands and clothes
-        if (move != lastMove && (move == RE4Parkour.Move.Climbing || move == RE4Parkour.Move.Vaulting))
+        if (move != lastMove && (move == RE4Parkour.Move.Climbing || move == RE4Parkour.Move.Vaulting
+                                 || move == RE4Parkour.Move.Hanging))
             src.PlayOneShot(scuff.Next(), 1f);
         lastMove = move;
 
