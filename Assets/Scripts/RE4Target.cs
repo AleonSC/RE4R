@@ -121,6 +121,11 @@ public class RE4Target : MonoBehaviour
     /// the object is deactivated and handed back for reuse (see ReviveAsZombie).
     /// </summary>
     public System.Action<RE4Target> Expired;
+    /// <summary>Raised when a kick/blast knocks it off its feet (after it has been shoved back).</summary>
+    public event System.Action KnockedDown;
+    /// <summary>The hit that landed last: damage, and whether it was a kick/point-blank blast.</summary>
+    public int LastDamage { get; private set; }
+    public bool LastHitKnockdown { get; private set; }
 
     State state = State.Active;
     float stateUntil, nextAttack;
@@ -194,7 +199,7 @@ public class RE4Target : MonoBehaviour
     {
         var root = new GameObject("Zombie");
         root.transform.SetPositionAndRotation(pos, Quaternion.Euler(0f, yaw, 0f));
-        AddKinematicBody(root);
+        // (no root rigidbody: ZombieRagdoll puts a kinematic body on every hitbox bone)
         var t = root.AddComponent<RE4Target>();
         t.chasePlayer = true;
         t.customBody = true;
@@ -214,6 +219,7 @@ public class RE4Target : MonoBehaviour
     {
         var rnd = new System.Random(variant * 7919 + 13);
         maxHealth = 8;
+        knockdownTime = 3f; // long enough for the fall, a writhe on the ground and the climb back up
         moveSpeed = 0.9f * (0.75f + 0.3f * (float)rnd.NextDouble());
         turnRate = 120f;
         windupTime = 0.9f;
@@ -256,6 +262,7 @@ public class RE4Target : MonoBehaviour
         var rot = Quaternion.Euler(0f, yaw, 0f);
         transform.SetPositionAndRotation(pos, rot);
         float timeOffset = SetupZombie(variant, spr);
+        LastDamage = 0; LastHitKnockdown = false;
         spawnPos = pos;
         spawnRot = rot;
         state = State.Active;
@@ -324,6 +331,7 @@ public class RE4Target : MonoBehaviour
         hp -= damage;
         flash = 1f;
         Notice();
+        LastDamage = damage; LastHitKnockdown = false;
         Damaged?.Invoke(head, dir);
         if (hp <= 0) { Die(); return; }
         if (state == State.Knockdown) return;
@@ -366,13 +374,15 @@ public class RE4Target : MonoBehaviour
         hp -= damage;
         flash = 1f;
         Notice();
+        LastDamage = damage; LastHitKnockdown = true;
         Damaged?.Invoke(false, dir);
+        if (hp <= 0) { Die(); return; } // a ragdoll gets launched instead of shoved
         transform.position += flat * 1.2f;
         transform.rotation = Quaternion.LookRotation(-flat); // fall away from the player
-        if (hp <= 0) { Die(); return; }
         state = State.Knockdown;
         stateUntil = Time.time + knockdownTime;
         vulnerable = false;
+        KnockedDown?.Invoke();
     }
 
     /// <summary>Shotgun-style stagger: ignores windup super armor and leaves the enemy open for a kick.</summary>
@@ -877,7 +887,9 @@ public class RE4Target : MonoBehaviour
 
         fall = Mathf.MoveTowards(fall, fallTarget, dt / (fallTarget > fall ? 0.45f : 0.6f));
         tilt = Mathf.Lerp(tilt, tiltTarget, 1f - Mathf.Exp(-12f * dt));
-        visual.localRotation = Quaternion.Euler(-85f * fall - tilt, 0f, sway);
+        // Custom bodies animate their own fall (ZombieBody) and ragdoll on death: leave the visual alone.
+        if (!customBody) visual.localRotation = Quaternion.Euler(-85f * fall - tilt, 0f, sway);
+        else if (state != State.Dead) visual.localRotation = Quaternion.Euler(-tilt, 0f, sway);
 
         flash = Mathf.MoveTowards(flash, 0f, dt * 6f);
         Tint = tint;

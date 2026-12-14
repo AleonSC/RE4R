@@ -826,11 +826,11 @@ public static class ZombieBuilder
         var smr = visual.gameObject.AddComponent<SkinnedMeshRenderer>();
         smr.sharedMesh = skinMesh;
         smr.bones = bones;
-        smr.rootBone = visual;
+        smr.rootBone = bones[0]; // hips: the bounds follow the body, even a ragdoll thrown clear of the root
         smr.quality = SkinQuality.Bone1;
         smr.updateWhenOffscreen = false;
-        // generous box: covers swings, the lunge and lying flat after a fall
-        smr.localBounds = new Bounds(new Vector3(0f, 0.6f, 0f), new Vector3(4.2f, 4.2f, 4.2f));
+        // generous box around the hips: covers swings, the lunge and lying flat after a fall
+        smr.localBounds = new Bounds(new Vector3(0f, -0.3f, 0f), new Vector3(4.2f, 4.2f, 4.2f));
         smr.sharedMaterials = SkinMaterials(variant);
         return smr;
     }

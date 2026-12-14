@@ -120,7 +120,9 @@ The villagers wear a detailed zombie body that `ZombieBuilder` generates entirel
 - Shambling walk with a dragged leg and floppy arms, organic (noise-based) idle sway and twitches, chewing jaw.
 - Swing windup: arms rear back overhead, eyes and body glow **orange**. Grab windup: hunches and reaches out low, glowing **red**.
 - Leg shots: drops to one knee, hunched forward, glowing **yellow** (kickable).
-- Stagger: head snaps back, arms flail; glows **yellow** when open for a kick. Knockdown / death: falls back and goes limp.
+- Stagger: head snaps back, arms flail; glows **yellow** when open for a kick.
+- Knockdown (kick / point-blank shotgun): stumbles back, slams onto its back, writhes and paws at the air, then sits up, gets a foot and a knee under it and stands (3 s). Still shootable while down.
+- Death: **ragdoll** (`ZombieRagdoll`). Physics bodies and joints are built at spawn and stay kinematic until death, then the body keeps its momentum and is thrown along the killing blow (kicks launch it). Shooting or slashing a corpse shoves the limb you hit; you walk through corpses.
 - Blood spray that splats on the ground, synthesised groans (no audio assets).
 
 Spawn more with `RE4Target.CreateZombie(position, yaw, variant)`; `variant` changes shirt colour, speed and size.
@@ -135,4 +137,4 @@ Spawn more with `RE4Target.CreateZombie(position, yaw, variant)`; `variant` chan
 - **Aim dodge**: aim at a walker's head from 5–30 m and it may juke sideways (sprinters don't bother).
 - The endless spawner's horde always knows where you are. Tuning: `RE4Target` (Senses / Tactics), `RE4Target.MaxAttackers`.
 
-Horde performance: each zombie is one skinned mesh (one renderer), with a kinematic rigidbody so its bone hitboxes move cheaply. Zombies push apart via a per-frame spatial hash. Animation runs every frame only when close and on screen (every 2nd/4th/8th frame further out or off screen), settled corpses stop animating, small parts and shadows drop with distance. Telegraph lights (4 at a time), idle groans (~6/s horde-wide, only within earshot) and blood drops (ring of 400) are budgeted. You get 0.4 s of invulnerability after an enemy hit.
+Horde performance: each zombie is one skinned mesh (one renderer); its bone hitboxes ride the ragdoll's kinematic bodies, so moving them is cheap. Pooled zombies come back with the ragdoll switched off. Zombies push apart via a per-frame spatial hash. Animation runs every frame only when close and on screen (every 2nd/4th/8th frame further out or off screen), settled corpses stop animating, small parts and shadows drop with distance. Telegraph lights (4 at a time), idle groans (~6/s horde-wide, only within earshot) and blood drops (ring of 400) are budgeted. You get 0.4 s of invulnerability after an enemy hit.
