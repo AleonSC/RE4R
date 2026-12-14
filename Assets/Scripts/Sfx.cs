@@ -30,6 +30,7 @@ public static class Sfx
         public const float ZombieSwing = -6f, BodyFall = -7f, LimbOff = -2f, BodyBlow = -4f, Bite = -5f, Pain = -8f;
         // measured: swing -17, lunge -15, body fall -18, limb off -18 (at 1.5 m), blow -16, bite -14, grunt -20
         public const float Holster = -16f, Equip = -14f; // weapon switching
+        public const float Pickup = -10f; // ammo / health / bolts picked up (2D)
         public const float Step = -13f, Land = -6f, Scuff = -16f, ZombieDrag = -17f, CrawlSlap = -15f;
         public const float GrappleFire = -6f, GrappleBite = -4f, GrappleTaut = -10f, GrappleReel = -16f, GrappleRelease = -11f;
         // Ambience beds sit well under everything; distant events are faint.
@@ -1475,10 +1476,100 @@ public static class Sfx
         return Finish("Equip" + kind + v, d, Level.Equip, 1.2f);
     });
 
+    // ------------------------------------------------------------------ pickups
+
+    public enum Pickup { Rounds, Shells, Rifle, Bolts, Rocket, Medkit, OneBolt, Grenade }
+
+    /// <summary>
+    /// Picking something up off the ground, by what it is: a box of handgun rounds rattling as it's stuffed in
+    /// a pouch, shotgun shells (duller plastic), a few heavy rifle cartridges, a bundle of bolts knocking
+    /// together, a rocket swung onto the back with its strap buckle, a first-aid kit (case latches, a wrapper
+    /// torn open), or a single bolt slid back into the quiver.
+    /// </summary>
+    public static Bank PickupSound(Pickup kind) => new Bank(2, v =>
+    {
+        var r = new System.Random(7000 + (int)kind * 10 + v);
+        var d = New(0.7f);
+        switch (kind)
+        {
+            case Pickup.Rounds:
+            case Pickup.Shells:
+            case Pickup.Rifle:
+            {
+                bool plastic = kind == Pickup.Shells;
+                int n = kind == Pickup.Rifle ? 6 : 16;
+                Thock(d, r, 0f, 300f, 0.5f);                                       // box/handful grabbed
+                Noise(d, r, 0f, 80f, 0.3f, 400f, 2500f, 0.002f);                   // cardboard
+                for (int i = 0; i < n; i++)                                        // rounds shaking inside
+                {
+                    float t = 0.03f + Mathf.Pow((float)r.NextDouble(), 0.8f) * 0.22f;
+                    if (plastic) Thock(d, r, t, Range(r, 500f, 800f), Range(r, 0.06f, 0.14f));
+                    else Metal(d, r, t, Range(r, kind == Pickup.Rifle ? 2200f : 3200f, kind == Pickup.Rifle ? 2900f : 4400f), 45f, Range(r, 0.04f, 0.1f), 3);
+                }
+                Sweep(d, r, 0.28f, 0.2f, 700f, 1600f, 1f, 0.3f);                  // into the pouch
+                Click(d, r, 0.48f, 1800f, 0.25f);                                  // flap / snap
+                break;
+            }
+            case Pickup.Bolts:
+                Sweep(d, r, 0f, 0.12f, 1500f, 3500f, 2.5f, 0.3f);
+                for (int i = 0; i < 10; i++)                                       // shafts knocking together
+                    Thock(d, r, Range(r, 0.02f, 0.3f), Range(r, 900f, 1400f), Range(r, 0.05f, 0.14f));
+                Sweep(d, r, 0.3f, 0.15f, 3000f, 1800f, 2.5f, 0.3f);               // slid into the quiver
+                Thock(d, r, 0.44f, 700f, 0.25f);
+                break;
+            case Pickup.Rocket:
+                Thock(d, r, 0f, 180f, 0.7f);                                       // heavy tube hefted
+                Sweep(d, r, 0.05f, 0.25f, 500f, 1300f, 1f, 0.45f);                // swung onto the back
+                Metal(d, r, 0.08f, 330f, 16f, 0.08f, 3);                           // tube knocks
+                Clack(d, r, 0.36f, 1700f, 0.5f);                                   // strap buckle
+                Thump(d, 0.36f, 120f, 80f, 40f, 30f, 0.3f);
+                break;
+            case Pickup.Medkit:
+                Thock(d, r, 0f, 400f, 0.4f);                                       // plastic case
+                Click(d, r, 0.08f, 2600f, 0.5f);                                   // latches
+                Click(d, r, 0.14f, 2500f, 0.5f);
+                for (int i = 0; i < 14; i++)                                       // wrapper torn open
+                    Noise(d, r, 0.25f + i * Range(r, 0.008f, 0.016f), 300f, Range(r, 0.08f, 0.25f), 1500f, 10000f, 0.0003f, 0.02f);
+                Sweep(d, r, 0.42f, 0.2f, 1200f, 2200f, 1.2f, 0.2f);               // bandage pulled
+                break;
+            case Pickup.Grenade:
+                Thock(d, r, 0f, 320f, 0.5f);                                       // heavy steel body in the palm
+                Metal(d, r, 0.01f, Range(r, 900f, 1100f), 30f, 0.12f, 3);
+                for (int i = 0; i < 4; i++) Click(d, r, Range(r, 0.05f, 0.2f), Range(r, 3200f, 4200f), 0.12f); // spoon and pin ring jingle
+                Sweep(d, r, 0.22f, 0.15f, 800f, 1600f, 1f, 0.25f);                // onto the vest
+                Clack(d, r, 0.38f, 1900f, 0.4f);                                   // clipped on
+                break;
+            default: // one bolt back in the quiver
+                Sweep(d, r, 0f, 0.14f, 2200f, 4000f, 2.5f, 0.35f);
+                Thock(d, r, 0.13f, 900f, 0.3f);
+                Thock(d, r, 0.16f, 1200f, 0.12f);
+                break;
+        }
+        Reverb(d, 0.4f, 0.05f, 5000f);
+        return Finish("Pickup" + kind + v, d, kind == Pickup.OneBolt ? Level.Pickup - 4f : Level.Pickup);
+    });
+
     // ------------------------------------------------------------------ positional one-shots
 
     static AudioSource[] pool;
     static int poolNext;
+    static AudioSource ui;
+
+    /// <summary>Plays a clip in 2D (in your head: your own pickups, notifications).</summary>
+    public static void Play2D(AudioClip clip, float volume = 1f)
+    {
+        if (!clip) return;
+        if (!ui)
+        {
+            var go = new GameObject("Sfx2D");
+            Object.DontDestroyOnLoad(go);
+            ui = go.AddComponent<AudioSource>();
+            ui.playOnAwake = false;
+            ui.spatialBlend = 0f;
+            ui.priority = 24;
+        }
+        ui.PlayOneShot(clip, volume);
+    }
 
     /// <summary>Plays a clip in 3D at a world point from a small pool of sources (no allocations).</summary>
     public static void PlayAt(AudioClip clip, Vector3 pos, float volume = 1f, float minDistance = 1.5f)

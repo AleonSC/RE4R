@@ -19,11 +19,11 @@ public class RE4AmmoBox : MonoBehaviour
     Transform visual;
     float born, groundY;
 
-    static AudioClip pickupClip;
+    static readonly System.Collections.Generic.Dictionary<Sfx.Pickup, Sfx.Bank> pickupSfx =
+        new System.Collections.Generic.Dictionary<Sfx.Pickup, Sfx.Bank>();
     static RE4Gun[] guns;
     static Transform playerT;
     static RE4Player player;
-    static AudioClip healClip;
     static string notice;
     static float noticeUntil;
     static GUIStyle noticeStyle;
@@ -195,8 +195,7 @@ public class RE4AmmoBox : MonoBehaviour
         {
             int healed = player ? player.Heal(amount) : 0;
             if (healed <= 0) return; // full health: leave it for later
-            if (!healClip) healClip = Sfx.ShellIn().Next();
-            Sfx.PlayAt(healClip, transform.position, 0.8f);
+            PlayPickup(Sfx.Pickup.Medkit);
             ShowNotice($"+{healed} HP");
             Destroy(gameObject);
             return;
@@ -219,10 +218,20 @@ public class RE4AmmoBox : MonoBehaviour
             added = amount;
         }
 
-        if (!pickupClip) pickupClip = Sfx.MagIn(1.2f).Next();
-        Sfx.PlayAt(pickupClip, transform.position, 0.8f);
+        PlayPickup(kind == RE4Gun.Kind.Shotgun ? Sfx.Pickup.Shells
+                 : kind == RE4Gun.Kind.Sniper ? Sfx.Pickup.Rifle
+                 : kind == RE4Gun.Kind.BoltThrower ? Sfx.Pickup.Bolts
+                 : kind == RE4Gun.Kind.RocketLauncher ? Sfx.Pickup.Rocket
+                 : kind == RE4Gun.Kind.Grenade ? Sfx.Pickup.Grenade
+                 : Sfx.Pickup.Rounds);
         ShowNotice($"+{added} {gun.displayName} ammo");
         Destroy(gameObject);
+    }
+
+    static void PlayPickup(Sfx.Pickup what)
+    {
+        if (!pickupSfx.TryGetValue(what, out var bank)) pickupSfx[what] = bank = Sfx.PickupSound(what);
+        Sfx.Play2D(bank.Next());
     }
 
     static void ShowNotice(string text)

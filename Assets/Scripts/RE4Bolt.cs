@@ -31,7 +31,8 @@ public class RE4Bolt : MonoBehaviour
     static readonly List<RE4Bolt> mines = new List<RE4Bolt>();
     static Material shaftMat, tipMat, fletchMat, mineMat, lightOffMat, lightOnMat;
     static Sfx.Bank thudSfx, fleshSfx;
-    static AudioClip beepSfx, beepFastSfx, pickupSfx;
+    static AudioClip beepSfx, beepFastSfx;
+    static Sfx.Bank pickupSfx;
 
     RE4Gun gun;
     Transform player;
@@ -85,7 +86,7 @@ public class RE4Bolt : MonoBehaviour
         fleshSfx = Sfx.BulletFlesh();
         beepSfx = Sfx.MineBeep(false);
         beepFastSfx = Sfx.MineBeep(true);
-        pickupSfx = Sfx.DryFire().Next();
+        pickupSfx = Sfx.PickupSound(Sfx.Pickup.OneBolt);
     }
 
     /// <summary>The bolt model (also used for the one sitting on the weapon's rail). Points along +Z, tip at z = 0.</summary>
@@ -145,7 +146,7 @@ public class RE4Bolt : MonoBehaviour
         {
             if (player && gun && (!host || !host.IsAlive) && InPickupReach() && gun.AddBolts(1))
             {
-                Sfx.PlayAt(pickupSfx, transform.position, 0.8f);
+                Sfx.Play2D(pickupSfx.Next());
                 Destroy(gameObject);
                 return;
             }
