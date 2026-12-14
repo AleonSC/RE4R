@@ -126,6 +126,9 @@ public static class RE4DemoBootstrap
             Block(new Vector3(3f, 5f, z), new Vector3(0.4f, 10f, 0.4f), steel);
             Block(new Vector3(0f, 10f, z), new Vector3(6.4f, 0.4f, 0.4f), steel);
         }
+
+        // Updraft beside the swing frames: jump off a frame, open the glider (Space) and ride it up.
+        RE4Updraft.Create(new Vector3(8f, 0f, -40f), 2.5f, 18f);
     }
 
     static void SpawnPlayer()
