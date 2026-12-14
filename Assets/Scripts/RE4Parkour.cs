@@ -61,6 +61,9 @@ public class RE4Parkour : MonoBehaviour
     [Tooltip("...but never shorter than this.")]
     public float hookMinRope = 3f;
     public float hookReelSpeed = 7f;
+    [Tooltip("Anchors more than this far above your feet reel you right up to them (to climb on top).")]
+    public float hookPullUpAbove = 6f;
+    public float hookPullUpRope = 1.5f;
     public float swingAcceleration = 9f;
     public float hookMaxSpeed = 24f;
     public float hookJumpBoost = 5f;
@@ -539,6 +542,8 @@ public class RE4Parkour : MonoBehaviour
             groundedSince = -1f;
             ropeLength = Vector3.Distance(ChestPos, anchor);
             ropeTarget = Mathf.Max(hookMinRope, ropeLength * hookReelFraction);
+            // Anchor well above you (a ledge): reel all the way up so you can jump off and grab it.
+            if (anchor.y - transform.position.y > hookPullUpAbove) ropeTarget = hookPullUpRope;
         }
 
         Vector3 chest = ChestPos;

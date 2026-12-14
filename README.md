@@ -52,6 +52,15 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 - **Perfect dodge:** if an attack (any kind, even a grab) lands within 0.2 s of starting the dash, it misses, time slows, and your reticle snaps to full focus for 1.5 s — line up the counter-headshot.
 - A mistimed dash only helps if it carries you out of reach.
 
+## City block: "Block 01 — Market Quarter"
+Built from the level design mockup, 40 m east of spawn (turn right and walk). 125 × 90 m.
+- **Combat route (beats 1–4):** villagers on Mill Lane (west street) → zombie ambush in the plaza (fountain + barricades for cover) → market hall interior through the west arches (stalls as cover) → service yard crates. Enemies only wake when you get within 14 m, so each beat triggers in turn.
+- **Up top (beats 5–7):** climb the fire-escape stack in the 4 m wall-run alley to the tenement roofs (12 m, 3 m gaps), then grapple the clock tower lip (24 m) for a sniper perch over the plaza.
+- **Shortcut:** from Canal Road climb dumpster → crate → shop roofs, grapple the market hall lantern (G3), then the B2 water tower (G2).
+- **Construction site:** container stairs (2.2 / 4.4 / 6.6 m) and a crane jib (G4) to swing from.
+- Grapple points well above you now reel you right up to them, so you can jump off and grab the ledge.
+- Enemies slide around walls instead of walking through them.
+
 ## Parkour (Dying Light 2 style)
 Course is behind the spawn (quick turn: S + Shift).
 - **Jump** (Space) with coyote time and input buffering; sprint-jumps carry momentum, air control is low.

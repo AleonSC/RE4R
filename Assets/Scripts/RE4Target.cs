@@ -256,6 +256,26 @@ public class RE4Target : MonoBehaviour
         transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(dir), degPerSec * Time.deltaTime);
     }
 
+    /// <summary>Walk forward, sliding around walls instead of through them (no navmesh in the demo).</summary>
+    void StepAround(Vector3 forward, float distance)
+    {
+        foreach (float angle in new[] { 0f, 45f, -45f, 90f, -90f })
+        {
+            Vector3 dir = Quaternion.Euler(0f, angle, 0f) * forward;
+            if (Blocked(dir)) continue;
+            transform.position += dir * (distance * (angle == 0f ? 1f : 0.8f));
+            return;
+        }
+    }
+
+    bool Blocked(Vector3 dir)
+    {
+        var hits = Physics.RaycastAll(transform.position + Vector3.up * 0.6f, dir, 0.7f, ~(1 << 2), QueryTriggerInteraction.Ignore);
+        foreach (var h in hits)
+            if (!h.collider.GetComponent<TargetHitbox>()) return true; // a wall, not an enemy body part
+        return false;
+    }
+
     /// <summary>Can't hit a player standing on a rooftop.</summary>
     bool SameLevel() => player && Mathf.Abs(player.transform.position.y - transform.position.y) < 1.2f;
 
@@ -303,7 +323,7 @@ public class RE4Target : MonoBehaviour
                 if (chasePlayer && player && dist < aggroRange)
                 {
                     Turn(toP, 120f);
-                    if (dist > stopDistance) transform.position += transform.forward * (moveSpeed * dt);
+                    if (dist > stopDistance) StepAround(transform.forward, moveSpeed * dt);
                     sway = Mathf.Sin(now * 3f + spawnPos.x) * 4f;
                     if (canAttack && dist < attackRange && now >= nextAttack && Vector3.Angle(transform.forward, toP) < 30f)
                     {

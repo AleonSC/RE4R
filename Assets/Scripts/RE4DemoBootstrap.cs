@@ -18,6 +18,7 @@ public static class RE4DemoBootstrap
 
         BuildWorld();
         BuildParkourCourse();
+        RE4CityBlock.Build();
         SpawnPlayer();
         SpawnTargets();
     }
@@ -67,6 +68,7 @@ public static class RE4DemoBootstrap
             Vector3 p = new Vector3(Mathf.Cos(ang) * dist, 0f, Mathf.Sin(ang) * dist);
             if (Mathf.Abs(p.x) < 4f && p.z > 0f) continue; // keep the range lane clear
             if (Mathf.Abs(p.x) < 26f && p.z < -4f && p.z > -60f) continue; // keep the parkour course clear
+            if (RE4CityBlock.Contains(p, 10f)) continue;                     // keep the city block clear
             float s = 1f + (float)rng.NextDouble() * 2f;
             float h = 1f + (float)rng.NextDouble() * 3f;
             Prims.Make(PrimitiveType.Cube, null, p + Vector3.up * h * 0.5f, new Vector3(s, h, s),
