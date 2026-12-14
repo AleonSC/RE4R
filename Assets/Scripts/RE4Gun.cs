@@ -323,9 +323,9 @@ public class RE4Gun : MonoBehaviour
 
     void BuildTmpModel()
     {
-        lowPos = new Vector3(0.20f, -0.33f, 0.38f);
-        lowRot = Quaternion.Euler(35f, -18f, 8f);
-        aimPos = new Vector3(0.09f, -0.135f, 0.32f);
+        lowPos = new Vector3(0.18f, -0.23f, 0.38f);
+        lowRot = Quaternion.Euler(28f, -18f, 8f);
+        aimPos = new Vector3(0.09f, -0.125f, 0.32f);
         model = NewModelRoot("TmpModel");
 
         var poly = Prims.Lit(new Color(0.09f, 0.09f, 0.1f));   // polymer upper / grips
