@@ -36,6 +36,15 @@ public static class RE4DemoBootstrap
         var ground = Prims.Make(PrimitiveType.Plane, null, Vector3.zero, new Vector3(20f, 1f, 20f), groundMat);
         ground.name = "Ground";
 
+        // Turn off the scene's own sun (new scenes come with a "Directional Light")
+#if UNITY_2023_1_OR_NEWER
+        foreach (var l in Object.FindObjectsByType<Light>(FindObjectsSortMode.None))
+#else
+        foreach (var l in Object.FindObjectsOfType<Light>())
+#endif
+            if (l.type == LightType.Directional) l.gameObject.SetActive(false);
+        RenderSettings.sun = null;
+
         // Night: no sun, no sky, near-black ambient. You only see what a light touches,
         // so zombies walk out of the dark into your small circle of light.
         RenderSettings.skybox = null;
