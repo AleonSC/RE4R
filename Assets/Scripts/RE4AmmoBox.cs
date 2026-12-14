@@ -1,16 +1,20 @@
 using UnityEngine;
 
 /// <summary>
-/// Enemies sometimes drop a box of ammo for a random gun the player carries.
-/// Walk over a box to pick it up. Boxes are colour-coded by gun and vanish after a while.
+/// Enemies sometimes drop a box of ammo for a random gun the player carries, and sometimes a first-aid kit.
+/// Walk over a box to pick it up. Ammo boxes are colour-coded by gun; first-aid kits are white with a red cross
+/// (left on the ground while you're at full health). Drops vanish after a while.
 /// Self-installing: hooks RE4Target.AnyDied on load, nothing to add to the scene.
 /// </summary>
 public class RE4AmmoBox : MonoBehaviour
 {
     public const float DropChance = 0.4f;
+    public const float HealthDropChance = 0.2f;
+    const int HealMin = 20, HealMax = 35;
     const float Lifetime = 60f, PickupRadius = 1.3f, BlinkTime = 8f;
 
     RE4Gun.Kind kind;
+    bool isHealth;
     int amount;
     Transform visual;
     float born, groundY;
@@ -18,6 +22,8 @@ public class RE4AmmoBox : MonoBehaviour
     static AudioClip pickupClip;
     static RE4Gun[] guns;
     static Transform playerT;
+    static RE4Player player;
+    static AudioClip healClip;
     static string notice;
     static float noticeUntil;
     static GUIStyle noticeStyle;
@@ -32,10 +38,14 @@ public class RE4AmmoBox : MonoBehaviour
 
     static void OnEnemyDied(RE4Target t)
     {
-        if (!t || Random.value > DropChance) return;
-        if (!FindPlayerGuns()) return;
-        var gun = guns[Random.Range(0, guns.Length)];
-        Spawn(t.transform.position, gun.kind, AmountFor(gun.kind));
+        if (!t || !FindPlayerGuns()) return;
+        if (Random.value < DropChance)
+        {
+            var gun = guns[Random.Range(0, guns.Length)];
+            Spawn(t.transform.position, gun.kind, AmountFor(gun.kind));
+        }
+        if (Random.value < HealthDropChance)
+            SpawnHealth(t.transform.position, Random.Range(HealMin, HealMax + 1));
     }
 
     static bool FindPlayerGuns()
@@ -47,6 +57,7 @@ public class RE4AmmoBox : MonoBehaviour
         var p = Object.FindObjectOfType<RE4Player>();
 #endif
         if (!p) return false;
+        player = p;
         playerT = p.transform;
         guns = p.GetComponentsInChildren<RE4Gun>(true);
         return guns.Length > 0;
@@ -77,24 +88,61 @@ public class RE4AmmoBox : MonoBehaviour
         }
     }
 
-    public static RE4AmmoBox Spawn(Vector3 at, RE4Gun.Kind kind, int amount)
+    /// <summary>Box on the ground below `at` (fliers die in the air), with its spinning visual root.</summary>
+    static RE4AmmoBox MakeBox(Vector3 at, string name, Color glow)
     {
-        // Land on whatever is below (fliers die in the air).
         float y = at.y;
         if (Physics.Raycast(at + Vector3.up * 0.5f, Vector3.down, out var hit, 50f, ~(1 << 2), QueryTriggerInteraction.Ignore))
             y = hit.point.y;
 
-        var go = new GameObject("AmmoBox_" + kind);
+        var go = new GameObject(name);
         go.layer = 2; // Ignore Raycast: shots pass through
-        go.transform.position = new Vector3(at.x, y, at.z) + Vector3.ProjectOnPlane(Random.insideUnitSphere, Vector3.up) * 0.4f;
+        go.transform.position = new Vector3(at.x, y, at.z) + Vector3.ProjectOnPlane(Random.insideUnitSphere, Vector3.up) * 0.6f;
         var box = go.AddComponent<RE4AmmoBox>();
-        box.kind = kind;
-        box.amount = amount;
         box.groundY = y;
         box.born = Time.time;
-
         box.visual = new GameObject("Visual").transform;
         box.visual.SetParent(go.transform, false);
+
+        // Small glow so drops are findable at night.
+        var light = new GameObject("Glow").AddComponent<Light>();
+        light.transform.SetParent(go.transform, false);
+        light.transform.localPosition = new Vector3(0f, 0.4f, 0f);
+        light.type = LightType.Point;
+        light.color = Color.Lerp(glow, Color.white, 0.5f);
+        light.range = 1.6f;
+        light.intensity = 1.2f;
+        light.shadows = LightShadows.None;
+        return box;
+    }
+
+    public static RE4AmmoBox SpawnHealth(Vector3 at, int heal)
+    {
+        var red = new Color(0.8f, 0.1f, 0.1f);
+        var box = MakeBox(at, "FirstAidKit", red);
+        box.isHealth = true;
+        box.amount = heal;
+        var redMat = Prims.Unlit(red);
+        Prims.Make(PrimitiveType.Cube, box.visual, new Vector3(0f, 0.09f, 0f), new Vector3(0.28f, 0.18f, 0.2f),
+                   Prims.Lit(new Color(0.92f, 0.92f, 0.9f)), false);
+        // Red cross on top and on both long sides
+        foreach (var (pos, scaleA, scaleB) in new[] {
+            (new Vector3(0f, 0.181f, 0f), new Vector3(0.14f, 0.005f, 0.045f), new Vector3(0.045f, 0.005f, 0.14f)),
+            (new Vector3(0f, 0.09f, 0.101f), new Vector3(0.11f, 0.035f, 0.005f), new Vector3(0.035f, 0.11f, 0.005f)),
+            (new Vector3(0f, 0.09f, -0.101f), new Vector3(0.11f, 0.035f, 0.005f), new Vector3(0.035f, 0.11f, 0.005f)) })
+        {
+            Prims.Make(PrimitiveType.Cube, box.visual, pos, scaleA, redMat, false);
+            Prims.Make(PrimitiveType.Cube, box.visual, pos, scaleB, redMat, false);
+        }
+        foreach (Transform c in box.visual) c.gameObject.layer = 2;
+        return box;
+    }
+
+    public static RE4AmmoBox Spawn(Vector3 at, RE4Gun.Kind kind, int amount)
+    {
+        var box = MakeBox(at, "AmmoBox_" + kind, ColorFor(kind));
+        box.kind = kind;
+        box.amount = amount;
         var body = Prims.Make(PrimitiveType.Cube, box.visual, new Vector3(0f, 0.09f, 0f), new Vector3(0.32f, 0.18f, 0.22f),
                               Prims.Lit(ColorFor(kind)), false);
         Prims.Make(PrimitiveType.Cube, box.visual, new Vector3(0f, 0.185f, 0f), new Vector3(0.34f, 0.02f, 0.24f),
@@ -103,16 +151,6 @@ public class RE4AmmoBox : MonoBehaviour
                    Prims.Unlit(new Color(0.95f, 0.9f, 0.7f)), false); // label
         body.layer = 2;
         foreach (Transform c in box.visual) c.gameObject.layer = 2;
-
-        // Small glow so drops are findable at night.
-        var light = new GameObject("Glow").AddComponent<Light>();
-        light.transform.SetParent(go.transform, false);
-        light.transform.localPosition = new Vector3(0f, 0.4f, 0f);
-        light.type = LightType.Point;
-        light.color = Color.Lerp(ColorFor(kind), Color.white, 0.5f);
-        light.range = 1.6f;
-        light.intensity = 1.2f;
-        light.shadows = LightShadows.None;
         return box;
     }
 
@@ -135,6 +173,17 @@ public class RE4AmmoBox : MonoBehaviour
 
     void TryPickup()
     {
+        if (isHealth)
+        {
+            int healed = player ? player.Heal(amount) : 0;
+            if (healed <= 0) return; // full health: leave it for later
+            if (!healClip) healClip = Sfx.ShellIn().Next();
+            Sfx.PlayAt(healClip, transform.position, 0.8f);
+            ShowNotice($"+{healed} HP");
+            Destroy(gameObject);
+            return;
+        }
+
         RE4Gun gun = null;
         foreach (var g in guns) if (g && g.kind == kind) { gun = g; break; }
         if (!gun) { Destroy(gameObject); return; }
