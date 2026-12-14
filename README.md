@@ -71,7 +71,8 @@ All tuning values are public fields on `RE4Player`, `RE4Gun`, `RE4Knife` and `RE
 The villagers wear a detailed zombie body that `ZombieBuilder` generates entirely in code: lathed limbs, a sculpted head with sunken clouded eyes, rotted nose, teeth, hinged jaw and patchy hair, exposed ribs and forearm bone, a torn plaid shirt with real holes in the mesh, jeans and boots, plus painted skin/cloth textures with normal maps. Meshes and materials are built once and shared.
 
 `ZombieBody` animates it from the `RE4Target` AI (same combat rules as above):
-- Shambling walk with a dragged leg, idle sway and twitches, chewing jaw.
+- Loose, spring-driven joints: limbs lag, overshoot and settle; hits ripple through the body; it leans into turns with the head trailing.
+- Shambling walk with a dragged leg and floppy arms, organic (noise-based) idle sway and twitches, chewing jaw.
 - Swing windup: arms rear back overhead, eyes and body glow **orange**. Grab windup: hunches and reaches out low, glowing **red**.
 - Leg shots: drops to one knee, hunched forward, glowing **yellow** (kickable).
 - Stagger: head snaps back, arms flail; glows **yellow** when open for a kick. Knockdown / death: falls back and goes limp.
