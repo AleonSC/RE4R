@@ -591,19 +591,28 @@ public static class RE4CityBlock
     static void BuildConstructionSite()
     {
         // Low fence on the street sides
-        Box(84.5f, 79.6f, 30.5f, 0.2f, 1f, steel);
-        Box(114.8f, 58.75f, 0.2f, 21f, 1f, steel);
+        var fences = new[]
+        {
+            Box(84.5f, 79.6f, 30.5f, 0.2f, 1f, steel),
+            Box(114.8f, 58.75f, 0.2f, 21f, 1f, steel),
+        };
 
         // Stacked container tiers: 2.2 / 4.4 / 6.6 m, a climbable staircase
-        Box(88f, 66f, 6f, 2.5f, 2.2f, awning);
-        Box(94f, 66f, 6f, 2.5f, 4.4f, water);
-        Box(100f, 66f, 6f, 2.5f, 6.6f, crate);
+        var containers = new[]
+        {
+            Box(88f, 66f, 6f, 2.5f, 2.2f, awning),
+            Box(94f, 66f, 6f, 2.5f, 4.4f, water),
+            Box(100f, 66f, 6f, 2.5f, 6.6f, crate),
+        };
 
         // Crane: mast, jib (grapple G4 at the far end), hook block
-        Box(100.2f, 72f, 1.6f, 1.6f, 20f, awning);
-        Box(86f, 72.3f, 27f, 1f, 1f, awning, 20f);
+        var mast = Box(100.2f, 72f, 1.6f, 1.6f, 20f, awning);
+        var jib = Box(86f, 72.3f, 27f, 1f, 1f, awning, 20f);
         Box(111.6f, 72.4f, 0.8f, 0.8f, 1f, dark, 16f);
         Box(111.95f, 72.75f, 0.1f, 0.1f, 3f, dark, 17f, false);
+
+        // Detail: these colliders stay as they are; the site draws detailed versions over them
+        RE4ConstructionSite.Build(containers, mast, jib, fences);
     }
 
     // ------------------------------------------------------------------ Zombies (beats 1–4)
