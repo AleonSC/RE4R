@@ -164,7 +164,8 @@ public class RE4Parkour : MonoBehaviour
     bool prevGrounded = true, wallClimbUsed;
 
     // Climb / vault (scripted movement)
-    Vector3 p0, p1, p2, exitVel;
+    Vector3 p0, p1, p2, p3, exitVel;
+    bool climbDrop; // mantle with a third leg: down the far side of a parapet
     float moveStart, moveDur, arcTop;
 
     // Free climb: holdPoint is the lip of the hold (on its front face, at its top height)
@@ -296,9 +297,6 @@ public class RE4Parkour : MonoBehaviour
         // Airborne + holding jump + pushing forward → grab ledges as they come into reach.
         if (!grounded && jumpHeld && move.y > 0.1f && TryClimbOrVault(planarVel)) return Control.Override;
 
-        // Airborne + pushing forward (holding Space, or already falling) → grab a handhold on the wall.
-        if (!grounded && move.y > 0.1f && (jumpHeld || vy < 0f) && TryGrabHold()) return Control.Override;
-
         // Jump
         if (jumpBuffered && (grounded || now - lastGrounded <= coyoteTime) && vy <= 0.1f)
         {
@@ -319,6 +317,9 @@ public class RE4Parkour : MonoBehaviour
             }
 
             if (TryStartWallRun(move, planarVel, ref vy)) return Control.NoGravity;
+
+            // Pushing forward into a wall (holding Space, or already falling) → grab a handhold on it.
+            if (move.y > 0.1f && (jumpHeld || vy < 0f) && TryGrabHold()) return Control.Override;
 
             // Kick off a tall wall for extra height (once per airtime)
             if (jumpHeld && !wallClimbUsed && move.y > 0.5f && vy < 4f && WallAhead(0.7f, out _))
@@ -451,7 +452,13 @@ public class RE4Parkour : MonoBehaviour
         float p = Mathf.Clamp01((Time.time - moveStart) / moveDur);
         Vector3 pos;
 
-        if (State == Move.Climbing)
+        if (State == Move.Climbing && climbDrop)
+        {
+            pos = p < 0.45f ? Vector3.Lerp(p0, p1, Mathf.SmoothStep(0f, 1f, p / 0.45f))
+                : p < 0.75f ? Vector3.Lerp(p1, p2, Mathf.SmoothStep(0f, 1f, (p - 0.45f) / 0.3f))
+                : Vector3.Lerp(p2, p3, (p - 0.75f) / 0.25f);
+        }
+        else if (State == Move.Climbing)
         {
             const float split = 0.65f;
             pos = p < split
@@ -472,6 +479,7 @@ public class RE4Parkour : MonoBehaviour
         if (p >= 1f)
         {
             State = Move.None;
+            climbDrop = false;
             cc.enabled = true;
             prevGrounded = true;
             vy = -2f;
@@ -549,7 +557,7 @@ public class RE4Parkour : MonoBehaviour
         Vector3 feet = transform.position;
         for (float y = 1.7f; y >= 0.5f; y -= 0.3f)
             if (Physics.Raycast(feet + Vector3.up * y, fwd, out wall, 0.9f, Mask, QueryTriggerInteraction.Ignore)
-                && Mathf.Abs(wall.normal.y) < 0.4f && Vector3.Angle(-Flat(wall.normal), fwd) < 60f && Climbable(wall.collider))
+                && Mathf.Abs(wall.normal.y) < 0.4f && Vector3.Angle(-Flat(wall.normal), fwd) < 50f && Climbable(wall.collider))
                 return true;
         wall = default;
         return false;
@@ -610,24 +618,55 @@ public class RE4Parkour : MonoBehaviour
         return true;
     }
 
-    /// <summary>The hold is the edge of something we can stand on: pull up over it.</summary>
-    bool TryMantleFromHang()
+    /// <summary>
+    /// Pull up over the hold onto whatever is behind it: a floor level with the lip, or (maxDrop > 0) one lower
+    /// down beyond it, vaulting over a parapet or wall top onto a roof.
+    /// </summary>
+    bool TryMantleFromHang(float maxDrop)
     {
-        Vector3 probe = holdPoint + holdInward * 0.45f + Vector3.up * 0.4f;
-        if (!Physics.Raycast(probe, Vector3.down, out var floor, 0.7f, Mask, QueryTriggerInteraction.Ignore)
-            || floor.normal.y < 0.7f || Mathf.Abs(floor.point.y - holdPoint.y) > 0.3f || !HasHeadroom(floor.point + Vector3.up * 0.02f))
-            return false;
+        float top = holdPoint.y;
+        Vector3 lipAbove = holdPoint - holdInward * 0.05f + Vector3.up * 0.3f;
+        for (float d = 0.4f; d <= 1.25f; d += 0.15f)
+        {
+            Vector3 probe = holdPoint + holdInward * d + Vector3.up * 0.6f;
+            if (Physics.CheckSphere(probe, 0.05f, Mask, QueryTriggerInteraction.Ignore)) break; // wall carries on up
+            if (!Physics.Raycast(probe, Vector3.down, out var floor, 0.6f + maxDrop + 0.35f, Mask, QueryTriggerInteraction.Ignore)
+                || floor.normal.y < 0.7f || IsEnemy(floor.collider))
+                continue;
+            float fy = floor.point.y;
+            if (fy > top + 0.35f || fy < top - Mathf.Max(0.3f, maxDrop)) continue;
+            Vector3 stand = floor.point + Vector3.up * 0.02f;
+            if (!HasHeadroom(stand)) continue;
 
-        hopping = false;
-        State = Move.Climbing;
-        p0 = transform.position;
-        p1 = p0 - holdInward * 0.05f;
-        p1.y = floor.point.y + 0.15f;
-        p2 = floor.point;
-        moveDur = 0.4f;
-        exitVel = holdInward * 1.5f;
-        BeginScripted();
-        return true;
+            // Clear path: over the lip, then down onto the floor.
+            Vector3 over = new Vector3(stand.x, Mathf.Max(top, fy) + 0.3f, stand.z);
+            if (Physics.Linecast(lipAbove, over, Mask, QueryTriggerInteraction.Ignore)
+                || Physics.Linecast(over, stand + Vector3.up * 0.5f, Mask, QueryTriggerInteraction.Ignore))
+                continue;
+
+            hopping = false;
+            State = Move.Climbing;
+            p0 = transform.position;
+            p1 = p0 - holdInward * 0.05f;
+            p1.y = Mathf.Max(top, fy) + 0.15f;
+            climbDrop = fy < top - 0.3f;
+            if (climbDrop)
+            {
+                // Up beside the lip, across the top, then drop down the far side.
+                p2 = new Vector3(stand.x, top + 0.15f, stand.z);
+                p3 = stand;
+                moveDur = 0.6f;
+            }
+            else
+            {
+                p2 = stand;
+                moveDur = 0.4f;
+            }
+            exitVel = holdInward * 2f;
+            BeginScripted();
+            return true;
+        }
+        return false;
     }
 
     void LetGo(Vector3 vel, float up, ref Vector3 planarVel, ref float vy)
@@ -695,11 +734,12 @@ public class RE4Parkour : MonoBehaviour
                 for (float d = climbLeapSide; d >= 0.6f; d -= 0.2f)
                     if (TryHop(holdPoint + right * (side * d), top - 1f, top + 1f)) return Control.Override;
             }
-            if (TryHop(holdPoint, top + 0.3f, top + climbLeapReach) || TryMantleFromHang()) return Control.Override;
+            if (TryMantleFromHang(0f) || TryHop(holdPoint, top + 0.3f, top + climbLeapReach) || TryMantleFromHang(1.5f))
+                return Control.Override;
             return Control.Override;
         }
 
-        if (move.y > 0.5f && (TryHop(holdPoint, top + 0.3f, top + climbReachUp) || TryMantleFromHang()))
+        if (move.y > 0.5f && (TryMantleFromHang(0f) || TryHop(holdPoint, top + 0.3f, top + climbReachUp) || TryMantleFromHang(1.5f)))
             return Control.Override;
         if (move.y < -0.5f && TryHopDown(top)) return Control.Override;
 
@@ -838,14 +878,21 @@ public class RE4Parkour : MonoBehaviour
             return Control.Normal;
         }
 
-        // Follow the wall surface
-        wallNormal = h.normal;
+        // Follow the wall surface (ignoring the ends of sills and trim, which face along the run).
+        if (Vector3.Dot(h.normal, wallNormal) > 0.8f) wallNormal = h.normal;
         Vector3 along = Vector3.ProjectOnPlane(runDir, wallNormal);
         along.y = 0f;
         if (along.sqrMagnitude > 1e-4f) runDir = along.normalized;
 
+        // Ride a hand's width off the wall, so sills, lintels and trim bands don't snag us.
+        float dist = h.distance;
+        if (Physics.Raycast(transform.position + Vector3.up * 1.7f, -wallNormal, out var hh, 1f, Mask,
+                            QueryTriggerInteraction.Ignore) && Vector3.Dot(hh.normal, wallNormal) > 0.8f)
+            dist = Mathf.Min(dist, hh.distance);
+        float gap = Mathf.Clamp((dist - (cc.radius + 0.22f)) * 6f, -2.5f, 1.5f);
+
         vy += player.gravity * wallRunGravityScale * (t > wallRunMaxTime * 0.5f ? 2.5f : 1f) * dt;
-        planarVel = runDir * runSpeed - wallNormal * 1f;
+        planarVel = runDir * runSpeed - wallNormal * gap;
         return Control.NoGravity;
     }
 
