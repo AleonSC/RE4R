@@ -25,6 +25,7 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 | F | Melee kick (when prompted) |
 | C / Ctrl | Crouch (hold) / dodge (tap) |
 | Q | Dash (RE3R-style) |
+| T | Flashlight on / off |
 | Esc | Pause menu (rebind keys, mouse sensitivity, invert Y) |
 | Click | Recapture mouse (e.g. after alt-tab) |
 
@@ -40,6 +41,7 @@ Defaults listed; every key except Esc can be rebound.
 ## Night
 - The world is dark: no sun, black sky, near-black ambient and a little black fog.
 - A small light around the player (~7 m, `PlayerLight` in `RE4DemoBootstrap`) — zombies walk out of the darkness into it.
+- **Flashlight** (T): a shadow-casting beam ~25 m long that trails your aim slightly. On at start.
 - Street lamps cast a small pool under the head; interior lamps light a few metres. Muzzle flashes and glowing zombie eyes show in the dark.
 
 ## RE4R feel
