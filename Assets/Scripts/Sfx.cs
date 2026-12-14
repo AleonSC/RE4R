@@ -18,7 +18,7 @@ public static class Sfx
         // Measured short-term loudness at the source after these peaks (dB, 400 ms RMS):
         // sniper -5, shotgun -7, pistol -12 | kick -20, parry -18..-20, groan -16, shriek -12 (both 3D, quieter with distance)
         // flesh -22, pump/bolt -24 | magazine/shell -27..-33, swish -29, dry fire -33, flashlight -38
-        // steps -23 (x gait: sprint -25, walk -30, crouch -37), landing -17, grapple fire -22, reel -31
+        // steps -30 (x gait: sprint -32, walk -37, crouch -44; zombie drag/crawl -32), landing -17, grapple fire -22, reel -31
         // wind bed -36, crickets -40, distant events -29..-33
         public const float Shotgun = -0.5f, Sniper = -0.5f, Pistol = -1f, Tmp = -3f;
         public const float Parry = -6f, Kick = -9f, Flesh = -7f, Groan = -7f, Shriek = -9f;
@@ -30,7 +30,7 @@ public static class Sfx
         public const float ZombieSwing = -6f, BodyFall = -7f, LimbOff = -2f, BodyBlow = -4f, Bite = -5f, Pain = -8f;
         // measured: swing -17, lunge -15, body fall -18, limb off -18 (at 1.5 m), blow -16, bite -14, grunt -20
         public const float Holster = -16f, Equip = -14f; // weapon switching
-        public const float Step = -6f, Land = -6f, Scuff = -16f, ZombieDrag = -10f, CrawlSlap = -8f;
+        public const float Step = -13f, Land = -6f, Scuff = -16f, ZombieDrag = -17f, CrawlSlap = -15f;
         public const float GrappleFire = -6f, GrappleBite = -4f, GrappleTaut = -10f, GrappleReel = -16f, GrappleRelease = -11f;
         // Ambience beds sit well under everything; distant events are faint.
         public const float Wind = -24f, Crickets = -26f, WindRush = -8f, Distant = -24f;
