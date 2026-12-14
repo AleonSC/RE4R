@@ -642,7 +642,14 @@ public class RE4Gun : MonoBehaviour
                 var box = hit.collider.GetComponent<TargetHitbox>();
                 if (box && box.owner)
                 {
-                    if (!box.owner.IsAlive || !pierced.Add(box.owner)) continue; // already hit this enemy (head+body)
+                    if (!box.owner.IsAlive)
+                    {
+                        // ragdolled corpse: shove the limb that was hit, let the bullet carry on
+                        if (hit.rigidbody && !hit.rigidbody.isKinematic)
+                            hit.rigidbody.AddForceAtPosition(dir * impactForce * 2f, hit.point, ForceMode.Impulse);
+                        continue;
+                    }
+                    if (!pierced.Add(box.owner)) continue; // already hit this enemy (head+body)
                     float fall = Mathf.Lerp(1f, falloffMinMultiplier, Mathf.InverseLerp(falloffStart, falloffEnd, hit.distance));
                     tally.TryGetValue(box.owner, out var e);
                     e.dmg += (box.isHead ? headDamage : bodyDamage) * fall;
