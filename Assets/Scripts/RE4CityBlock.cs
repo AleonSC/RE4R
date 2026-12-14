@@ -46,13 +46,16 @@ public static class RE4CityBlock
         var go = Prims.Make(PrimitiveType.Cube, null, P(x + w * 0.5f, s + d * 0.5f, y + h * 0.5f),
                             new Vector3(w, h, d), m, collide);
         go.name = "CityBlock";
+        if (m == road) RE4Streets.WorldUV(go, 6f);          // textures at real-world scale
+        else if (m == pavement) RE4Streets.WorldUV(go, 2.4f);
         return go;
     }
 
     public static void Build()
     {
-        road = Prims.Lit(new Color(0.32f, 0.32f, 0.33f));
-        pavement = Prims.Lit(new Color(0.72f, 0.7f, 0.66f));
+        RE4Streets.CreateMaterials();
+        road = RE4Streets.Asphalt;
+        pavement = RE4Streets.Paving;
         low = Prims.Lit(new Color(0.79f, 0.76f, 0.71f));   // 4–6 m
         mid = Prims.Lit(new Color(0.74f, 0.71f, 0.66f));   // 8 m
         mid2 = Prims.Lit(new Color(0.66f, 0.63f, 0.58f));  // 10 m
@@ -68,7 +71,8 @@ public static class RE4CityBlock
 
         // ---- Ground: road out to the walls, raised pavement inside ----
         Box(-WallMargin, -WallMargin, Width + 2f * WallMargin, Depth + 2f * WallMargin, 0.02f, road);
-        Box(7f, 7f, 111f, 76f, 0.15f, pavement);
+        RE4Streets.Sidewalk(7f, 7f, 111f, 76f, RE4Streets.Edge.All);
+        BuildGroundDetail();
 
         BuildTower();
         BuildTenements();
@@ -81,6 +85,52 @@ public static class RE4CityBlock
         BuildBoundaryWalls();
         SpawnEnemies();
         Built = true;
+    }
+
+    // ------------------------------------------------------------------ Street detail
+
+    /// <summary>
+    /// Surfaces inside the block (cobbled plaza, concrete yard and hall floor, dirt construction site),
+    /// road markings, and street furniture along the block's sidewalk.
+    /// </summary>
+    static void BuildGroundDetail()
+    {
+        const float top = 0.15f, h = 0.006f;
+        RE4Streets.Box(9f, 30f, 28.5f, 36f, h, RE4Streets.Cobbles, top, false, 2f);        // plaza
+        RE4Streets.Box(82.5f, 29f, 17f, 29.75f, h, RE4Streets.Concrete, top, false, 4f);    // service yard
+        RE4Streets.Box(38f, 38f, 44f, 24f, h, RE4Streets.Concrete, top, false, 4f);         // market hall floor
+        RE4Streets.Box(84.5f, 58.75f, 30.5f, 20.85f, h, RE4Streets.Dirt, top, false, 5f);   // construction site
+
+        RE4Streets.BuildStreets(7f, 118f, 83f, StreetMargin);
+
+        // Lamps 0.6 m in from the kerb every 20 m, arms out over the road
+        for (float a = 15f; a <= 95f; a += 20f)
+        {
+            RE4Streets.Lamp(a, 7.6f, 0f, -1f);
+            RE4Streets.Lamp(a, 82.4f, 0f, 1f);
+        }
+        for (float a = 15f; a <= 75f; a += 20f)
+        {
+            RE4Streets.Lamp(7.6f, a, -1f, 0f);
+            RE4Streets.Lamp(117.4f, a, 1f, 0f);
+        }
+
+        // Bollards guarding the four corners
+        foreach (var (cx, cs, dx, ds) in new[] { (7f, 7f, 1f, 1f), (118f, 7f, -1f, 1f), (7f, 83f, 1f, -1f), (118f, 83f, -1f, -1f) })
+        {
+            RE4Streets.Bollard(cx + dx * 0.6f, cs + ds * 2f);
+            RE4Streets.Bollard(cx + dx * 1.3f, cs + ds * 1.3f);
+            RE4Streets.Bollard(cx + dx * 2f, cs + ds * 0.6f);
+        }
+
+        RE4Streets.Hydrant(7.6f, 28f);
+        RE4Streets.Hydrant(60f, 82.4f);
+        RE4Streets.Hydrant(117.4f, 40f);
+        RE4Streets.Hydrant(62f, 7.6f);
+        RE4Streets.Bin(26.6f, 82.4f);
+        RE4Streets.Bin(7.6f, 45f);
+        RE4Streets.Bin(117.4f, 62f);
+        RE4Streets.Bin(45f, 7.6f);
     }
 
     // ------------------------------------------------------------------ Outer ring (across the streets)
@@ -154,19 +204,19 @@ public static class RE4CityBlock
         switch (face)
         {
             case Side.North:
-                Box(x, s - 2f, w, 2f, 0.15f, pavement);
+                RE4Streets.Sidewalk(x, s - 2f, w, 2f, RE4Streets.Edge.N);
                 Windows(x, w, s, north: true, floors: floors, firstFloor: first);
                 break;
             case Side.South:
-                Box(x, s + d, w, 2f, 0.15f, pavement);
+                RE4Streets.Sidewalk(x, s + d, w, 2f, RE4Streets.Edge.S);
                 Windows(x, w, s + d, north: false, floors: floors, firstFloor: first);
                 break;
             case Side.West:
-                Box(x - 2f, s, 2f, d, 0.15f, pavement);
+                RE4Streets.Sidewalk(x - 2f, s, 2f, d, RE4Streets.Edge.W);
                 WindowsEW(s, d, x, west: true, floors: floors, firstFloor: first);
                 break;
             case Side.East:
-                Box(x + w, s, 2f, d, 0.15f, pavement);
+                RE4Streets.Sidewalk(x + w, s, 2f, d, RE4Streets.Edge.E);
                 WindowsEW(s, d, x + w, west: false, floors: floors, firstFloor: first);
                 break;
         }

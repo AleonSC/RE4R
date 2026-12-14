@@ -78,6 +78,7 @@ Built from the level design mockup, 125 × 90 m. This is the whole map: you spaw
 - **Up top (beats 5–7):** climb the fire-escape stack in the 4 m wall-run alley to the tenement roofs (12 m, 3 m gaps), then grapple the clock tower lip (24 m) for a sniper perch over the plaza.
 - **Shortcut:** from Canal Road climb dumpster → crate → shop roofs, grapple the market hall lantern (G3), then the B2 water tower (G2).
 - **Construction site:** container stairs (2.2 / 4.4 / 6.6 m) and a crane jib (G4) to swing from.
+- **Streets:** procedural textures at real-world scale (cracked asphalt, 60 cm paving slabs, a cobbled plaza, concrete service yard and hall floor, a dirt construction site). Kerbstones, gutters with storm drains, worn lane paint (double yellow / dashed white), zebra crossings with stop lines, manholes, asphalt repair patches, lamp posts every 20 m, corner bollards, hydrants and bins. Code: `RE4Streets`.
 - Grapple: aim at a ledge (yellow marker) and tap **E** to zip up and mantle over it. Aim at a beam / underside (green marker) and hold **E** to swing; release to fly off, **Space** to jump off.
 - Paraglider: in the air (2.5 m+ up), press **Space** to open it. Look to steer, **W** dive, **S** slow, **A/D** drift. Updraft vents (faint rising rings) lift you: one at the clock tower's foot, one in the plaza by the market hall's west arches. **Space** / crouch stows it; push forward into a ledge to grab it.
 - Enemies slide around walls instead of walking through them.
