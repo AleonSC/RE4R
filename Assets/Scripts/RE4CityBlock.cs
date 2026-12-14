@@ -504,6 +504,12 @@ public static class RE4CityBlock
         Z(50f, 47f);
         Z(62f, 52f);
         Z(74f, 47f);
+        // Fliers perched on the clock tower: they take off when you come near
+        foreach (var (fx, fs) in new[] { (12.5f, 12.5f), (22.5f, 22.5f) })
+        {
+            var f = RE4Target.CreateZombie(P(fx, fs, 23.4f), Random.Range(0f, 360f), variant++, flier: true);
+            f.aggroRange = 30f;
+        }
         // 4 Service yard
         Z(88f, 44f);
         Z(92f, 50f);
