@@ -636,13 +636,39 @@ public static class Sfx
         var r = new System.Random(1200 + v);
         var d = New(2.2f);
         Noise(d, r, 0f, 900f, 1.2f, 1500f, 16000f, 0.0001f);       // crack
-        Noise(d, r, 0f, 40f, 0.6f, 600f, 9000f, 0.001f);            // short blast
+        Noise(d, r, 0f, 16f, 0.9f, 500f, 9000f, 0.001f);            // blast: short but fierce
         Thump(d, 0f, 260f, 120f, 40f, 30f, 0.5f);                   // a little body, far less than a frag
         Metal(d, r, 0.002f, Range(r, 1800f, 2200f), 12f, 0.06f, 3); // canister ring
         Reverb(d, 1.8f, 0.3f, 6000f, 0.01f);
         Echo(d, Range(r, 0.2f, 0.26f), 0.25f, 4000f);
         Echo(d, Range(r, 0.5f, 0.6f), 0.12f, 2500f);
-        return Finish("FlashBang" + v, d, Level.FlashBang, 2.5f);
+        // The charge burns out in the canister: a fizzing hiss with crackles, and the hot can ticking.
+        Noise(d, r, 0.05f, 3f, 0.05f, 3000f, 10000f, 0.05f, 1.1f);
+        for (int i = 0; i < 25; i++) Noise(d, r, Range(r, 0.06f, 1f), 900f, Range(r, 0.02f, 0.07f), 2500f, 12000f, 0.0002f, 0.01f);
+        for (int i = 0; i < 3; i++) Click(d, r, Range(r, 0.6f, 1.8f), Range(r, 3500f, 4500f), 0.015f);
+        return Finish("FlashBang" + v, d, Level.FlashBang, 4f);
+    });
+
+    /// <summary>Grenade let go: the spoon (safety lever) flips off with a bright ping as the striker snaps.</summary>
+    public static Bank SpoonRelease() => new Bank(3, v =>
+    {
+        var r = new System.Random(1150 + v);
+        var d = New(0.5f);
+        Click(d, r, 0f, 2600f, 0.6f);                                // striker hits the primer
+        Metal(d, r, 0.01f, Range(r, 3000f, 3600f), 14f, 0.35f, 3);   // spoon springs off, ringing
+        Metal(d, r, Range(r, 0.3f, 0.4f), Range(r, 3000f, 3600f), 30f, 0.08f, 3); // spoon lands somewhere
+        return Finish("SpoonRelease" + v, d, Level.GrenadePin);
+    });
+
+    /// <summary>Flash canister bouncing: a light, hollow aluminium tink (a frag is a heavy steel clunk).</summary>
+    public static Bank FlashBounce() => new Bank(3, v =>
+    {
+        var r = new System.Random(1160 + v);
+        var d = New(0.4f);
+        Noise(d, r, 0f, 400f, 0.5f, 1500f, 10000f, 0.0002f);
+        Metal(d, r, 0f, Range(r, 1300f, 1700f), 20f, 0.6f, 4);       // thin-walled can
+        Thump(d, 0f, 420f, 340f, 40f, 60f, 0.2f);                     // hollow body
+        return Finish("FlashBounce" + v, d, Level.GrenadeBounce);
     });
 
     /// <summary>Grenade drawn: pin pulled (ring scrape, click), spoon held.</summary>

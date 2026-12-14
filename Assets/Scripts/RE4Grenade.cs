@@ -29,10 +29,11 @@ public class RE4Grenade : MonoBehaviour
 
     public const float FlashRadius = 12f, FlashStunMax = 4.5f, FlashStunMin = 2.5f;
     public const float FlashPlayerRange = 15f;
-    static readonly RE4Explosion.Settings FlashEars = new RE4Explosion.Settings { radius = 8f };
+    // fxScale 1: full ringing and deafness up close (a flashbang is built to deafen).
+    static readonly RE4Explosion.Settings FlashEars = new RE4Explosion.Settings { radius = 9f, fxScale = 1f };
 
     static Material bodyMat, metalMat, fuseMat, flashBodyMat, flashBandMat;
-    static Sfx.Bank bounceSfx, flashBangSfx;
+    static Sfx.Bank bounceSfx, flashBounceSfx, flashBangSfx, spoonSfx;
     static PhysMat bouncy;
 
     Transform player;
@@ -59,6 +60,7 @@ public class RE4Grenade : MonoBehaviour
         g.flash = flash;
         g.explodeAt = Time.time + Fuse;
         BuildMesh(go.transform, out g.fuseLight, true, flash);
+        Sfx.PlayAt(spoonSfx.Next(), from, 0.9f); // spoon flies off as it leaves the hand: fuse is burning
 
         var col = go.AddComponent<SphereCollider>();
         col.radius = 0.055f;
@@ -95,6 +97,8 @@ public class RE4Grenade : MonoBehaviour
         flashBandMat = Prims.Lit(new Color(0.85f, 0.85f, 0.8f));
         bounceSfx = Sfx.GrenadeBounce();
         flashBangSfx = Sfx.FlashBang();
+        flashBounceSfx = Sfx.FlashBounce();
+        spoonSfx = Sfx.SpoonRelease();
         bouncy = new PhysMat("Grenade")
         {
             bounciness = 0.35f, dynamicFriction = 0.6f, staticFriction = 0.6f,
@@ -248,6 +252,6 @@ public class RE4Grenade : MonoBehaviour
     {
         if (Time.time < nextBounceSound || c.relativeVelocity.sqrMagnitude < 1.5f) return;
         nextBounceSound = Time.time + 0.12f;
-        Sfx.PlayAt(bounceSfx.Next(), transform.position, Mathf.Clamp01(c.relativeVelocity.magnitude / 8f));
+        Sfx.PlayAt((flash ? flashBounceSfx : bounceSfx).Next(), transform.position, Mathf.Clamp01(c.relativeVelocity.magnitude / 8f));
     }
 }
