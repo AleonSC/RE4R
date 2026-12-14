@@ -170,6 +170,7 @@ public static class ZombieBuilder
     static readonly Dictionary<int, Material[]> variantMats = new Dictionary<int, Material[]>();
     static readonly Color[] shirtTints = { Color.white, new Color(0.75f, 0.95f, 0.75f), new Color(1f, 0.78f, 0.72f), new Color(0.85f, 0.82f, 1f) };
 
+    public static Material SkinMaterial { get { EnsureMaterials(); return baseMats[(int)ZM.Skin]; } }
     public static Material BloodMaterial { get { EnsureMaterials(); return baseMats[(int)ZM.Blood]; } }
 
     static void SetF(Material m, string prop, float v) { if (m.HasProperty(prop)) m.SetFloat(prop, v); }
