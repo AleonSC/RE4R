@@ -125,7 +125,7 @@ public class RE4Target : MonoBehaviour
     int hp;
     Vector3 spawnPos;
     Quaternion spawnRot;
-    internal Transform visual; // ZombieWings attaches to it
+    public Transform visual;
     bool customBody; // renderers are coloured by the body, not here
     readonly List<Transform> arms = new List<Transform>();
     Renderer[] rends;

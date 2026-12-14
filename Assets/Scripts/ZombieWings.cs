@@ -23,7 +23,8 @@ public class ZombieWings : MonoBehaviour
         {
             float side = sides[i];
             var p = new GameObject(side < 0f ? "WingL" : "WingR").transform;
-            p.SetParent(owner.visual, false);
+            var vis = owner.transform.Find("Visual");
+            p.SetParent(vis ? vis : owner.transform, false);
             p.localPosition = new Vector3(side * 0.12f, 1.42f, -0.16f);
             pivots[i] = p;
 
