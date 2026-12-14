@@ -60,6 +60,7 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 ## City block: "Block 01 — Market Quarter"
 Built from the level design mockup, 125 × 90 m. This is the whole map: you spawn at its south-west corner (Canal Road / Mill Lane) facing north.
 - **Outer ring:** 21 more buildings (5–18 m) line the far side of every street, with 6 m cross-streets through to a back alley. Fire escapes on the street faces of the taller ones; steel footbridges link the two 10 m roofs on the north row and the two 11 m roofs on the west row. Water tanks on 12 m+ roofs are grapple points.
+- **Interiors:** 7 outer-ring buildings are enterable (front door on the street, back door on the alley). Inside: a floor every ~4 m, lamps, tables/shelves/counters as cover, a zombie on the ground floor, and switchback ramps up the back wall to a roof hatch.
 - **Walls:** 50 m concrete walls stand behind the back alley. Too tall to climb, and you can't grapple or wall-run on them, so you can't leave. Zombies never spawn outside them.
 - **Combat route (beats 1–4):** zombies on Mill Lane (west street) → zombie ambush in the plaza (fountain + barricades for cover) → market hall interior through the west arches (stalls as cover) → service yard crates. Enemies only wake when you get within 14 m, so each beat triggers in turn.
 - **Up top (beats 5–7):** climb the fire-escape stack in the 4 m wall-run alley to the tenement roofs (12 m, 3 m gaps), then grapple the clock tower lip (24 m) for a sniper perch over the plaza.
