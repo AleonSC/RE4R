@@ -41,6 +41,7 @@ public static class Sfx
         // measured: rocket blast -4 (loudest sound in the game), mine -7, launch -7.5, motor -24, load -28, tinnitus -30
         public const float RocketLaunch = -1f, RocketMotor = -8f, RocketBlast = -0.3f, Tinnitus = -24f;
         public const float GrenadePin = -12f, GrenadeBounce = -8f, FlashBang = -1.5f;
+        public const float FireIgnite = -3f, FireLoop = -14f;
     }
 
     // ------------------------------------------------------------------ variant banks
@@ -636,14 +637,68 @@ public static class Sfx
         var r = new System.Random(1200 + v);
         var d = New(2.2f);
         Noise(d, r, 0f, 900f, 1.2f, 1500f, 16000f, 0.0001f);       // crack
-        Noise(d, r, 0f, 40f, 0.6f, 600f, 9000f, 0.001f);            // short blast
+        Noise(d, r, 0f, 16f, 0.9f, 500f, 9000f, 0.001f);            // blast: short but fierce
         Thump(d, 0f, 260f, 120f, 40f, 30f, 0.5f);                   // a little body, far less than a frag
         Metal(d, r, 0.002f, Range(r, 1800f, 2200f), 12f, 0.06f, 3); // canister ring
         Reverb(d, 1.8f, 0.3f, 6000f, 0.01f);
         Echo(d, Range(r, 0.2f, 0.26f), 0.25f, 4000f);
         Echo(d, Range(r, 0.5f, 0.6f), 0.12f, 2500f);
-        return Finish("FlashBang" + v, d, Level.FlashBang, 2.5f);
+        // The charge burns out in the canister: a fizzing hiss with crackles, and the hot can ticking.
+        Noise(d, r, 0.05f, 3f, 0.05f, 3000f, 10000f, 0.05f, 1.1f);
+        for (int i = 0; i < 25; i++) Noise(d, r, Range(r, 0.06f, 1f), 900f, Range(r, 0.02f, 0.07f), 2500f, 12000f, 0.0002f, 0.01f);
+        for (int i = 0; i < 3; i++) Click(d, r, Range(r, 0.6f, 1.8f), Range(r, 3500f, 4500f), 0.015f);
+        return Finish("FlashBang" + v, d, Level.FlashBang, 4f);
     });
+
+    /// <summary>Grenade let go: the spoon (safety lever) flips off with a bright ping as the striker snaps.</summary>
+    public static Bank SpoonRelease() => new Bank(3, v =>
+    {
+        var r = new System.Random(1150 + v);
+        var d = New(0.5f);
+        Click(d, r, 0f, 2600f, 0.6f);                                // striker hits the primer
+        Metal(d, r, 0.01f, Range(r, 3000f, 3600f), 14f, 0.35f, 3);   // spoon springs off, ringing
+        Metal(d, r, Range(r, 0.3f, 0.4f), Range(r, 3000f, 3600f), 30f, 0.08f, 3); // spoon lands somewhere
+        return Finish("SpoonRelease" + v, d, Level.GrenadePin);
+    });
+
+    /// <summary>Flash canister bouncing: a light, hollow aluminium tink (a frag is a heavy steel clunk).</summary>
+    public static Bank FlashBounce() => new Bank(3, v =>
+    {
+        var r = new System.Random(1160 + v);
+        var d = New(0.4f);
+        Noise(d, r, 0f, 400f, 0.5f, 1500f, 10000f, 0.0002f);
+        Metal(d, r, 0f, Range(r, 1300f, 1700f), 20f, 0.6f, 4);       // thin-walled can
+        Thump(d, 0f, 420f, 340f, 40f, 60f, 0.2f);                     // hollow body
+        return Finish("FlashBounce" + v, d, Level.GrenadeBounce);
+    });
+
+    /// <summary>Incendiary burst: glass/canister cracking, then a deep whoosh of fuel catching.</summary>
+    public static Bank FireIgnite() => new Bank(2, v =>
+    {
+        var r = new System.Random(1300 + v);
+        var d = New(1.6f);
+        Noise(d, r, 0f, 600f, 0.7f, 1500f, 12000f, 0.0002f);           // canister cracks
+        Metal(d, r, 0f, Range(r, 2400f, 3000f), 30f, 0.08f, 3);         // casing ring
+        Sweep(d, r, 0.02f, 0.5f, 250f, 1400f, 0.8f, 0.9f);              // fuel catching: whoomp
+        Thump(d, 0.03f, 90f, 50f, 12f, 8f, 0.7f);
+        Noise(d, r, 0.1f, 2.5f, 0.35f, 200f, 4000f, 0.08f);             // roar settling into the burn
+        Reverb(d, 1.2f, 0.2f, 3500f);
+        return Finish("FireIgnite" + v, d, Level.FireIgnite, 1.8f);
+    });
+
+    /// <summary>Burning fuel (loop): low roar with crackles and pops.</summary>
+    public static AudioClip FireLoop()
+    {
+        var r = new System.Random(1350);
+        const float len = 2f;
+        var d = New(len + 0.2f);
+        Noise(d, r, 0f, 0f, 0.5f, 80f, 1200f, 0.0001f);                 // roar
+        var flutter = Drift(r, 3f, 15f);
+        for (int i = 0; i < d.Length; i++) d[i] *= 0.7f + 0.3f * flutter(i / (float)Rate);
+        for (int k = 0; k < 70; k++)                                     // crackles
+            Click(d, r, Range(r, 0f, len + 0.1f), Range(r, 1200f, 4000f), Range(r, 0.05f, 0.3f));
+        return Finish("FireLoop", Loop(d, len, 0.2f), Level.FireLoop, 1.3f);
+    }
 
     /// <summary>Grenade drawn: pin pulled (ring scrape, click), spoon held.</summary>
     public static Bank GrenadePin() => new Bank(2, v =>

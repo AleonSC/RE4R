@@ -15,6 +15,9 @@ using PhysMatCombine = UnityEngine.PhysicMaterialCombine;
 /// Flash variant (<see cref="RE4Gun.Kind.FlashGrenade"/>): no damage. Every zombie within
 /// <see cref="FlashRadius"/> with a clear line to the flash is stunned for a few seconds and left open for a
 /// kick (fliers drop out of the sky). If you're looking at it, your screen whites out too.
+///
+/// Incendiary variant (<see cref="RE4Gun.Kind.IncendiaryGrenade"/>): bursts on its first solid impact (or when
+/// the fuse runs out) and leaves a pool of fire (<see cref="RE4Fire"/>).
 /// </summary>
 public class RE4Grenade : MonoBehaviour
 {
@@ -29,15 +32,16 @@ public class RE4Grenade : MonoBehaviour
 
     public const float FlashRadius = 12f, FlashStunMax = 4.5f, FlashStunMin = 2.5f;
     public const float FlashPlayerRange = 15f;
-    static readonly RE4Explosion.Settings FlashEars = new RE4Explosion.Settings { radius = 8f };
+    // fxScale 1: full ringing and deafness up close (a flashbang is built to deafen).
+    static readonly RE4Explosion.Settings FlashEars = new RE4Explosion.Settings { radius = 9f, fxScale = 1f };
 
-    static Material bodyMat, metalMat, fuseMat, flashBodyMat, flashBandMat;
-    static Sfx.Bank bounceSfx, flashBangSfx;
+    static Material bodyMat, metalMat, fuseMat, flashBodyMat, flashBandMat, fireBodyMat, fireBandMat;
+    static Sfx.Bank bounceSfx, flashBounceSfx, flashBangSfx, spoonSfx;
     static PhysMat bouncy;
 
     Transform player;
-    bool flash;
-    float explodeAt, nextBounceSound;
+    bool flash, fire;
+    float explodeAt, nextBounceSound, thrownAt;
     Renderer fuseLight;
 
     /// <summary>Throw velocity for a given aim direction (shared with the arc preview).</summary>
@@ -47,18 +51,21 @@ public class RE4Grenade : MonoBehaviour
         return d.normalized * ThrowSpeed;
     }
 
-    public static RE4Grenade Throw(RE4Gun gun, Vector3 from, Vector3 velocity, bool flash = false)
+    public static RE4Grenade Throw(RE4Gun gun, Vector3 from, Vector3 velocity, bool flash = false, bool fire = false)
     {
         EnsureAssets();
-        var go = new GameObject(flash ? "FlashGrenade" : "Grenade");
+        var go = new GameObject(fire ? "IncendiaryGrenade" : flash ? "FlashGrenade" : "Grenade");
         go.layer = 2; // ignored by gun raycasts and the aim ray
         go.transform.position = from;
         var g = go.AddComponent<RE4Grenade>();
         var pl = gun ? gun.GetComponentInParent<RE4Player>() : null;
         g.player = pl ? pl.transform : null;
         g.flash = flash;
+        g.fire = fire;
+        g.thrownAt = Time.time;
         g.explodeAt = Time.time + Fuse;
-        BuildMesh(go.transform, out g.fuseLight, true, flash);
+        BuildMesh(go.transform, out g.fuseLight, true, flash, fire);
+        Sfx.PlayAt(spoonSfx.Next(), from, 0.9f); // spoon flies off as it leaves the hand: fuse is burning
 
         var col = go.AddComponent<SphereCollider>();
         col.radius = 0.055f;
@@ -93,8 +100,12 @@ public class RE4Grenade : MonoBehaviour
         fuseMat = Prims.Unlit(new Color(1f, 0.3f, 0.1f));
         flashBodyMat = Prims.Lit(new Color(0.6f, 0.62f, 0.64f));
         flashBandMat = Prims.Lit(new Color(0.85f, 0.85f, 0.8f));
+        fireBodyMat = Prims.Lit(new Color(0.3f, 0.08f, 0.06f));
+        fireBandMat = Prims.Lit(new Color(0.9f, 0.55f, 0.1f));
         bounceSfx = Sfx.GrenadeBounce();
         flashBangSfx = Sfx.FlashBang();
+        flashBounceSfx = Sfx.FlashBounce();
+        spoonSfx = Sfx.SpoonRelease();
         bouncy = new PhysMat("Grenade")
         {
             bounciness = 0.35f, dynamicFriction = 0.6f, staticFriction = 0.6f,
@@ -103,20 +114,24 @@ public class RE4Grenade : MonoBehaviour
     }
 
     /// <summary>The grenade model (also held in the hand). Centred on its body. fuse: a small glowing
-    /// fuse cap (only on a live, thrown grenade). flash: grey canister with a pale band instead of the olive egg.</summary>
-    public static Transform BuildMesh(Transform parent, out Renderer fuse, bool live = true, bool flash = false)
+    /// fuse cap (only on a live, thrown grenade). flash: grey canister with a pale band instead of the olive egg.
+    /// fire: taller dark-red canister with an orange band (incendiary).</summary>
+    public static Transform BuildMesh(Transform parent, out Renderer fuse, bool live = true, bool flash = false, bool fire = false)
     {
         EnsureAssets();
         var root = new GameObject("GrenadeMesh").transform;
         root.SetParent(parent, false);
         var parts = new System.Collections.Generic.List<GameObject>
         {
-            flash ? Prims.Make(PrimitiveType.Cylinder, root, Vector3.zero, new Vector3(0.05f, 0.04f, 0.05f), flashBodyMat, false)   // canister
+            fire ? Prims.Make(PrimitiveType.Cylinder, root, Vector3.zero, new Vector3(0.05f, 0.05f, 0.05f), fireBodyMat, false)     // incendiary canister
+            : flash ? Prims.Make(PrimitiveType.Cylinder, root, Vector3.zero, new Vector3(0.05f, 0.04f, 0.05f), flashBodyMat, false)   // canister
                   : Prims.Make(PrimitiveType.Sphere, root, Vector3.zero, new Vector3(0.06f, 0.075f, 0.06f), bodyMat, false),       // body
             Prims.Make(PrimitiveType.Cylinder, root, new Vector3(0f, 0.045f, 0f), new Vector3(0.026f, 0.012f, 0.026f), metalMat, false), // fuse head
             Prims.Make(PrimitiveType.Cube, root, new Vector3(0.016f, 0.02f, 0f), new Vector3(0.008f, 0.06f, 0.014f), metalMat, false, Quaternion.Euler(0f, 0f, -12f)), // spoon
         };
-        if (flash)
+        if (fire)
+            parts.Add(Prims.Make(PrimitiveType.Cylinder, root, new Vector3(0f, 0.015f, 0f), new Vector3(0.052f, 0.008f, 0.052f), fireBandMat, false)); // band
+        else if (flash)
             parts.Add(Prims.Make(PrimitiveType.Cylinder, root, new Vector3(0f, 0.012f, 0f), new Vector3(0.052f, 0.008f, 0.052f), flashBandMat, false)); // band
         fuse = null;
         if (live)
@@ -145,7 +160,8 @@ public class RE4Grenade : MonoBehaviour
         if (fuseLight) fuseLight.enabled = Mathf.Repeat(Time.time, left < 0.8f ? 0.08f : 0.25f) < (left < 0.8f ? 0.04f : 0.15f);
         if (left <= 0f)
         {
-            if (flash) Flash(transform.position + Vector3.up * 0.1f);
+            if (fire) RE4Fire.Ignite(transform.position, player);
+            else if (flash) Flash(transform.position + Vector3.up * 0.1f);
             else RE4Explosion.Detonate(transform.position + Vector3.up * 0.1f, Blast, player);
             Destroy(gameObject);
         }
@@ -246,8 +262,16 @@ public class RE4Grenade : MonoBehaviour
 
     void OnCollisionEnter(Collision c)
     {
+        // Incendiary: the canister breaks on the first real impact (not on a zombie's body brushing it at release).
+        if (fire && Time.time > thrownAt + 0.1f && c.relativeVelocity.sqrMagnitude > 4f)
+        {
+            RE4Fire.Ignite(c.contactCount > 0 ? c.GetContact(0).point : transform.position, player);
+            Destroy(gameObject);
+            fire = false; // don't ignite twice if more contacts arrive this frame
+            return;
+        }
         if (Time.time < nextBounceSound || c.relativeVelocity.sqrMagnitude < 1.5f) return;
         nextBounceSound = Time.time + 0.12f;
-        Sfx.PlayAt(bounceSfx.Next(), transform.position, Mathf.Clamp01(c.relativeVelocity.magnitude / 8f));
+        Sfx.PlayAt((flash ? flashBounceSfx : bounceSfx).Next(), transform.position, Mathf.Clamp01(c.relativeVelocity.magnitude / 8f));
     }
 }

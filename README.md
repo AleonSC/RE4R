@@ -17,7 +17,7 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 | RMB (hold) | Aim (slow walk, zoom, laser) |
 | LMB | Fire (only while aiming; hold for the TMP) |
 | R | Reload (bolt thrower, loaded: swap bolt / mine bolt) |
-| 1 / 2 / 3 / 5 / 6 / 7 / 8 / 9 / 4 / mouse wheel | Switch pistol / shotgun / sniper / TMP / bolt thrower / rocket launcher / grenade / flash grenade / knife (wheel zooms while scoped) |
+| 1 / 2 / 3 / 5 / 6 / 7 / 8 / 9 / 0 / 4 / mouse wheel | Switch pistol / shotgun / sniper / TMP / bolt thrower / rocket launcher / grenade / flash grenade / incendiary grenade / knife (wheel zooms while scoped) |
 | LMB (knife equipped) | Knife slash (tap up to 3× for a combo) |
 | V (hold) | Knife guard / parry (works with any weapon) |
 | Space | Jump / climb / vault (parkour) |
@@ -103,6 +103,15 @@ Defaults listed; every key except Esc can be rebound.
 - Quieter than a frag (zombies within 40 m come to look).
 - Drops: loose flash grenades share the grenade drop (about 1 in 3 when you carry both).
 - Code: `RE4Grenade` (`flash` variant, white-out), `RE4Target.Blind`, `RE4Gun` (`Kind.FlashGrenade`).
+
+
+## Incendiary grenade
+- **Key 0.** 1 in hand, 3 on the belt. Thrown like the hand grenade (arc preview), but it **bursts on its first hard impact** (or after 2.5 s in the air). Dark-red canister with an orange band.
+- Leaves a **pool of fire** 3.2 m across for 8 s (flames, light, crackle). If it bursts on a wall, the fire drops to the ground below.
+- Zombies that stand or walk in it **catch fire**: 1 HP and a flinch every 0.5 s, still burning for 3 s after they leave. Fliers overhead are out of reach. Death puts the flames out.
+- **Don't stand in it**: 5 damage every 0.5 s.
+- Drops: loose incendiaries share the grenade drop (frag 2 : flash 1 : incendiary 1, among the kinds you carry).
+- Code: `RE4Fire` (pool + `RE4Fire.Burning`), `RE4Grenade` (`fire` variant), `RE4Gun` (`Kind.IncendiaryGrenade`).
 
 ## Dash (RE3R-style)
 - **Q** bursts ~2.6 m in your movement direction (backwards with no input). Can't aim mid-dash; 0.6 s cooldown.
@@ -202,6 +211,7 @@ All sounds are synthesised at startup in `Sfx.cs` (no audio assets): layered cra
 - **Zombie footsteps** (3D, within 18 m): shamblers plant one foot and drag the other, sprinters pound the ground, legless crawlers slap it hand over hand. Same surface-aware steps as the player; a shared budget (~24/s) keeps a big horde cheap.
 - **Fights**: zombie swings whoosh with a snarl, grab lunges growl; landed blows thud and grabs bite, with your own pain grunt (fall damage too). Bodies thump to the ground on death/knockdown, and shot-off limbs crack and splat.
 - **Weapon switching**: a holster rustle for the weapon going away, then a draw sound for the new one: handguns clear the holster and click off safe (the TMP also taps its mag), shotgun/sniper swing off the sling with a rattle, the bolt thrower creaks and latches, the knife scrapes out of its sheath.
+- **Grenades**: the spoon pings off as one leaves your hand; frags clunk when they bounce, flash canisters tink. A flashbang cracks, then fizzes as the charge burns out. Caught close to any blast, your ears ring and everything else goes muffled for a few seconds before your hearing comes back.
 - **Grappling hook**: launcher thunk and line paying out, a steel bite heard from the anchor, the rope snapping taut, a winch ratchet while reeling/zipping, and a release click.
 
 ## Building names
