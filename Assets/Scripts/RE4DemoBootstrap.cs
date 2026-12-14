@@ -61,6 +61,7 @@ public static class RE4DemoBootstrap
         glow.renderMode = LightRenderMode.ForcePixel;
         RE4TimeOfDay.SetPlayer(player.Cam, glow);
         go.AddComponent<RE4Parkour>();
+        go.AddComponent<RE4ClimbBody>();
         go.AddComponent<RE4Ambience>();
         RE4Gun.Add(player.Cam.gameObject, RE4Gun.Kind.Pistol);
         RE4Gun.Add(player.Cam.gameObject, RE4Gun.Kind.Shotgun);

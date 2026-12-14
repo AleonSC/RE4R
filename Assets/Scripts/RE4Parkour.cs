@@ -64,6 +64,7 @@ public class RE4Parkour : MonoBehaviour
     public float shimmySpeed = 1.8f;
     public float climbHopTime = 0.22f;
     public float wallEjectSpeed = 6.5f, wallEjectUp = 5.5f;
+    public float cornerTime = 0.4f;
 
     [Header("Wall Run")]
     public float wallRunMinSpeed = 3.5f;
@@ -138,6 +139,22 @@ public class RE4Parkour : MonoBehaviour
     public float EyeOffset { get; private set; }
     public bool HookTargetValid { get; private set; }
 
+    // ---- For the climbing body visuals (RE4ClimbBody) ----
+    /// <summary>Hands are on the scenery (hanging, mantling, vaulting): the weapon is stowed.</summary>
+    public bool HandsBusy => State == Move.Hanging || State == Move.Climbing || State == Move.Vaulting;
+    /// <summary>The lip the hands are on (or heading for, mid-hop), at the hold's top height.</summary>
+    public Vector3 GripPoint => holdPoint;
+    /// <summary>Into the wall at the grip.</summary>
+    public Vector3 GripInward => holdInward;
+    /// <summary>Where the hands were before the current hop.</summary>
+    public Vector3 GripPrev { get; private set; }
+    public Vector3 GripPrevInward { get; private set; }
+    public bool Hopping => State == Move.Hanging && hopping;
+    /// <summary>0..1 through the current hop, mantle or vault.</summary>
+    public float MoveProgress => State == Move.Hanging
+        ? (hopping ? Mathf.Clamp01((Time.time - hopStart) / hopDur) : 1f)
+        : Mathf.Clamp01((Time.time - moveStart) / Mathf.Max(moveDur, 1e-3f));
+
     const int Mask = ~(1 << 2); // everything but Ignore Raycast (the player)
 
     RE4Player player;
@@ -152,7 +169,7 @@ public class RE4Parkour : MonoBehaviour
 
     // Free climb: holdPoint is the lip of the hold (on its front face, at its top height)
     Vector3 holdPoint, holdInward, hopFrom, hopTo;
-    float hopStart, hopDur, regrabAt;
+    float hopStart, hopDur, regrabAt, hopYaw, hopYawDone, nextCornerTry;
     bool hopping;
 
     // Wall run
@@ -396,6 +413,7 @@ public class RE4Parkour : MonoBehaviour
         if (h < minClimbHeight || h > maxClimbHeight) return false;
 
         float hs = new Vector3(planarVel.x, 0f, planarVel.z).magnitude;
+        SetGrip(new Vector3(wallPoint.x, topY, wallPoint.z), inward);
         if (h <= maxVaultHeight && hs >= vaultMinSpeed && FindVaultLanding(wallPoint, inward, topY, out Vector3 land))
         {
             State = Move.Vaulting;
@@ -553,11 +571,23 @@ public class RE4Parkour : MonoBehaviour
         cc.enabled = false;
         jumpPressedAt = -10f;
         BeginHop(hold, inw, pos, 0.12f);
+        GripPrev = hold;
+        GripPrevInward = inw;
         return true;
+    }
+
+    void SetGrip(Vector3 lipPoint, Vector3 inward)
+    {
+        holdPoint = GripPrev = lipPoint;
+        holdInward = GripPrevInward = inward;
     }
 
     void BeginHop(Vector3 hold, Vector3 inward, Vector3 pos, float dur)
     {
+        // Fresh grab from the air: both hands come from where we are, not an old hold.
+        GripPrev = State == Move.Hanging && !hopping && holdPoint != Vector3.zero ? holdPoint : hold;
+        GripPrevInward = holdInward == Vector3.zero ? inward : holdInward;
+        hopYaw = hopYawDone = 0f;
         holdPoint = hold;
         holdInward = inward;
         hopFrom = transform.position;
@@ -621,9 +651,16 @@ public class RE4Parkour : MonoBehaviour
         if (hopping)
         {
             float p = Mathf.Clamp01((Time.time - hopStart) / hopDur);
-            Vector3 pos = Vector3.Lerp(hopFrom, hopTo, Mathf.SmoothStep(0f, 1f, p));
+            float sp = Mathf.SmoothStep(0f, 1f, p);
+            Vector3 pos = Vector3.Lerp(hopFrom, hopTo, sp);
             pos -= holdInward * (Mathf.Sin(p * Mathf.PI) * 0.1f); // swing out from the wall a touch
             transform.position = pos;
+            if (hopYaw != 0f)
+            {
+                // Round a corner: turn the view with the wall.
+                player.AddYaw(hopYaw * sp - hopYawDone);
+                hopYawDone = hopYaw * sp;
+            }
             if (p < 1f) return Control.Override;
             hopping = false;
         }
@@ -670,16 +707,72 @@ public class RE4Parkour : MonoBehaviour
         if (Mathf.Abs(move.x) > 0.1f)
         {
             Vector3 col = holdPoint + right * (move.x * shimmySpeed * dt);
-            if (FindHold(col, holdInward, top - 0.25f, top + 0.25f, out Vector3 hold, out Vector3 inw)
+            bool blockedSide = Physics.Raycast(transform.position + Vector3.up * 1.2f, right * Mathf.Sign(move.x),
+                                               cc.radius + 0.05f, Mask, QueryTriggerInteraction.Ignore);
+            if (!blockedSide
+                && FindHold(col, holdInward, top - 0.25f, top + 0.25f, out Vector3 hold, out Vector3 inw)
                 && HangPose(hold, inw, out Vector3 pos)
-                && new Vector2(hold.x - holdPoint.x, hold.z - holdPoint.z).magnitude < 0.3f)
+                && new Vector2(hold.x - holdPoint.x, hold.z - holdPoint.z).magnitude < 0.3f
+                && Vector3.Angle(inw, holdInward) < 30f)
             {
+                GripPrev = holdPoint;
+                GripPrevInward = holdInward;
                 holdPoint = hold;
                 holdInward = inw;
                 transform.position = pos;
             }
+            else if (Mathf.Abs(move.x) > 0.5f && Time.time >= nextCornerTry)
+            {
+                nextCornerTry = Time.time + 0.25f;
+                if (TryCorner(Mathf.Sign(move.x), right, top)) return Control.Override;
+            }
         }
         return Control.Override;
+    }
+
+    /// <summary>
+    /// At the end of a hold, wrap round the corner of the wall: an inside corner (a wall across our path) or an
+    /// outside one (the face ends and turns away). Turns the view with it.
+    /// </summary>
+    bool TryCorner(float side, Vector3 right, float top)
+    {
+        Vector3 dir = right * side;
+        float y = top - 0.08f;
+
+        // Inside corner: a face ahead of us, facing back along our path.
+        Vector3 o = new Vector3(holdPoint.x, y, holdPoint.z) - holdInward * 0.25f;
+        if (Physics.Raycast(o, dir, out var w, 1.1f, Mask, QueryTriggerInteraction.Ignore)
+            && Vector3.Dot(w.normal, -dir) > 0.7f && Climbable(w.collider))
+        {
+            Vector3 inw = Flat(-w.normal);
+            if (TryCornerHold(w.point - holdInward * 0.25f, inw, top)) return true;
+        }
+
+        // Outside corner: from just past the end, look back at the side face.
+        for (float d = 0.08f; d <= 0.5f; d += 0.14f)
+        {
+            Vector3 b = new Vector3(holdPoint.x, y, holdPoint.z) + holdInward * d + dir * 0.7f;
+            if (Physics.CheckSphere(b, 0.03f, Mask, QueryTriggerInteraction.Ignore)) break; // the wall just goes on
+            if (Physics.Raycast(b, -dir, out var s, 0.9f, Mask, QueryTriggerInteraction.Ignore)
+                && Vector3.Dot(s.normal, dir) > 0.7f && Climbable(s.collider))
+            {
+                Vector3 inw = Flat(-s.normal);
+                // Column a little way round the corner, along the new face.
+                if (TryCornerHold(s.point + holdInward * 0.3f, inw, top)) return true;
+            }
+        }
+        return false;
+    }
+
+    bool TryCornerHold(Vector3 col, Vector3 inward, float top)
+    {
+        if (!FindHold(col, inward, top - 0.5f, top + 0.5f, out Vector3 hold, out Vector3 inw)
+            || !HangPose(hold, inw, out Vector3 pos))
+            return false;
+        float yaw = Vector3.SignedAngle(holdInward, inw, Vector3.up);
+        BeginHop(hold, inw, pos, cornerTime);
+        hopYaw = yaw;
+        return true;
     }
 
     /// <summary>Nearest hold below, scanning down in bands so we don't skip past it to a lower one.</summary>
@@ -941,6 +1034,7 @@ public class RE4Parkour : MonoBehaviour
         float h = Mathf.Max(0f, lip.y - transform.position.y);
 
         hookSfx.PlayOneShot(hookReleaseClip, 0.7f);
+        SetGrip(lip, lipInward);
         hookAttached = false;
         hookReadyAt = Time.time + hookCooldown;
         State = Move.Climbing;

@@ -314,6 +314,9 @@ public class RE4Player : MonoBehaviour
 
     public void Push(Vector3 velocity) => planarVel += velocity;
 
+    /// <summary>Turn the view (e.g. climbing round a corner).</summary>
+    public void AddYaw(float degrees) => yaw += degrees;
+
     public enum AttackResult { Hit, Parried, Dodged }
 
     /// <summary>
