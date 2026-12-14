@@ -305,8 +305,10 @@ public class RE4Parkour : MonoBehaviour
 
         RaycastHit wall = default;
         bool found = false;
-        for (float y = 0.3f; y <= 1.9f; y += 0.2f)
+        // Up to 2.1 m so thin slabs at head height (fire-escape landings) still count as a wall.
+        for (int i = 0; i <= 9; i++)
         {
+            float y = 0.3f + 0.2f * i;
             if (Physics.Raycast(feet + Vector3.up * y, fwd, out var h, climbCheckDistance, Mask, QueryTriggerInteraction.Ignore)
                 && Mathf.Abs(h.normal.y) < 0.3f && Vector3.Angle(-h.normal, fwd) < 50f && !IsEnemy(h.collider))
             {

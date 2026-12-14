@@ -528,14 +528,14 @@ public static class RE4CityBlock
 
     /// <summary>
     /// One 1.5 m fire-escape step at (x, s) whose landing is at height <paramref name="h"/>.
-    /// Collision is the same solid block as before (hidden), so climbing/mantling is unchanged; what you
-    /// see is a steel frame: slatted landing, corner posts, a railing on the street side and a ladder on
-    /// the side facing the next step down. (ox, os) points away from the wall; (lx, ls) toward the lower step.
+    /// Collision is just the landing (a 0.25 m slab, bottom ~1.95 m up on the first step) so you can walk
+    /// underneath; RE4Parkour's ledge check reaches 2.1 m so the slab edge is still climbable. What you see
+    /// is a steel frame: slatted landing, corner posts, a railing on the street side and a ladder on the side facing the next step down. (ox, os) points away from the wall; (lx, ls) toward the lower step.
     /// </summary>
     static void FireEscapeStep(float x, float s, float h, float ox, float os, float lx, float ls)
     {
         const float W = 1.5f, half = W * 0.5f;
-        Box(x, s, W, W, h, steel).GetComponent<Renderer>().enabled = false;
+        Box(x, s, W, W, 0.25f, steel, h - 0.25f).GetComponent<Renderer>().enabled = false;
 
         float cx = x + half, cs = s + half;
         // Box from a centre point in (x, s)
