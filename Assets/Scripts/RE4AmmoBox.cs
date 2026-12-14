@@ -49,8 +49,9 @@ public class RE4AmmoBox : MonoBehaviour
     }
 
     /// <summary>Relative odds of each gun's ammo when a box drops (rockets are rare).</summary>
-    static float WeightFor(RE4Gun.Kind k) => k == RE4Gun.Kind.RocketLauncher ? RocketWeight : 1f;
-    public const float RocketWeight = 0.2f;
+    static float WeightFor(RE4Gun.Kind k) =>
+        k == RE4Gun.Kind.RocketLauncher ? RocketWeight : k == RE4Gun.Kind.Grenade ? GrenadeWeight : 1f;
+    public const float RocketWeight = 0.2f, GrenadeWeight = 0.5f;
 
     static RE4Gun PickGun()
     {
