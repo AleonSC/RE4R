@@ -104,7 +104,10 @@ public static class RE4CityBlock
         RE4Streets.Box(9f, 30f, 28.5f, 36f, h, RE4Streets.Cobbles, top, false, 2f);        // plaza
         RE4Streets.Box(82.5f, 29f, 17f, 29.75f, h, RE4Streets.Concrete, top, false, 4f);    // service yard
         RE4Streets.Box(38f, 38f, 44f, 24f, h, RE4Streets.Concrete, top, false, 4f);         // market hall floor
-        RE4Streets.Box(84.5f, 58.75f, 30.5f, 20.85f, h, RE4Streets.Dirt, top, false, 5f);   // construction site
+        var dirt = RE4Streets.Box(84.5f, 58.75f, 30.5f, 20.85f, h, RE4Streets.Dirt, top, false, 5f); // construction site
+        var dirtArea = dirt.GetComponent<Renderer>().bounds;
+        dirtArea.Expand(new Vector3(0f, 1f, 0f));
+        Sfx.SetSurfaceZone(dirtArea, Sfx.Surface.Gravel); // decal has no collider: footsteps check the area
 
         RE4Streets.BuildStreets(7f, 118f, 83f, StreetMargin);
 

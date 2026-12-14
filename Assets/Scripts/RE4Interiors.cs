@@ -66,6 +66,7 @@ public static class RE4Interiors
         rug = Tex(MakeRug(), Color.white, 0.02f);
         wood = Col(0.5f, 0.33f, 0.2f, 0.35f);
         darkWood = Col(0.28f, 0.18f, 0.11f, 0.4f);
+        Sfx.SetSurface(Sfx.Surface.Wood, boards, wood, darkWood);
         fabric = Col(0.25f, 0.33f, 0.4f, 0.05f);
         fabric2 = Col(0.5f, 0.22f, 0.15f, 0.05f);
         sheet = Col(0.9f, 0.9f, 0.86f, 0.05f);

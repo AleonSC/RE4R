@@ -18,11 +18,18 @@ public static class Sfx
         // Measured short-term loudness at the source after these peaks (dB, 400 ms RMS):
         // sniper -5, shotgun -7, pistol -12 | kick -20, parry -18..-20, groan -16, shriek -12 (both 3D, quieter with distance)
         // flesh -22, pump/bolt -24 | magazine/shell -27..-33, swish -29, dry fire -33, flashlight -38
+        // steps -23 (x gait: sprint -25, walk -30, crouch -37), landing -17, grapple fire -22, reel -31
+        // wind bed -36, crickets -40, distant events -29..-33
         public const float Shotgun = -0.5f, Sniper = -0.5f, Pistol = -1f, Tmp = -3f;
         public const float Parry = -6f, Kick = -9f, Flesh = -7f, Groan = -7f, Shriek = -9f;
         public const float Action = -5f;   // pump, bolt
         public const float Reload = -10f;  // magazine, shells
         public const float Swish = -12f, DryFire = -4f, Impact = -4f, Ui = -7f;
+        // Movement: steps are scaled further by gait in RE4Footsteps (crouch quiet, sprint full).
+        public const float Step = -6f, Land = -6f, Scuff = -16f;
+        public const float GrappleFire = -6f, GrappleBite = -4f, GrappleTaut = -10f, GrappleReel = -16f, GrappleRelease = -11f;
+        // Ambience beds sit well under everything; distant events are faint.
+        public const float Wind = -24f, Crickets = -26f, WindRush = -8f, Distant = -24f;
     }
 
     // ------------------------------------------------------------------ variant banks
@@ -574,13 +581,430 @@ public static class Sfx
         return Finish("ZombieShriek" + variant, d, Level.Shriek, 1.4f);
     }
 
+    // ------------------------------------------------------------------ footsteps
+
+    public enum Surface { Concrete, Metal, Wood, Gravel }
+
+    static readonly System.Collections.Generic.Dictionary<Material, Surface> surfaces =
+        new System.Collections.Generic.Dictionary<Material, Surface>();
+
+    /// <summary>Tags materials with the footstep surface they sound like (untagged = concrete).</summary>
+    public static void SetSurface(Surface s, params Material[] mats)
+    {
+        foreach (var m in mats) if (m) surfaces[m] = s;
+    }
+
+    static readonly System.Collections.Generic.List<(Bounds area, Surface surface)> zones =
+        new System.Collections.Generic.List<(Bounds, Surface)>();
+
+    /// <summary>An area that sounds like a surface when the collider underfoot is untagged
+    /// (for ground decals that have no collider of their own, e.g. the construction site's dirt).</summary>
+    public static void SetSurfaceZone(Bounds area, Surface s)
+    {
+        if (!zones.Contains((area, s))) zones.Add((area, s)); // the city is rebuilt each play session
+    }
+
+    public static Surface SurfaceOf(Collider c, Vector3 point)
+    {
+        if (c && c.TryGetComponent<Renderer>(out var r) && r.sharedMaterial
+            && surfaces.TryGetValue(r.sharedMaterial, out var s)) return s;
+        foreach (var z in zones) if (z.area.Contains(point)) return z.surface;
+        return Surface.Concrete;
+    }
+
+    /// <summary>One footfall: heel strike, then the roll onto the toe, coloured by the surface.</summary>
+    public static Bank Footstep(Surface surf) => new Bank(8, v =>
+    {
+        var r = new System.Random(3000 + (int)surf * 50 + v);
+        var d = New(0.35f);
+        float toe = Range(r, 0.055f, 0.09f), heel = Range(r, 0.8f, 1.1f);
+        switch (surf)
+        {
+            case Surface.Concrete:
+                Thump(d, 0f, 110f, 65f, 50f, 45f, 0.45f * heel);
+                Noise(d, r, 0f, 70f, 0.6f * heel, 120f, 1800f, 0.002f);      // rubber heel slap
+                Noise(d, r, 0f, 170f, 0.16f, 2500f, 9000f);                   // grit under the sole
+                Noise(d, r, toe, 90f, 0.3f, 200f, 2500f, 0.004f);
+                Noise(d, r, toe, 140f, 0.08f, 3000f, 9000f, 0.004f);
+                break;
+            case Surface.Metal:
+                Thump(d, 0f, 120f, 75f, 50f, 40f, 0.4f * heel);
+                Noise(d, r, 0f, 80f, 0.45f * heel, 150f, 2500f, 0.002f);
+                Metal(d, r, 0f, Range(r, 170f, 260f), 14f, 0.45f * heel, 4); // hollow sheet boom
+                Noise(d, r, toe, 90f, 0.25f, 300f, 3000f, 0.004f);
+                Metal(d, r, toe, Range(r, 300f, 420f), 22f, 0.15f, 3);
+                break;
+            case Surface.Wood:
+                Thump(d, 0f, 160f, 115f, 40f, 30f, 0.6f * heel);              // board resonance
+                Noise(d, r, 0f, 55f, 0.5f * heel, 100f, 1400f, 0.002f);
+                Noise(d, r, toe, 80f, 0.25f, 150f, 1600f, 0.004f);
+                if (r.NextDouble() < 0.4) Sweep(d, r, toe, Range(r, 0.1f, 0.18f), Range(r, 450f, 650f), Range(r, 350f, 500f), 20f, 0.08f); // creak
+                break;
+            default: // gravel, dirt, sand: a crunch of many small grains
+                Thump(d, 0f, 100f, 70f, 50f, 50f, 0.3f * heel);
+                Noise(d, r, 0f, 60f, 0.35f * heel, 300f, 3000f, 0.004f);
+                for (int i = 0; i < 45; i++)
+                {
+                    float t = Mathf.Pow((float)r.NextDouble(), 1.6f) * (toe + 0.1f);
+                    Noise(d, r, t, Range(r, 600f, 1400f), Range(r, 0.04f, 0.18f), 1200f, 11000f, 0.0002f, 0.012f);
+                }
+                break;
+        }
+        Reverb(d, 0.35f, 0.05f, 5000f);
+        return Finish("Step" + surf + v, d, Level.Step, 1.3f);
+    });
+
+    /// <summary>Both feet hitting the ground after a fall, with gear rattling.</summary>
+    public static Bank Land() => new Bank(3, v =>
+    {
+        var r = new System.Random(3300 + v);
+        var d = New(0.6f);
+        float second = Range(r, 0.02f, 0.045f);
+        Thump(d, 0f, 95f, 50f, 30f, 18f, 1f);
+        Noise(d, r, 0f, 35f, 0.7f, 80f, 1500f, 0.002f);
+        Thump(d, second, 105f, 55f, 30f, 22f, 0.6f);
+        Noise(d, r, second, 45f, 0.4f, 100f, 1800f, 0.002f);
+        Sweep(d, r, 0f, 0.18f, 700f, 1600f, 1f, 0.15f);                 // clothes
+        for (int i = 0; i < 4; i++) Click(d, r, Range(r, 0.02f, 0.14f), Range(r, 2300f, 4000f), Range(r, 0.05f, 0.12f)); // kit rattle
+        Reverb(d, 0.6f, 0.08f, 4000f);
+        return Finish("Land" + v, d, Level.Land, 1.6f);
+    });
+
+    /// <summary>Push-off scuff and clothing rustle (jumps, grabbing a ledge).</summary>
+    public static Bank Scuff() => new Bank(3, v =>
+    {
+        var r = new System.Random(3400 + v);
+        var d = New(0.3f);
+        Noise(d, r, 0f, 40f, 0.5f, 250f, 3500f, 0.008f);
+        Sweep(d, r, 0.01f, Range(r, 0.15f, 0.22f), 700f, 1900f, 1f, 0.3f);
+        return Finish("Scuff" + v, d, Level.Scuff);
+    });
+
+    // ------------------------------------------------------------------ grappling hook
+
+    /// <summary>Launcher fires: gas thunk, the hook whizzing off and the spool unwinding fast.</summary>
+    public static AudioClip GrappleFire()
+    {
+        var r = new System.Random(3500);
+        var d = New(0.6f);
+        Thump(d, 0f, 170f, 90f, 40f, 35f, 0.7f);
+        Noise(d, r, 0f, 60f, 0.6f, 200f, 4000f, 0.001f);                 // gas
+        Clack(d, r, 0f, 1500f, 0.5f);
+        Sweep(d, r, 0.01f, 0.4f, 4800f, 1700f, 2f, 0.3f);               // hook and line through the air
+        float t = 0.015f, gap = 0.011f;
+        while (t < 0.42f) { Click(d, r, t, Range(r, 2900f, 3500f), 0.09f * (1f - t / 0.5f)); t += gap; gap *= 1.07f; } // spool
+        Reverb(d, 0.6f, 0.1f, 5000f);
+        return Finish("GrappleFire", d, Level.GrappleFire, 1.4f);
+    }
+
+    /// <summary>Hook bites into the surface (played at the anchor): steel impact and chips.</summary>
+    public static Bank GrappleBite() => new Bank(3, v =>
+    {
+        var r = new System.Random(3600 + v);
+        var d = New(1.0f);
+        Metal(d, r, 0f, Range(r, 560f, 700f), 18f, 0.8f, 5);
+        Noise(d, r, 0f, 140f, 0.9f, 700f, 9000f, 0.0002f);
+        Thump(d, 0f, 220f, 120f, 40f, 40f, 0.5f);
+        for (int i = 0; i < 5; i++) Noise(d, r, Range(r, 0.02f, 0.25f), 350f, Range(r, 0.05f, 0.15f), 1800f, 9000f); // debris
+        Reverb(d, 1.2f, 0.2f, 4000f);
+        return Finish("GrappleBite" + v, d, Level.GrappleBite, 1.3f);
+    });
+
+    /// <summary>The line snapping taut: a low plucked-rope thrum (Karplus-Strong string).</summary>
+    public static AudioClip GrappleTaut()
+    {
+        var r = new System.Random(3700);
+        var d = New(0.6f);
+        int period = Rate / 78;
+        var line = new float[period];
+        for (int i = 0; i < period; i++) line[i] = Rnd(r);
+        int k = 0; float prev = 0f;
+        for (int i = 0; i < d.Length; i++)
+        {
+            float x = line[k];
+            float y = 0.5f * (x + prev) * 0.993f;           // average = damping, like a heavy cord
+            prev = x;
+            line[k] = y;
+            if (++k == period) k = 0;
+            d[i] = x * Mathf.Exp(-i / (float)Rate * 6f);
+        }
+        Thump(d, 0f, 120f, 70f, 40f, 25f, 0.6f);
+        Noise(d, r, 0f, 90f, 0.3f, 300f, 3000f);
+        return Finish("GrappleTaut", d, Level.GrappleTaut, 1.4f);
+    }
+
+    /// <summary>Winch reeling in (loop): ratchet pawl clicks, motor whine, line hissing over the spool.</summary>
+    public static AudioClip GrappleReel()
+    {
+        var r = new System.Random(3800);
+        const float len = 1f;
+        var d = New(len + 0.1f);
+        for (int i = 0; i * (1f / 36f) < len + 0.1f; i++)
+            Click(d, r, i / 36f + Range(r, -0.001f, 0.001f), Range(r, 2600f, 3300f), Range(r, 0.2f, 0.3f));
+        var bp = Biquad.BandPass(900f, 2f);
+        float ph = 0f;
+        for (int i = 0; i < d.Length; i++)
+        {
+            ph += 110f / Rate; ph -= Mathf.Floor(ph);
+            d[i] += bp.Process(ph * 2f - 1f) * 0.35f;                    // motor
+        }
+        Noise(d, r, 0f, 0f, 0.08f, 2000f, 7000f, 0.0001f);               // line hiss (no decay)
+        return Finish("GrappleReel", Loop(d, len, 0.1f), Level.GrappleReel, 1.2f);
+    }
+
+    /// <summary>Letting go: catch release and slack line.</summary>
+    public static AudioClip GrappleRelease()
+    {
+        var r = new System.Random(3900);
+        var d = New(0.35f);
+        Click(d, r, 0f, 2200f, 0.7f);
+        Sweep(d, r, 0.02f, 0.25f, 1500f, 500f, 1.5f, 0.35f);
+        return Finish("GrappleRelease", d, Level.GrappleRelease);
+    }
+
+    // ------------------------------------------------------------------ ambience
+
+    /// <summary>Crossfades the tail (len .. len+xfade) into the head so the clip loops without a seam.</summary>
+    public static float[] Loop(float[] d, float len, float xfade)
+    {
+        int n = (int)(len * Rate), x = Mathf.Min((int)(xfade * Rate), d.Length - n);
+        var o = new float[n];
+        System.Array.Copy(d, o, n);
+        for (int i = 0; i < x; i++)
+        {
+            float u = i / (float)x;
+            o[i] = d[i] * Mathf.Sin(u * Mathf.PI * 0.5f) + d[n + i] * Mathf.Cos(u * Mathf.PI * 0.5f);
+        }
+        return o;
+    }
+
+    /// <summary>Smooth random 0..1 curve (a few slow sines), for gusts and drifting levels.</summary>
+    static System.Func<float, float> Drift(System.Random r, float minHz, float maxHz)
+    {
+        float[] f = new float[4], p = new float[4];
+        for (int i = 0; i < 4; i++) { f[i] = Range(r, minHz, maxHz); p[i] = Range(r, 0f, 6.28f); }
+        return t =>
+        {
+            float s = 0f;
+            for (int i = 0; i < 4; i++) s += Mathf.Sin(t * f[i] * 6.28f + p[i]) / (i + 1);
+            return Mathf.Clamp01(0.5f + s * 0.45f);
+        };
+    }
+
+    /// <summary>Wind bed (loop): low rumble whose brightness and level follow gusts, plus a faint whistle round corners.</summary>
+    public static AudioClip Wind(bool day)
+    {
+        var r = new System.Random(day ? 4001 : 4000);
+        const float len = 24f;
+        var d = New(len + 2f);
+        var gust = Drift(r, 0.04f, 0.25f);
+        var lp = new Biquad(); var lp2 = new Biquad(); var wh = new Biquad();
+        float brown = 0f;
+        for (int i = 0; i < d.Length; i++)
+        {
+            float t = i / (float)Rate, g = gust(t);
+            if ((i & 63) == 0)
+            {
+                lp.Set(0, 180f + g * (day ? 650f : 450f), 0.9f); lp2.Set(0, 180f + g * (day ? 650f : 450f), 0.9f);
+                wh.Set(2, 520f + g * 420f, 12f);
+            }
+            float w = Rnd(r);
+            brown = brown * 0.985f + w * 0.12f;
+            float body = lp2.Process(lp.Process(brown + w * 0.15f));
+            float whistle = wh.Process(w) * g * g;
+            d[i] = (body * (0.35f + 0.65f * g) + whistle * 0.5f);
+        }
+        return Finish(day ? "WindDay" : "WindNight", Loop(d, len, 2f), Level.Wind);
+    }
+
+    /// <summary>Night insects (loop): a few crickets at different distances, each chirping in its own rhythm.</summary>
+    public static AudioClip Crickets()
+    {
+        var r = new System.Random(4100);
+        const float len = 15f;
+        var d = New(len + 1f);
+        for (int c = 0; c < 6; c++)
+        {
+            float hz = Range(r, 3900f, 4900f), gain = Range(r, 0.15f, 1f);
+            float period = Range(r, 0.55f, 1.1f), pulseRate = Range(r, 24f, 34f);
+            int pulses = r.Next(3, 6);
+            var far = Biquad.LowPass(Mathf.Lerp(2500f, 9000f, gain));
+            var buf = new float[d.Length];
+            for (float t0 = Range(r, 0f, period); t0 < len + 1f; t0 += period * Range(r, 0.92f, 1.08f))
+            {
+                if (r.NextDouble() < 0.12) continue;                         // a pause now and then
+                int s = (int)(t0 * Rate), n = (int)(pulses / pulseRate * Rate);
+                for (int i = 0; i < n && s + i < buf.Length; i++)
+                {
+                    float t = i / (float)Rate;
+                    float pulse = Mathf.Sin(Mathf.PI * ((t * pulseRate) % 1f)); pulse *= pulse * pulse;
+                    buf[s + i] += Mathf.Sin(2f * Mathf.PI * hz * t) * pulse * gain;
+                }
+            }
+            for (int i = 0; i < d.Length; i++) d[i] += far.Process(buf[i]);
+        }
+        Reverb(d, 1.2f, 0.25f, 6000f);
+        return Finish("Crickets", Loop(d, len, 1f), Level.Crickets);
+    }
+
+    /// <summary>Wind in your ears at speed (loop): bright rushing noise. The game sets volume/pitch from speed.</summary>
+    public static AudioClip WindRush()
+    {
+        var r = new System.Random(4200);
+        const float len = 4f;
+        var d = New(len + 0.5f);
+        var flutter = Drift(r, 3f, 9f);
+        var bp = new Biquad(); var bp2 = new Biquad();
+        for (int i = 0; i < d.Length; i++)
+        {
+            float t = i / (float)Rate, f = flutter(t);
+            if ((i & 31) == 0) { bp.Set(2, 700f + f * 900f, 0.7f); bp2.Set(0, 5000f, 0.7f); }
+            d[i] = bp2.Process(bp.Process(Rnd(r))) * (0.6f + 0.4f * f);
+        }
+        return Finish("WindRush", Loop(d, len, 0.5f), Level.WindRush);
+    }
+
+    /// <summary>Pushes a sound far away: air absorbs the highs, the city's reflections take over.</summary>
+    static void Far(float[] d, float lpHz, float rt60, float wet)
+    {
+        var lp = Biquad.LowPass(lpHz); var lp2 = Biquad.LowPass(lpHz);
+        for (int i = 0; i < d.Length; i++) d[i] = lp2.Process(lp.Process(d[i]));
+        var dry = (float[])d.Clone();
+        Reverb(d, rt60, wet, lpHz, 0.03f);
+        for (int i = 0; i < d.Length; i++) d[i] -= dry[i] * 0.4f;    // more tail than direct sound
+    }
+
+    public enum Distant { Gunshot, Bang, Siren, Debris, Crow, Birds, Owl }
+
+    /// <summary>A far-off event for the ambience (already distant-sounding; play it quietly, panned).</summary>
+    public static AudioClip DistantEvent(Distant kind, int v)
+    {
+        var r = new System.Random(4300 + (int)kind * 20 + v);
+        float[] d;
+        switch (kind)
+        {
+            case Distant.Gunshot:                                       // someone else is still fighting
+                d = New(3.5f);
+                int shots = r.NextDouble() < 0.4 ? r.Next(2, 4) : 1;
+                for (int s = 0; s < shots; s++)
+                {
+                    float t = s * Range(r, 0.25f, 0.6f);
+                    Noise(d, r, t, 900f, 1f, 1500f, 12000f, 0.0002f);
+                    Noise(d, r, t, 40f, 0.8f, 150f, 3000f, 0.001f);
+                    Thump(d, t, 140f, 50f, 30f, 18f, 1f);
+                }
+                Far(d, 900f, 2.6f, 1.4f);
+                Echo(d, Range(r, 0.5f, 0.9f), 0.35f, 600f);
+                break;
+            case Distant.Bang:                                          // a door or sheet metal slamming
+                d = New(3f);
+                Metal(d, r, 0f, Range(r, 110f, 170f), 6f, 1f, 5);
+                Thump(d, 0f, 90f, 55f, 30f, 12f, 1f);
+                Noise(d, r, 0f, 50f, 0.6f, 100f, 3000f);
+                if (r.NextDouble() < 0.5) Metal(d, r, Range(r, 0.3f, 0.6f), Range(r, 110f, 170f), 8f, 0.4f, 4); // bounce
+                Far(d, 1400f, 2.2f, 1.1f);
+                break;
+            case Distant.Siren:                                         // a lone wailing siren far across the city
+            {
+                d = New(9f);
+                float ph = 0f, wail = Range(r, 3.5f, 4.5f);
+                for (int i = 0; i < d.Length; i++)
+                {
+                    float t = i / (float)Rate;
+                    float u = (t % wail) / wail;
+                    float f = 620f + 520f * (u < 0.55f ? Mathf.Sin(u / 0.55f * Mathf.PI * 0.5f) : Mathf.Cos((u - 0.55f) / 0.45f * Mathf.PI * 0.5f));
+                    ph += f / Rate; ph -= Mathf.Floor(ph);
+                    float s = Mathf.Sin(6.2832f * ph) + Mathf.Sin(3f * 6.2832f * ph) / 3f + Mathf.Sin(5f * 6.2832f * ph) / 5f;
+                    float env = Mathf.Clamp01(t / 1.5f) * Mathf.Clamp01((9f - t) / 2f);
+                    d[i] = s * env * (0.75f + 0.25f * Mathf.Sin(t * 1.3f));  // drifting with the wind
+                }
+                Far(d, 1800f, 2.5f, 0.9f);
+                break;
+            }
+            case Distant.Debris:                                        // something collapsing
+                d = New(3f);
+                for (int i = 0; i < 10; i++)
+                {
+                    float t = Mathf.Pow((float)r.NextDouble(), 1.5f) * 1.2f;
+                    Thock(d, r, t, Range(r, 120f, 300f), Range(r, 0.2f, 0.7f));
+                    Noise(d, r, t, Range(r, 30f, 80f), Range(r, 0.1f, 0.4f), 200f, 4000f);
+                }
+                Far(d, 1500f, 2f, 1f);
+                break;
+            case Distant.Crow:                                          // harsh "kaaw" x2-3
+            {
+                d = New(2.2f);
+                int caws = r.Next(2, 4);
+                var f1 = Biquad.BandPass(1400f, 2f); var f2 = Biquad.BandPass(2600f, 3f);
+                float ph = 0f, at = 0f;
+                for (int c = 0; c < caws; c++)
+                {
+                    float clen = Range(r, 0.28f, 0.4f);
+                    int s = (int)(at * Rate);
+                    for (int i = 0; i < clen * Rate && s + i < d.Length; i++)
+                    {
+                        float t = i / (float)Rate, u = t / clen;
+                        float f = Range(r, 0f, 1f) * 30f + 560f - 120f * u;
+                        ph += f / Rate; ph -= Mathf.Floor(ph);
+                        float src = (ph * 2f - 1f) + Rnd(r) * 0.8f;
+                        float env = Mathf.Sin(Mathf.PI * Mathf.Min(1f, u * 1.2f));
+                        d[s + i] += Tanh((f1.Process(src) + f2.Process(src) * 0.6f) * 3f) * env;
+                    }
+                    at += clen + Range(r, 0.2f, 0.35f);
+                }
+                Far(d, 4000f, 1.5f, 0.5f);
+                break;
+            }
+            case Distant.Birds:                                         // small songbird phrase
+            {
+                d = New(2.2f);
+                float t0 = 0f, ph = 0f;
+                int notes = r.Next(4, 9);
+                float baseHz = Range(r, 2800f, 4200f);
+                for (int nIdx = 0; nIdx < notes; nIdx++)
+                {
+                    float nl = Range(r, 0.04f, 0.11f), f0 = baseHz * Range(r, 0.8f, 1.3f), f1 = baseHz * Range(r, 0.7f, 1.5f);
+                    int s = (int)(t0 * Rate);
+                    for (int i = 0; i < nl * Rate && s + i < d.Length; i++)
+                    {
+                        float u = i / (nl * Rate);
+                        ph += Mathf.Lerp(f0, f1, u) / Rate; ph -= Mathf.Floor(ph);
+                        d[s + i] += Mathf.Sin(6.2832f * ph) * Mathf.Sin(Mathf.PI * u);
+                    }
+                    t0 += nl + Range(r, 0.02f, 0.09f);
+                }
+                Far(d, 7000f, 1.2f, 0.4f);
+                break;
+            }
+            default:                                                    // owl: "hoo ... hoo-hoo"
+            {
+                d = New(3f);
+                float ph = 0f, hz = Range(r, 330f, 420f);
+                float[] at = { 0f, 0.9f, 1.25f }, ln = { 0.5f, 0.25f, 0.45f };
+                for (int h = 0; h < 3; h++)
+                {
+                    int s = (int)(at[h] * Rate);
+                    for (int i = 0; i < ln[h] * Rate; i++)
+                    {
+                        float u = i / (ln[h] * Rate);
+                        ph += hz * (1f + 0.04f * Mathf.Sin(Mathf.PI * u)) / Rate; ph -= Mathf.Floor(ph);
+                        d[s + i] += (Mathf.Sin(6.2832f * ph) + Rnd(r) * 0.05f) * Mathf.Sin(Mathf.PI * u);
+                    }
+                }
+                Far(d, 1500f, 1.6f, 0.6f);
+                break;
+            }
+        }
+        return Finish("Distant" + kind + v, d, Level.Distant, 1.2f);
+    }
+
     // ------------------------------------------------------------------ positional one-shots
 
     static AudioSource[] pool;
     static int poolNext;
 
     /// <summary>Plays a clip in 3D at a world point from a small pool of sources (no allocations).</summary>
-    public static void PlayAt(AudioClip clip, Vector3 pos, float volume = 1f)
+    public static void PlayAt(AudioClip clip, Vector3 pos, float volume = 1f, float minDistance = 1.5f)
     {
         if (!clip) return;
         if (pool == null || !pool[0])
@@ -608,6 +1032,7 @@ public static class Sfx
         src.pitch = 1f;
         src.clip = clip;
         src.volume = volume;
+        src.minDistance = minDistance;
         src.Play();
     }
 }

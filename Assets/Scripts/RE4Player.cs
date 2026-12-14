@@ -91,6 +91,8 @@ public class RE4Player : MonoBehaviour
     public RE4Knife Knife { get; private set; }
     public RE4Parkour Parkour { get; private set; }
     public bool IsGrounded => cc.enabled && cc.isGrounded;
+    /// <summary>Head-bob phase: a foot lands each time it passes a multiple of PI (RE4Footsteps).</summary>
+    public float StridePhase => bobT;
 
     CharacterController cc;
     float yaw, pitch, vy;
@@ -143,6 +145,7 @@ public class RE4Player : MonoBehaviour
         Knife = GetComponentInChildren<RE4Knife>();
         Parkour = GetComponent<RE4Parkour>();
         if (!GetComponent<RE4PauseMenu>()) gameObject.AddComponent<RE4PauseMenu>();
+        if (!GetComponent<RE4Footsteps>()) gameObject.AddComponent<RE4Footsteps>();
         LockCursor(true);
     }
 

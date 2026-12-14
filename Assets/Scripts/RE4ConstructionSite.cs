@@ -98,6 +98,12 @@ public static class RE4ConstructionSite
         skipMat = Col(0.85f, 0.6f, 0.1f, 0.3f);
         sign = RE4Streets.Textured(MakeSign(), Color.white, 0.3f);
         rubble = RE4Streets.Textured(RE4Streets.Concrete.mainTexture, new Color(0.7f, 0.66f, 0.6f), 0.05f);
+
+        // Footstep sounds for what you can stand on here
+        Sfx.SetSurface(Sfx.Surface.Metal, corrugated, steel, craneYellow, skipMat, mesh);
+        Sfx.SetSurface(Sfx.Surface.Metal, containerCols);
+        Sfx.SetSurface(Sfx.Surface.Wood, wood, ply);
+        Sfx.SetSurface(Sfx.Surface.Gravel, sand, gravel, rubble, bags);
     }
 
     // ------------------------------------------------------------------ Helpers

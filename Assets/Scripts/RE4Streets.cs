@@ -27,6 +27,7 @@ public static class RE4Streets
         Cobbles = Textured(MakeCobbles(), Color.white, 0.22f);
         Concrete = Textured(MakeConcrete(), Color.white, 0.1f);
         Dirt = Textured(MakeDirt(), Color.white, 0.05f);
+        Sfx.SetSurface(Sfx.Surface.Gravel, Dirt);
         kerb = Textured(Concrete.mainTexture, new Color(0.95f, 0.94f, 0.9f), 0.1f);
         gutter = Textured(Concrete.mainTexture, new Color(0.62f, 0.61f, 0.6f), 0.15f);
         patch = Textured(Asphalt.mainTexture, new Color(0.78f, 0.78f, 0.8f), 0.12f);

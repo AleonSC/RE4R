@@ -144,6 +144,9 @@ public class RE4Parkour : MonoBehaviour
     bool hookAttached;
     LineRenderer rope;
     Transform hookHead;
+    AudioSource hookSfx, reelSrc;
+    AudioClip hookFireClip, hookTautClip, hookReleaseClip;
+    Sfx.Bank hookBiteSfx;
 
     // Paraglider
     Vector3 glideDir;
@@ -173,6 +176,21 @@ public class RE4Parkour : MonoBehaviour
                               Prims.Lit(new Color(0.4f, 0.4f, 0.42f)), false).transform;
         hookHead.name = "GrappleHook";
         hookHead.gameObject.SetActive(false);
+
+        hookSfx = gameObject.AddComponent<AudioSource>();
+        hookSfx.playOnAwake = false;
+        hookSfx.spatialBlend = 0f;
+        hookSfx.priority = 20;
+        reelSrc = gameObject.AddComponent<AudioSource>();
+        reelSrc.playOnAwake = false;
+        reelSrc.loop = true;
+        reelSrc.spatialBlend = 0f;
+        reelSrc.priority = 30;
+        reelSrc.clip = Sfx.GrappleReel();
+        hookFireClip = Sfx.GrappleFire();
+        hookTautClip = Sfx.GrappleTaut();
+        hookReleaseClip = Sfx.GrappleRelease();
+        hookBiteSfx = Sfx.GrappleBite();
 
         BuildGlider();
     }
@@ -643,10 +661,12 @@ public class RE4Parkour : MonoBehaviour
         hookAttached = false;
         hookFiredAt = Time.time;
         hookTravelTime = Vector3.Distance(HandPos, anchor) / hookTravelSpeed;
+        hookSfx.PlayOneShot(hookFireClip);
     }
 
     void DetachHook()
     {
+        if (hookAttached) hookSfx.PlayOneShot(hookReleaseClip);
         State = Move.None;
         hookAttached = false;
         hookReadyAt = Time.time + hookCooldown;
@@ -659,6 +679,7 @@ public class RE4Parkour : MonoBehaviour
         if (!HasHeadroom(stand + Vector3.up * 0.02f)) return false;
         float h = Mathf.Max(0f, lip.y - transform.position.y);
 
+        hookSfx.PlayOneShot(hookReleaseClip, 0.7f);
         hookAttached = false;
         hookReadyAt = Time.time + hookCooldown;
         State = Move.Climbing;
@@ -688,6 +709,8 @@ public class RE4Parkour : MonoBehaviour
             if (now - hookFiredAt < hookTravelTime) return Control.Normal; // hook still flying
             hookAttached = true;
             grappleStart = now;
+            Sfx.PlayAt(hookBiteSfx.Next(), anchor, 1f, 8f); // heard from where it bit
+            hookSfx.PlayOneShot(hookTautClip);
             groundedSince = -1f;
             blockedSince = -1f;
             swingVel = planarVel + Vector3.up * vy;
@@ -783,6 +806,7 @@ public class RE4Parkour : MonoBehaviour
 
     void UpdateRope()
     {
+        UpdateReelSound();
         bool show = State == Move.Grappling;
         rope.enabled = show;
         hookHead.gameObject.SetActive(show);
@@ -795,6 +819,20 @@ public class RE4Parkour : MonoBehaviour
         rope.SetPosition(1, end);
         hookHead.position = end;
         if ((end - start).sqrMagnitude > 1e-4f) hookHead.rotation = Quaternion.LookRotation(end - start);
+    }
+
+    /// <summary>Winch loop while hooked: full while reeling in or zipping, a low hum while just swinging.</summary>
+    void UpdateReelSound()
+    {
+        bool on = State == Move.Grappling && hookAttached;
+        if (on && !reelSrc.isPlaying) { reelSrc.volume = 0f; reelSrc.Play(); }
+        if (!reelSrc.isPlaying) return;
+        bool reeling = zipToLedge || ropeLength > ropeTarget + 0.05f;
+        float target = on ? (reeling ? 1f : 0.25f) : 0f;
+        reelSrc.volume = Mathf.MoveTowards(reelSrc.volume, target, Time.deltaTime * (on ? 6f : 10f));
+        float speed = cc.enabled ? cc.velocity.magnitude : 0f;
+        reelSrc.pitch = Mathf.Lerp(reelSrc.pitch, (reeling ? 0.9f : 0.7f) + 0.5f * Mathf.Clamp01(speed / hookMaxSpeed), 1f - Mathf.Exp(-8f * Time.deltaTime));
+        if (!on && reelSrc.volume <= 0f) reelSrc.Stop();
     }
 
     // ------------------------------------------------------------------ paraglider
