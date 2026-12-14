@@ -179,6 +179,8 @@ public class RE4PauseMenu : MonoBehaviour
         GUILayout.Space(4);
         GUILayout.EndHorizontal();
         if (Mathf.RoundToInt(mz) != RE4ZombieSpawner.MaxZombies) RE4ZombieSpawner.MaxZombies = Mathf.RoundToInt(mz);
+        bool day = GUILayout.Toggle(RE4TimeOfDay.Daytime, "  Daytime", GUILayout.Height(26));
+        if (day != RE4TimeOfDay.Daytime) RE4TimeOfDay.Daytime = day;
 
         GUILayout.Space(8);
         GUILayout.BeginHorizontal();

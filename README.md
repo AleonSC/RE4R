@@ -39,6 +39,7 @@ Defaults listed; every key except Esc can be rebound.
 - Code: `KeyBindings` (map + save), `GameInput` (reads it), `RE4PauseMenu` (UI, auto-added to the player).
 
 ## Night
+- Night is the default; tick **Daytime** in the pause menu (Controls → GAME) for the sun and sky. Saved.
 - The world is dark: no sun, black sky, near-black ambient and a little black fog.
 - A small light around the player (~7 m, `PlayerLight` in `RE4DemoBootstrap`) — zombies walk out of the darkness into it.
 - **Flashlight** (T): a shadow-casting beam ~25 m long that trails your aim slightly. On at start.

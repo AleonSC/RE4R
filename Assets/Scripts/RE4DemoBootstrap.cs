@@ -36,27 +36,7 @@ public static class RE4DemoBootstrap
         var ground = Prims.Make(PrimitiveType.Plane, null, Vector3.zero, new Vector3(20f, 1f, 20f), groundMat);
         ground.name = "Ground";
 
-        // Turn off the scene's own sun (new scenes come with a "Directional Light")
-#if UNITY_2023_1_OR_NEWER
-        foreach (var l in Object.FindObjectsByType<Light>(FindObjectsSortMode.None))
-#else
-        foreach (var l in Object.FindObjectsOfType<Light>())
-#endif
-            if (l.type == LightType.Directional) l.gameObject.SetActive(false);
-        RenderSettings.sun = null;
-
-        // Night: no sun, no sky, near-black ambient. You only see what a light touches,
-        // so zombies walk out of the dark into your small circle of light.
-        RenderSettings.skybox = null;
-        RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
-        RenderSettings.ambientLight = new Color(0.012f, 0.013f, 0.018f);
-        RenderSettings.defaultReflectionMode = UnityEngine.Rendering.DefaultReflectionMode.Custom;
-        RenderSettings.reflectionIntensity = 0f;
-        RenderSettings.fog = true;              // a little black haze so lamp pools fade with distance
-        RenderSettings.fogMode = FogMode.Exponential;
-        RenderSettings.fogDensity = 0.02f;
-        RenderSettings.fogColor = Color.black;
-        QualitySettings.pixelLightCount = 12;   // lamps + player light + muzzle flash, all per-pixel (no blobby vertex lights)
+        RE4TimeOfDay.Init();   // day or night, from the pause menu setting
     }
 
     static void SpawnPlayer()
@@ -69,10 +49,7 @@ public static class RE4DemoBootstrap
         cc.radius = 0.35f;
         cc.center = new Vector3(0f, 0.9f, 0f);
         var player = go.AddComponent<RE4Player>();
-        player.Cam.clearFlags = CameraClearFlags.SolidColor;
-        player.Cam.backgroundColor = Color.black;
-
-        // The player's own small circle of light (follows the head, not the aim, so it doesn't swing around)
+        // The player's own small circle of light at night (follows the head, not the aim, so it doesn't swing around)
         var glow = new GameObject("PlayerLight").AddComponent<Light>();
         glow.transform.SetParent(player.CamPivot, false);
         glow.transform.localPosition = new Vector3(0f, 0.3f, 0f);
@@ -82,6 +59,7 @@ public static class RE4DemoBootstrap
         glow.intensity = 1.3f;
         glow.shadows = LightShadows.None;
         glow.renderMode = LightRenderMode.ForcePixel;
+        RE4TimeOfDay.SetPlayer(player.Cam, glow);
         go.AddComponent<RE4Parkour>();
         RE4Gun.Add(player.Cam.gameObject, RE4Gun.Kind.Pistol);
         RE4Gun.Add(player.Cam.gameObject, RE4Gun.Kind.Shotgun);
