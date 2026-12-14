@@ -15,10 +15,17 @@ public class ZombieBody : MonoBehaviour
     RE4Target target;
     ZombieRig rig;
     Light glow;
-    Material[] eyeMats;
-    Color[] eyeEmis;
+    int[] eyeSubs;          // eye submeshes of the skinned body
+    Color[] eyeBase, eyeEmis;
+    bool eyesDirty = true, tintWasOn;
     AudioSource voice;
     static AudioClip groanClip;
+    static MaterialPropertyBlock mpb;
+
+    // LOD: far / off-screen zombies animate less often, settled corpses not at all.
+    float pendingDt;
+    int slot;
+    bool farDetail, castShadows = true;
 
     RE4Target.State lastState;
     float t, phase, stateT, flinch, nextGroan;
@@ -49,18 +56,18 @@ public class ZombieBody : MonoBehaviour
         seed = timeOffset * 13.7f;
         target.Damaged += OnDamaged;
 
-        // per-zombie eye materials so the telegraph colour can light up the eyes
-        var eyeRends = new System.Collections.Generic.List<Material>();
-        foreach (var e in rig.eyes)
+        // the telegraph colour lights up the eyes through a property block (no per-zombie materials to leak)
+        if (mpb == null) mpb = new MaterialPropertyBlock();
+        eyeSubs = ZombieBuilder.EyeSubmeshes;
+        var mats = rig.skin.sharedMaterials;
+        eyeBase = new Color[eyeSubs.Length];
+        eyeEmis = new Color[eyeSubs.Length];
+        for (int i = 0; i < eyeSubs.Length; i++)
         {
-            var r = e.GetComponent<MeshRenderer>();
-            var ms = r.sharedMaterials;
-            for (int i = 0; i < ms.Length; i++) { ms[i] = new Material(ms[i]); eyeRends.Add(ms[i]); }
-            r.sharedMaterials = ms;
+            var m = mats[eyeSubs[i]];
+            eyeBase[i] = m.HasProperty("_EmissionColor") ? m.GetColor("_EmissionColor") : Color.black;
         }
-        eyeMats = eyeRends.ToArray();
-        eyeEmis = new Color[eyeMats.Length];
-        for (int i = 0; i < eyeMats.Length; i++) eyeEmis[i] = eyeMats[i].HasProperty("_EmissionColor") ? eyeMats[i].GetColor("_EmissionColor") : Color.black;
+        slot = Random.Range(0, 8);
 
         glow = new GameObject("TelegraphGlow").AddComponent<Light>();
         glow.transform.SetParent(rig.spine, false);
@@ -77,9 +84,67 @@ public class ZombieBody : MonoBehaviour
         voice.maxDistance = 28f;
         voice.volume = 0.55f;
         voice.playOnAwake = false;
+        voice.priority = 200; // groans are the first voices dropped when the mixer runs out
         if (!groanClip) groanClip = MakeGroan();
         nextGroan = Time.time + Random.Range(1f, 6f);
         lastPos = transform.position;
+    }
+
+    /// <summary>Resets everything for a pooled zombie coming back as a new one (RE4Target.ReviveAsZombie).</summary>
+    public void Revive(int variant, float timeOffset)
+    {
+        ZombieBuilder.SetVariant(rig, variant);
+        t = timeOffset;
+        seed = timeOffset * 13.7f;
+        lastState = RE4Target.State.Active;
+        stateT = flinch = phase = pendingDt = 0f;
+        wRun = vRun = wWalk = wSwing = wGrab = wStagger = wKneel = wLimp = 0f;
+        vWalk = vSwing = vGrab = vStagger = vKneel = vLimp = 0f;
+        System.Array.Clear(O, 0, N);
+        System.Array.Clear(Vel, 0, N);
+        springsReady = false;
+        eyesSet = shrieked = tintWasOn = false;
+        eyesDirty = true;
+        yawRate = accel = lastSpeed = 0f;
+        lastPos = transform.position;
+        lastYaw = transform.eulerAngles.y;
+        glow.enabled = false;
+        nextGroan = Time.time + Random.Range(1f, 6f);
+    }
+
+    // ------------------------------------------------------------------ budgets shared by all zombies
+    static Vector3 viewPos;
+    static int viewFrame = -1, lightFrame = -1, lightsUsed;
+    const int MaxGlowLights = 4;
+    static float groanTokens = 8f, groanTokenTime;
+
+    static Vector3 ViewerPos()
+    {
+        if (viewFrame != Time.frameCount)
+        {
+            viewFrame = Time.frameCount;
+            var cam = Camera.main;
+            viewPos = cam ? cam.transform.position : new Vector3(1e6f, 0f, 0f);
+        }
+        return viewPos;
+    }
+
+    /// <summary>Only a few telegraph point lights per frame; the eyes still glow on the rest.</summary>
+    static bool TakeGlowLight()
+    {
+        if (lightFrame != Time.frameCount) { lightFrame = Time.frameCount; lightsUsed = 0; }
+        return lightsUsed++ < MaxGlowLights;
+    }
+
+    /// <summary>Idle groans share a budget of ~6 a second across the whole horde.</summary>
+    static bool TakeGroan()
+    {
+        float now = Time.time;
+        groanTokens = Mathf.Min(8f, groanTokens + (now - groanTokenTime) * 6f);
+        groanTokenTime = now;
+        if (groanTokens < 1f) return false;
+        groanTokens -= 1f;
+        return true;
     }
 
     void OnDestroy() { if (target) target.Damaged -= OnDamaged; }
@@ -114,10 +179,27 @@ public class ZombieBody : MonoBehaviour
     void Update()
     {
         if (rig == null) return;
-        float dt = Time.deltaTime;
+        var st = target.CurrentState;
+        pendingDt += Time.deltaTime;
+
+        // A corpse that has finished falling and settling doesn't need animating.
+        if (st == RE4Target.State.Dead && lastState == st && stateT > 2.5f) return;
+
+        float d2 = (transform.position - ViewerPos()).sqrMagnitude;
+        bool shadows = d2 < 30f * 30f;
+        if (shadows != castShadows)
+        {
+            castShadows = shadows;
+            rig.skin.shadowCastingMode = shadows ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
+        farDetail = d2 > 10f * 10f;
+        int every = !rig.skin.isVisible ? 8 : d2 < 15f * 15f ? 1 : d2 < 35f * 35f ? 2 : 4;
+        if (every > 1 && (Time.frameCount + slot) % every != 0) return;
+
+        float dt = Mathf.Min(pendingDt, 0.1f);
+        pendingDt = 0f;
         t += dt;
 
-        var st = target.CurrentState;
         if (st != lastState) { lastState = st; stateT = 0f; if (st == RE4Target.State.Windup) Groan(target.IsGrabAttack ? 0.9f : 1.15f); }
         else stateT += dt;
 
@@ -137,19 +219,16 @@ public class ZombieBody : MonoBehaviour
         if (!eyesSet)
         {
             eyesSet = true;
-            if (target.sprinter)
-                for (int i = 0; i < eyeMats.Length; i++)
-                {
-                    eyeMats[i].EnableKeyword("_EMISSION");
-                    eyeEmis[i] = new Color(1f, 0.1f, 0.05f) * 2.5f; // red eyes
-                }
+            eyesDirty = true;
+            for (int i = 0; i < eyeEmis.Length; i++)
+                eyeEmis[i] = target.sprinter ? new Color(1f, 0.1f, 0.05f) * 2.5f : eyeBase[i]; // sprinters: red eyes
         }
         if (target.sprinter && target.Aggro && !shrieked) { shrieked = true; Groan(2.1f); } // shriek
 
         if (target.IsAlive && Time.time > nextGroan)
         {
             nextGroan = Time.time + Random.Range(3.5f, 8f);
-            Groan(Random.Range(0.85f, 1.05f));
+            Groan(Random.Range(0.85f, 1.05f), idle: true);
         }
 
         float a = t;
@@ -319,7 +398,7 @@ public class ZombieBody : MonoBehaviour
         if (!springsReady) { System.Array.Copy(P, O, N); springsReady = true; return; }
         // attacks and hit reactions need to read crisply: stiffen the springs while they play
         float boost = 1f + 1.6f * Mathf.Max(Mathf.Max(wSwing, wGrab), wStagger);
-        int steps = Mathf.Clamp(Mathf.CeilToInt(dt * 120f), 1, 8);
+        int steps = Mathf.Clamp(Mathf.CeilToInt(dt * 120f), 1, 12); // h stays <= 1/120 s even on LOD frames
         float h = dt / steps;
         for (int s = 0; s < steps; s++)
             for (int i = 0; i < N; i++)
@@ -352,6 +431,7 @@ public class ZombieBody : MonoBehaviour
         rig.hipB.localRotation = Quaternion.Euler(P[HpBX], 0f, P[HpBZ]);
         rig.kneeB.localRotation = Quaternion.Euler(P[KnB], 0f, 0f);
         rig.ankleB.localRotation = Quaternion.Euler(P[AnB], 0f, 0f);
+        if (farDetail) return; // fingers and eyes are too small to see from here
         for (int i = 0; i < rig.fingers.Count; i++)
             rig.fingers[i].localRotation = Quaternion.Euler(rig.fingerBase[i] + P[Curl] + Nz(1.6f, 30 + i) * 9f, 0f, rig.fingerZ[i]);
         for (int i = 0; i < rig.eyes.Count; i++)
@@ -363,28 +443,33 @@ public class ZombieBody : MonoBehaviour
     {
         Color tint = target.Tint;
         bool on = tint.a > 0.02f;
-        glow.enabled = on;
-        if (on) { glow.color = tint; glow.intensity = tint.a * 3f; }
-        for (int i = 0; i < eyeMats.Length; i++)
-            eyeMats[i].SetColor("_EmissionColor", Color.Lerp(eyeEmis[i], tint * 4f, on ? tint.a : 0f));
+        bool light = on && TakeGlowLight();
+        glow.enabled = light;
+        if (light) { glow.color = tint; glow.intensity = tint.a * 3f; }
+        if (!on && !tintWasOn && !eyesDirty) return; // eyes unchanged
+        tintWasOn = on;
+        eyesDirty = false;
+        for (int i = 0; i < eyeSubs.Length; i++)
+        {
+            rig.skin.GetPropertyBlock(mpb, eyeSubs[i]);
+            mpb.SetColor("_EmissionColor", Color.Lerp(eyeEmis[i], tint * 4f, on ? tint.a : 0f));
+            rig.skin.SetPropertyBlock(mpb, eyeSubs[i]);
+        }
     }
 
     // ------------------------------------------------------------------ effects
     void Bleed(Vector3 point, Vector3 dir, int count)
     {
-        var mat = ZombieBuilder.BloodMaterial;
         for (int i = 0; i < count; i++)
-        {
-            float s = Random.Range(0.012f, 0.03f);
-            var d = Prims.Make(PrimitiveType.Sphere, null, point, Vector3.one * s, mat, false);
-            d.name = "Blood";
-            d.AddComponent<BloodDrop>().vel = dir.normalized * Random.Range(0.5f, 2.5f) + Random.insideUnitSphere * 1.4f + Vector3.up * 0.8f;
-        }
+            BloodDrop.Spawn(point, Random.Range(0.012f, 0.03f),
+                            dir.normalized * Random.Range(0.5f, 2.5f) + Random.insideUnitSphere * 1.4f + Vector3.up * 0.8f);
     }
 
-    void Groan(float pitch)
+    void Groan(float pitch, bool idle = false)
     {
         if (!voice || !groanClip) return;
+        if ((transform.position - ViewerPos()).sqrMagnitude > voice.maxDistance * voice.maxDistance) return; // inaudible anyway
+        if (idle && !TakeGroan()) return;
         voice.pitch = pitch * Random.Range(0.92f, 1.08f);
         voice.PlayOneShot(groanClip);
     }
@@ -415,12 +500,36 @@ public class ZombieBody : MonoBehaviour
     }
 }
 
-/// <summary>Blood droplet: flies, falls, splats on the ground and fades.</summary>
+/// <summary>Blood droplet: flies, falls, splats on the ground and fades. Pooled in a fixed ring.</summary>
 public class BloodDrop : MonoBehaviour
 {
     public Vector3 vel;
     float life = 8f;
     bool landed;
+
+    // A fixed ring of drops: when it's full the oldest is reused, so a shotgun into a horde can't flood the scene.
+    const int Capacity = 400;
+    static readonly BloodDrop[] ring = new BloodDrop[Capacity];
+    static int next;
+
+    public static void Spawn(Vector3 point, float size, Vector3 velocity)
+    {
+        var d = ring[next];
+        if (!d)
+        {
+            var go = Prims.Make(PrimitiveType.Sphere, null, point, Vector3.one, ZombieBuilder.BloodMaterial, false);
+            go.name = "Blood";
+            go.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            d = ring[next] = go.AddComponent<BloodDrop>();
+        }
+        next = (next + 1) % Capacity;
+        d.transform.SetPositionAndRotation(point, Quaternion.identity);
+        d.transform.localScale = Vector3.one * size;
+        d.vel = velocity;
+        d.life = 8f;
+        d.landed = false;
+        d.gameObject.SetActive(true);
+    }
 
     void Update()
     {
@@ -431,7 +540,7 @@ public class BloodDrop : MonoBehaviour
             Vector3 from = transform.position, p = from + vel * dt;
             bool hitSurface = false;
             if (vel.y < 0f && Physics.Raycast(from, vel.normalized, out var hit, vel.magnitude * dt + 0.01f, ~(1 << 2), QueryTriggerInteraction.Ignore)
-                && hit.collider.GetComponent<TargetHitbox>() == null)
+                && !hit.collider.TryGetComponent<TargetHitbox>(out _))
             {
                 p = hit.point + hit.normal * 0.003f;
                 hitSurface = true;
@@ -448,6 +557,6 @@ public class BloodDrop : MonoBehaviour
         }
         life -= dt;
         if (life < 1f) transform.localScale *= Mathf.Max(0f, 1f - dt * 2f);
-        if (life <= 0f) Destroy(gameObject);
+        if (life <= 0f) gameObject.SetActive(false);
     }
 }

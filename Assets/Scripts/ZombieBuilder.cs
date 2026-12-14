@@ -16,6 +16,8 @@ public class ZombieRig
     public readonly List<float> fingerZ = new List<float>();      // splay (degrees about Z)
     public readonly List<Transform> eyes = new List<Transform>();
     public readonly List<Collider> hitboxes = new List<Collider>();
+    /// <summary>The whole body as one skinned mesh (one renderer instead of ~50).</summary>
+    public SkinnedMeshRenderer skin;
 }
 
 /// <summary>
@@ -740,16 +742,101 @@ public static class ZombieBuilder
         var go = new GameObject(name);
         go.transform.SetParent(parent, false);
         go.transform.localPosition = pos;
-        if (mesh.HasValue)
-        {
-            go.AddComponent<MeshFilter>().sharedMesh = mesh.Value.Item1;
-            var ids = mesh.Value.Item2;
-            var rm = new Material[ids.Length];
-            for (int i = 0; i < ids.Length; i++) rm[i] = mats[(int)ids[i]];
-            go.AddComponent<MeshRenderer>().sharedMaterials = rm;
-        }
+        if (mesh.HasValue) parts.Add((go.transform, mesh.Value));
         return go.transform;
     }
+
+    // ---------------------------------------------------------------- skinning
+    // Every part is rigid on its bone, so the body is merged into one skinned mesh with one bone per part.
+    // The bone layout is identical for every zombie, so the merged mesh is built once and shared.
+    static readonly List<(Transform bone, (Mesh, ZM[]) mesh)> parts = new List<(Transform, (Mesh, ZM[]))>();
+    static Mesh skinMesh;
+    static ZM[] skinSubs;
+    static int[] eyeSubs;
+    static readonly Dictionary<int, Material[]> skinMats = new Dictionary<int, Material[]>();
+
+    /// <summary>Submesh indices of the eye materials (for the telegraph glow).</summary>
+    public static int[] EyeSubmeshes => eyeSubs;
+
+    /// <summary>The skinned renderer's material array for a shirt variant.</summary>
+    public static Material[] SkinMaterials(int variant)
+    {
+        variant = Mathf.Abs(variant) % shirtTints.Length;
+        if (skinMats.TryGetValue(variant, out var r)) return r;
+        var mats = MatsFor(variant);
+        r = new Material[skinSubs.Length];
+        for (int i = 0; i < r.Length; i++) r[i] = mats[(int)skinSubs[i]];
+        skinMats[variant] = r;
+        return r;
+    }
+
+    static void BuildSkinMesh(Transform visual)
+    {
+        var V = new List<Vector3>(); var Nn = new List<Vector3>(); var Tg = new List<Vector4>(); var U = new List<Vector2>();
+        var W = new List<BoneWeight>();
+        var tris = new List<int>[(int)ZM.Count];
+        for (int i = 0; i < tris.Length; i++) tris[i] = new List<int>();
+        var poses = new Matrix4x4[parts.Count];
+        var vb = new List<Vector3>(); var nb = new List<Vector3>(); var tb = new List<Vector4>(); var ub = new List<Vector2>(); var ib = new List<int>();
+        for (int b = 0; b < parts.Count; b++)
+        {
+            var (bone, (mesh, ids)) = parts[b];
+            // bone -> visual space at rest pose (visual's own scale cancels out)
+            Matrix4x4 M = visual.worldToLocalMatrix * bone.localToWorldMatrix;
+            poses[b] = M.inverse;
+            int baseV = V.Count;
+            mesh.GetVertices(vb); mesh.GetNormals(nb); mesh.GetTangents(tb); mesh.GetUVs(0, ub);
+            for (int i = 0; i < vb.Count; i++)
+            {
+                V.Add(M.MultiplyPoint3x4(vb[i]));
+                Nn.Add(M.MultiplyVector(nb[i]).normalized);
+                Vector3 t = M.MultiplyVector(tb[i]).normalized;
+                Tg.Add(new Vector4(t.x, t.y, t.z, tb[i].w));
+                U.Add(i < ub.Count ? ub[i] : Vector2.zero);
+                W.Add(new BoneWeight { boneIndex0 = b, weight0 = 1f });
+            }
+            for (int s = 0; s < ids.Length; s++)
+            {
+                mesh.GetTriangles(ib, s);
+                var l = tris[(int)ids[s]];
+                for (int i = 0; i < ib.Count; i++) l.Add(ib[i] + baseV);
+            }
+        }
+        var m = new Mesh { name = "Zombie_Skinned", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+        m.SetVertices(V); m.SetNormals(Nn); m.SetTangents(Tg); m.SetUVs(0, U);
+        m.boneWeights = W.ToArray();
+        m.bindposes = poses;
+        var used = new List<ZM>(); var eyes = new List<int>();
+        for (int i = 0; i < tris.Length; i++) if (tris[i].Count > 0) used.Add((ZM)i);
+        m.subMeshCount = used.Count;
+        for (int s = 0; s < used.Count; s++)
+        {
+            m.SetTriangles(tris[(int)used[s]], s);
+            if (used[s] == ZM.Eye || used[s] == ZM.Iris) eyes.Add(s);
+        }
+        m.RecalculateBounds();
+        skinMesh = m; skinSubs = used.ToArray(); eyeSubs = eyes.ToArray();
+    }
+
+    static SkinnedMeshRenderer Skin(Transform visual, int variant)
+    {
+        if (skinMesh == null) BuildSkinMesh(visual);
+        var bones = new Transform[parts.Count];
+        for (int i = 0; i < bones.Length; i++) bones[i] = parts[i].bone;
+        var smr = visual.gameObject.AddComponent<SkinnedMeshRenderer>();
+        smr.sharedMesh = skinMesh;
+        smr.bones = bones;
+        smr.rootBone = visual;
+        smr.quality = SkinQuality.Bone1;
+        smr.updateWhenOffscreen = false;
+        // generous box: covers swings, the lunge and lying flat after a fall
+        smr.localBounds = new Bounds(new Vector3(0f, 0.6f, 0f), new Vector3(4.2f, 4.2f, 4.2f));
+        smr.sharedMaterials = SkinMaterials(variant);
+        return smr;
+    }
+
+    /// <summary>Re-dresses a pooled zombie for a new variant.</summary>
+    public static void SetVariant(ZombieRig rig, int variant) => rig.skin.sharedMaterials = SkinMaterials(variant);
 
     static void Hitbox(ZombieRig rig, RE4Target owner, Transform bone, Vector3 center, float radius, float height, bool head = false, bool leg = false)
     {
@@ -772,6 +859,7 @@ public static class ZombieBuilder
     {
         var mats = MatsFor(variant);
         var rig = new ZombieRig();
+        parts.Clear();
 
         rig.hips = Bone("Hips", visual, new Vector3(0f, 0.98f, 0f), Cached("hips", HipsMesh), mats);
         rig.spine = Bone("Spine", rig.hips, new Vector3(0f, 0.05f, 0f), Cached("torso", TorsoMesh), mats);
@@ -807,10 +895,7 @@ public static class ZombieBuilder
                     float r = 0.0085f - 0.0012f * k - (i == 3 ? 0.001f : 0f);
                     var seg = k == 0 ? p : Bone("Joint", p, new Vector3(0f, -F[i, 1] * new[] { 0.45f, 0.32f, 0.26f }[k - 1], 0f), null, mats);
                     var m = Cached($"finger{i}_{k}", mb => FingerSegMesh(mb, L, r, k == 2));
-                    seg.gameObject.AddComponent<MeshFilter>().sharedMesh = m.Item1;
-                    var rm = new Material[m.Item2.Length];
-                    for (int q = 0; q < rm.Length; q++) rm[q] = mats[(int)m.Item2[q]];
-                    seg.gameObject.AddComponent<MeshRenderer>().sharedMaterials = rm;
+                    parts.Add((seg, m));
                     rig.fingers.Add(seg);
                     rig.fingerBase.Add((new[] { 0.35f, 0.45f, 0.4f }[k] + (float)rng.NextDouble() * 0.45f - 0.15f) * Mathf.Rad2Deg);
                     rig.fingerZ.Add(0f);
@@ -842,6 +927,8 @@ public static class ZombieBuilder
         foreach (var hp in new[] { rig.hipA, rig.hipB }) Hitbox(rig, owner, hp, new Vector3(0f, -0.22f, 0f), 0.085f, 0.5f, leg: true);
         foreach (var kn in new[] { rig.kneeA, rig.kneeB }) Hitbox(rig, owner, kn, new Vector3(0f, -0.24f, 0f), 0.06f, 0.52f, leg: true);
 
+        rig.skin = Skin(visual, variant);
+        parts.Clear();
         return rig;
     }
 }

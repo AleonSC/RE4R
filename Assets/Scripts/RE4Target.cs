@@ -77,6 +77,11 @@ public class RE4Target : MonoBehaviour
     public event System.Action<bool, Vector3> Damaged;
     /// <summary>Raised once when this enemy dies.</summary>
     public event System.Action<RE4Target> Died;
+    /// <summary>
+    /// If set (and respawnOnDeath is off), called when the corpse's time is up instead of destroying it:
+    /// the object is deactivated and handed back for reuse (see ReviveAsZombie).
+    /// </summary>
+    public System.Action<RE4Target> Expired;
 
     State state = State.Active;
     float stateUntil, nextAttack;
@@ -94,6 +99,7 @@ public class RE4Target : MonoBehaviour
     Collider[] hitboxes;
     float flash, tilt, fall, armAngle;
     RE4Player player;
+    ZombieBody body;
 
     static readonly Color Telegraph = new Color(1f, 0.45f, 0.05f);
     static readonly Color GrabColor = new Color(1f, 0.08f, 0.08f);
@@ -103,6 +109,7 @@ public class RE4Target : MonoBehaviour
     {
         var root = new GameObject(chase ? "Villager" : "Dummy");
         root.transform.SetPositionAndRotation(pos, Quaternion.Euler(0f, yaw, 0f));
+        AddKinematicBody(root);
         var t = root.AddComponent<RE4Target>();
         t.chasePlayer = chase;
 
@@ -143,29 +150,73 @@ public class RE4Target : MonoBehaviour
     {
         var root = new GameObject("Zombie");
         root.transform.SetPositionAndRotation(pos, Quaternion.Euler(0f, yaw, 0f));
+        AddKinematicBody(root);
         var t = root.AddComponent<RE4Target>();
         t.chasePlayer = true;
-        t.maxHealth = 8;
         t.customBody = true;
         t.visual = new GameObject("Visual").transform;
         t.visual.SetParent(root.transform, false);
-        var rnd = new System.Random(variant * 7919 + 13);
-        t.moveSpeed *= 0.75f + 0.3f * (float)rnd.NextDouble();
-        t.visual.localScale = Vector3.one * (0.95f + 0.1f * (float)rnd.NextDouble());
-        if (sprinter)
-        {
-            t.sprinter = true;
-            t.moveSpeed = 4.9f + 0.4f * (float)rnd.NextDouble(); // just under your 5.5 m/s sprint
-            t.turnRate = 320f;
-            t.maxHealth = 5;
-            t.windupTime = 0.6f;
-            t.attackCooldown = 1.6f;
-            t.grabChance = 0.15f;
-            t.visual.localScale = Vector3.Scale(t.visual.localScale, new Vector3(0.9f, 1.03f, 0.9f)); // gaunt
-        }
+        float timeOffset = t.SetupZombie(variant, sprinter);
         var rig = ZombieBuilder.Build(t.visual, t, variant);
-        root.AddComponent<ZombieBody>().Init(t, rig, (float)rnd.NextDouble() * 50f);
+        t.body = root.AddComponent<ZombieBody>();
+        t.body.Init(t, rig, timeOffset);
         return t;
+    }
+
+    /// <summary>Per-variant zombie stats. Returns the animation time offset.</summary>
+    float SetupZombie(int variant, bool spr)
+    {
+        var rnd = new System.Random(variant * 7919 + 13);
+        maxHealth = 8;
+        moveSpeed = 0.9f * (0.75f + 0.3f * (float)rnd.NextDouble());
+        turnRate = 120f;
+        windupTime = 0.9f;
+        attackCooldown = 2.2f;
+        grabChance = 0.35f;
+        sprinter = spr;
+        visual.localScale = Vector3.one * (0.95f + 0.1f * (float)rnd.NextDouble());
+        if (spr)
+        {
+            moveSpeed = 4.9f + 0.4f * (float)rnd.NextDouble(); // just under your 5.5 m/s sprint
+            turnRate = 320f;
+            maxHealth = 5;
+            windupTime = 0.6f;
+            attackCooldown = 1.6f;
+            grabChance = 0.15f;
+            visual.localScale = Vector3.Scale(visual.localScale, new Vector3(0.9f, 1.03f, 0.9f)); // gaunt
+        }
+        return (float)rnd.NextDouble() * 50f;
+    }
+
+    /// <summary>Reuses a pooled (deactivated) zombie as a fresh one: no rebuild, no allocation spike.</summary>
+    public void ReviveAsZombie(Vector3 pos, float yaw, int variant, bool spr)
+    {
+        var rot = Quaternion.Euler(0f, yaw, 0f);
+        transform.SetPositionAndRotation(pos, rot);
+        float timeOffset = SetupZombie(variant, spr);
+        spawnPos = pos;
+        spawnRot = rot;
+        state = State.Active;
+        fall = tilt = armAngle = flash = 0f;
+        hp = maxHealth;
+        legHits = 0;
+        kneeling = vulnerable = isGrab = false;
+        Aggro = false;
+        Tint = Color.clear;
+        nextAttack = Time.time + Random.Range(0.5f, 2f);
+        visual.localRotation = Quaternion.identity;
+        if (hitboxes != null) foreach (var c in hitboxes) c.enabled = true;
+        if (body) body.Revive(variant, timeOffset);
+        gameObject.SetActive(true);
+    }
+
+    // Kinematic so the bone hitboxes that move every frame aren't treated as (expensive to move) static colliders.
+    static void AddKinematicBody(GameObject go)
+    {
+        var rb = go.AddComponent<Rigidbody>();
+        rb.isKinematic = true;
+        rb.useGravity = false;
+        rb.interpolation = RigidbodyInterpolation.None;
     }
 
     void OnEnable() => All.Add(this);
@@ -294,9 +345,12 @@ public class RE4Target : MonoBehaviour
     }
 
     /// <summary>Walk forward, sliding around walls instead of through them (no navmesh in the demo).</summary>
+    static readonly float[] StepAngles = { 0f, 45f, -45f, 90f, -90f };
+    static readonly RaycastHit[] RayBuf = new RaycastHit[16];
+
     void StepAround(Vector3 forward, float distance)
     {
-        foreach (float angle in new[] { 0f, 45f, -45f, 90f, -90f })
+        foreach (float angle in StepAngles)
         {
             Vector3 dir = Quaternion.Euler(0f, angle, 0f) * forward;
             if (Blocked(dir)) continue;
@@ -307,10 +361,61 @@ public class RE4Target : MonoBehaviour
 
     bool Blocked(Vector3 dir)
     {
-        var hits = Physics.RaycastAll(transform.position + Vector3.up * 0.6f, dir, 0.7f, ~(1 << 2), QueryTriggerInteraction.Ignore);
-        foreach (var h in hits)
-            if (!h.collider.GetComponent<TargetHitbox>()) return true; // a wall, not an enemy body part
+        int n = Physics.RaycastNonAlloc(transform.position + Vector3.up * 0.6f, dir, RayBuf, 0.7f, ~(1 << 2), QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < n; i++)
+            if (!RayBuf[i].collider.TryGetComponent<TargetHitbox>(out _)) return true; // a wall, not an enemy body part
         return false;
+    }
+
+    // ------------------------------------------------------------------ crowd separation
+    // Zombies walk through each other's hitboxes, so without this a horde collapses into one blob.
+    // A spatial hash (1 m cells, rebuilt once per frame) keeps it O(n).
+    const float SepRadius = 0.65f;
+    static readonly Dictionary<int, List<RE4Target>> grid = new Dictionary<int, List<RE4Target>>();
+    static int gridFrame = -1;
+
+    static int CellKey(int x, int z) => x * 73856093 ^ z * 19349663;
+
+    static void BuildGrid()
+    {
+        if (gridFrame == Time.frameCount) return;
+        gridFrame = Time.frameCount;
+        if (grid.Count > 4096) grid.Clear(); // keep the table from growing as the horde roams
+        foreach (var l in grid.Values) l.Clear();
+        foreach (var t in All)
+        {
+            if (!t.IsAlive || t.state == State.Knockdown) continue;
+            Vector3 p = t.transform.position;
+            int k = CellKey(Mathf.FloorToInt(p.x), Mathf.FloorToInt(p.z));
+            if (!grid.TryGetValue(k, out var l)) grid[k] = l = new List<RE4Target>();
+            l.Add(t);
+        }
+    }
+
+    Vector3 Separation()
+    {
+        BuildGrid();
+        Vector3 p = transform.position, push = Vector3.zero;
+        int cx = Mathf.FloorToInt(p.x), cz = Mathf.FloorToInt(p.z);
+        for (int dx = -1; dx <= 1; dx++)
+            for (int dz = -1; dz <= 1; dz++)
+            {
+                if (!grid.TryGetValue(CellKey(cx + dx, cz + dz), out var l)) continue;
+                for (int i = 0; i < l.Count; i++)
+                {
+                    var o = l[i];
+                    if (o == this) continue;
+                    Vector3 d = p - o.transform.position;
+                    if (Mathf.Abs(d.y) > 1.5f) continue;
+                    d.y = 0f;
+                    float sq = d.sqrMagnitude;
+                    if (sq >= SepRadius * SepRadius) continue;
+                    if (sq < 1e-6f) { float a = GetInstanceID() * 2.39996f; d = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * 1e-3f; sq = 1e-6f; }
+                    float dist = Mathf.Sqrt(sq);
+                    push += d / dist * ((SepRadius - dist) / SepRadius);
+                }
+            }
+        return push;
     }
 
     /// <summary>Can't hit a player standing on a rooftop.</summary>
@@ -428,9 +533,20 @@ public class RE4Target : MonoBehaviour
                 if (now >= stateUntil)
                 {
                     if (respawnOnDeath) Respawn();
+                    else if (Expired != null) { gameObject.SetActive(false); Expired(this); }
                     else Destroy(gameObject);
                 }
                 break;
+        }
+
+        if (chasePlayer && state != State.Dead && state != State.Knockdown)
+        {
+            Vector3 push = Separation();
+            if (push.sqrMagnitude > 1e-4f)
+            {
+                Vector3 step = Vector3.ClampMagnitude(push * 2.5f * dt, 0.05f);
+                if (!Blocked(step.normalized)) transform.position += step;
+            }
         }
 
         // ---- visuals ----

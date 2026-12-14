@@ -4,7 +4,9 @@ using UnityEngine;
 /// <summary>
 /// Endless zombie spawner. Keeps a horde coming at the player forever:
 /// zombies appear on open ground 18–32 m away, preferably behind or beside you, and head straight for you.
-/// The max alive is set by the "Max zombies" slider in the pause menu (1–500, saved); spawn rate ramps up over time. Spawned bodies are cleared a few seconds after death.
+/// The max is set by the "Max zombies" slider in the pause menu (1–500, saved) and counts corpses still lying around,
+/// so the scene never holds more bodies than that; spawn rate ramps up over time. Corpses are cleared a few seconds
+/// after death and the zombie is pooled and reused for the next spawn instead of being rebuilt.
 /// Shows alive / kills / wave in the top-right corner.
 /// </summary>
 public class RE4ZombieSpawner : MonoBehaviour
@@ -43,6 +45,9 @@ public class RE4ZombieSpawner : MonoBehaviour
     public int Wave => 1 + Mathf.FloorToInt((Time.time - startTime) / waveLength);
 
     readonly List<RE4Target> alive = new List<RE4Target>();
+    readonly List<RE4Target> bodies = new List<RE4Target>();   // everything spawned that's still in the scene (alive + corpses)
+    readonly Stack<RE4Target> pool = new Stack<RE4Target>();
+    System.Action<RE4Target> onDied, onExpired;
     RE4Player player;
     float startTime, nextSpawn;
     int variant = 100;
@@ -57,6 +62,8 @@ public class RE4ZombieSpawner : MonoBehaviour
 #endif
         startTime = Time.time;
         nextSpawn = Time.time + 2f;
+        onDied = _ => Kills++;
+        onExpired = z => { bodies.Remove(z); pool.Push(z); };
     }
 
     int MaxAlive => MaxZombies;
@@ -67,9 +74,12 @@ public class RE4ZombieSpawner : MonoBehaviour
     void Update()
     {
         if (!player) return;
-        alive.RemoveAll(z => z == null || !z.IsAlive);
+        for (int i = alive.Count - 1; i >= 0; i--)
+            if (alive[i] == null || !alive[i].IsAlive) alive.RemoveAt(i);
+        for (int i = bodies.Count - 1; i >= 0; i--)
+            if (bodies[i] == null) bodies.RemoveAt(i);
 
-        if (Time.time < nextSpawn || alive.Count >= MaxAlive) return;
+        if (Time.time < nextSpawn || bodies.Count >= MaxAlive) return;
         nextSpawn = Time.time + Interval;
         if (FindSpawnPoint(out Vector3 pos)) Spawn(pos);
     }
@@ -115,12 +125,20 @@ public class RE4ZombieSpawner : MonoBehaviour
 
         bool sprinter = Wave >= sprinterFromWave &&
             Random.value < Mathf.Min(sprinterChanceMax, sprinterChance + sprinterChancePerWave * (Wave - sprinterFromWave));
-        var z = RE4Target.CreateZombie(pos, yaw, variant++, sprinter);
+        RE4Target z = null;
+        while (pool.Count > 0 && !z) z = pool.Pop();
+        if (z) z.ReviveAsZombie(pos, yaw, variant++, sprinter);
+        else
+        {
+            z = RE4Target.CreateZombie(pos, yaw, variant++, sprinter);
+            z.Died += onDied;
+            z.Expired = onExpired;
+        }
         z.aggroRange = maxDistance + 30f; // they know where you are
         z.respawnOnDeath = false;
         z.respawnDelay = corpseTime;
-        z.Died += _ => Kills++;
         alive.Add(z);
+        bodies.Add(z);
     }
 
     void OnGUI()
