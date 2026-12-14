@@ -54,12 +54,12 @@ public class RE4Parkour : MonoBehaviour
     public float vaultTime = 0.45f;
 
     [Header("Vault Launch")]
-    public float vaultLaunchSpeed = 13f;
-    public float vaultLaunchUp = 5f;
+    public float vaultLaunchSpeed = 18f;
+    public float vaultLaunchUp = 6.5f;
     [Tooltip("Press Space this long after a vault ends and it still launches.")]
     public float vaultLaunchWindow = 0.2f;
     [Tooltip("How fast the launch speed bleeds off in the air (1/s).")]
-    public float vaultLaunchDrag = 0.5f;
+    public float vaultLaunchDrag = 0.25f;
 
     [Header("Vertical Wall Run")]
     public float wallClimbSpeed = 7.5f;
