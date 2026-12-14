@@ -289,7 +289,7 @@ public static class RE4CityBlock
         }
 
         // Rooftop clutter: AC unit, vent, and a water tank on the taller ones
-        Box(x + w * 0.25f, s + d * 0.3f, 2f, 1.5f, 1.2f, unit, h);
+        AcUnit(x + w * 0.25f, s + d * 0.3f, h);
         RoofVent(x + w * 0.65f, s + d * 0.6f, h);
         if (h >= 12f) Box(x + w * 0.5f, s + d * 0.2f, 2.5f, 2.5f, 2.5f, water, h + 0.6f);
         // Parapet on the street edge
@@ -512,8 +512,8 @@ public static class RE4CityBlock
             RE4Buildings.Drainpipe(true, 10f, true, xs[i] + 0.2f, 12f);
             RE4Buildings.Drainpipe(true, 28.75f, false, xs[i] + 0.2f, 12f);
             // Rooftop AC units: cover for the rooftop fight
-            Box(xs[i] + 4f, 14f, 2f, 1.5f, 1.2f, unit, 12f);
-            Box(xs[i] + ws[i] - 7f, 22f, 2f, 1.5f, 1.2f, unit, 12f);
+            AcUnit(xs[i] + 4f, 14f, 12f);
+            AcUnit(xs[i] + ws[i] - 7f, 22f, 12f);
         }
 
         // B2 water tower (grapple G2)
@@ -524,6 +524,67 @@ public static class RE4CityBlock
         // Fire-escape stack in the wall-run alley: 2.2 m steps up to the B3 roof
         for (int i = 0; i < 5; i++)
             FireEscapeStep(95.5f, 26f - i * 1.5f, 2.2f * (i + 1), 1f, 0f, 0f, 1f);
+    }
+
+    /// <summary>
+    /// 2 x 1.5 m rooftop AC condenser at (x, s) on a roof at height y. Same 1.2 m collider as before (hidden,
+    /// still cover); drawn as a cabinet on steel skids with finned coil sides, a spinning top fan behind a grille,
+    /// an access panel and refrigerant lines running into the roof.
+    /// </summary>
+    static void AcUnit(float x, float s, float y)
+    {
+        const float W = 2f, D = 1.5f, H = 1.2f;
+        Box(x, s, W, D, H, unit, y).GetComponent<Renderer>().enabled = false;
+
+        // Skids and cabinet
+        Box(x + 0.05f, s + 0.15f, W - 0.1f, 0.12f, 0.12f, steel, y, false);
+        Box(x + 0.05f, s + D - 0.27f, W - 0.1f, 0.12f, 0.12f, steel, y, false);
+        Box(x + 0.05f, s + 0.05f, W - 0.1f, D - 0.1f, 0.1f, unit, y + 0.12f, false);   // base pan
+        Box(x + 0.1f, s + 0.1f, W - 0.2f, D - 0.2f, 0.88f, dark, y + 0.22f, false);    // coil core
+        foreach (var (cx, cs) in new[] { (x + 0.05f, s + 0.05f), (x + W - 0.15f, s + 0.05f), (x + 0.05f, s + D - 0.15f), (x + W - 0.15f, s + D - 0.15f) })
+            Box(cx, cs, 0.1f, 0.1f, 0.88f, unit, y + 0.22f, false);                      // corner posts
+        Box(x + 0.05f, s + 0.05f, W - 0.1f, D - 0.1f, 0.1f, unit, y + 1.1f, false);     // lid
+
+        // Coil fins on the long sides
+        for (int k = 0; k < 14; k++)
+        {
+            float fx = x + 0.22f + k * (W - 0.44f) / 13f;
+            Box(fx, s + 0.08f, 0.025f, 0.04f, 0.84f, steel, y + 0.24f, false);
+            Box(fx, s + D - 0.12f, 0.025f, 0.04f, 0.84f, steel, y + 0.24f, false);
+        }
+        // Access panel + louvres on one short end, a plain panel on the other
+        Box(x + 0.05f, s + 0.12f, 0.06f, D - 0.24f, 0.86f, unit, y + 0.23f, false);
+        for (int k = 0; k < 3; k++)
+            Box(x + 0.03f, s + 0.4f, 0.03f, D - 0.8f, 0.03f, dark, y + 0.75f + k * 0.08f, false);
+        Box(x + W - 0.11f, s + 0.12f, 0.06f, D - 0.24f, 0.86f, unit, y + 0.23f, false);
+
+        // Fan: dark well in the lid, guard ring + bars, spinning blades
+        var c = P(x + W * 0.5f, s + D * 0.5f, y + H);
+        Prims.Make(PrimitiveType.Cylinder, null, c + Vector3.up * 0.003f, new Vector3(1.15f, 0.003f, 1.15f), dark, false).name = "CityBlock";
+        var fan = new GameObject("CityBlock").transform;
+        fan.position = c + Vector3.up * 0.03f;
+        for (int k = 0; k < 3; k++)
+            Prims.Make(PrimitiveType.Cube, fan, Vector3.zero, new Vector3(1f, 0.015f, 0.2f), steel, false,
+                       Quaternion.Euler(0f, k * 60f, 0f) * Quaternion.Euler(18f, 0f, 0f));
+        Prims.Make(PrimitiveType.Cylinder, fan, Vector3.zero, new Vector3(0.18f, 0.03f, 0.18f), dark, false);
+        fan.gameObject.AddComponent<RE4Spin>().degreesPerSecond = 540f;
+        for (int k = 0; k < 24; k++)
+        {
+            var rot = Quaternion.Euler(0f, k * 15f, 0f);
+            Prims.Make(PrimitiveType.Cube, null, c + Vector3.up * 0.07f + rot * (Vector3.forward * 0.58f),
+                       new Vector3(0.16f, 0.025f, 0.025f), steel, false, rot).name = "CityBlock";
+        }
+        for (int k = 0; k < 2; k++)
+            Prims.Make(PrimitiveType.Cube, null, c + Vector3.up * 0.08f, new Vector3(1.16f, 0.02f, 0.025f), steel, false,
+                       Quaternion.Euler(0f, 45f + k * 90f, 0f)).name = "CityBlock";
+
+        // Refrigerant lines out of the access end, down into the roof
+        var copper = Prims.Lit(new Color(0.72f, 0.42f, 0.22f));
+        foreach (float o in new[] { 0.55f, 0.7f })
+        {
+            Box(x - 0.35f, s + o, 0.33f, 0.05f, 0.05f, copper, y + 0.4f, false);
+            Box(x - 0.35f, s + o, 0.05f, 0.05f, 0.42f, copper, y, false);
+        }
     }
 
     /// <summary>

@@ -653,8 +653,8 @@ public class RE4Gun : MonoBehaviour
         else if (kind == Kind.RocketLauncher)
         {
             shotSfx = Sfx.RocketLaunch();
-            reloadStartSfx = Sfx.MagOut(0.6f);
-            reloadEndSfx = Sfx.MagIn(0.6f);
+            reloadStartSfx = Sfx.RocketLoad(reloadTime); // timed to the rocket appearing in the tube
+            reloadEndSfx = Sfx.RocketArm();
         }
         else if (kind == Kind.BoltThrower)
         {

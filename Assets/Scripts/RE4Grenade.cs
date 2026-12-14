@@ -20,7 +20,7 @@ public class RE4Grenade : MonoBehaviour
     public static readonly RE4Explosion.Settings Blast = new RE4Explosion.Settings
     {
         radius = 5.5f, knockdownRadius = 3.5f, maxDamage = 15f, minDamage = 4f,
-        selfDamage = 45, selfRadius = 4f, force = 22f, noise = 70f, fxScale = 1.4f,
+        selfDamage = 45, selfRadius = 4f, force = 22f, noise = 70f, fxScale = 1.2f, // <= 1.2: regular boom, not the rocket's
     };
 
     static Material bodyMat, metalMat, fuseMat;
