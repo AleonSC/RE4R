@@ -335,6 +335,8 @@ public static class RE4CityBlock
         // Clock faces (decor)
         Box(15f, 24.95f, 5f, 0.15f, 5f, glass, 16f, false);
         Box(24.95f, 15f, 0.15f, 5f, 5f, glass, 16f, false);
+        // Updraft vent at the tower's foot: paraglide in and ride it up past the roof.
+        RE4Updraft.Create(P(17.5f, 31f, 0.15f), 2.5f, 32f);
     }
 
     // ------------------------------------------------------------------ B: tenements (12 m, 3 m gaps)
@@ -399,6 +401,9 @@ public static class RE4CityBlock
         Box(29f, 40.75f, 5.5f, 1.5f, 1.1f, mid2);
         Box(10.5f, 59.5f, 6.5f, 1.5f, 1.1f, mid2);
         Box(29.5f, 55.75f, 1.5f, 5.5f, 1.1f, mid2);
+
+        // Updraft by the market hall's west wall: open the glider (Space) and ride it up to the roofs
+        RE4Updraft.Create(P(33f, 48f), 2.5f, 18f);
     }
 
     // ------------------------------------------------------------------ C: market hall (8 m, hollow)

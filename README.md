@@ -43,6 +43,7 @@ Defaults listed; every key except Esc can be rebound.
 - Reticle starts wide and **focuses** while you hold still; moving, turning and firing widen it. Shots land randomly inside the circle. It turns red when fully focused.
 - Laser sight with a wobbling dot, camera recoil, 10-round mag.
 - Headshots stagger targets; body shots flinch.
+- **Leg shots**: two hits to the legs (one from the sniper) drop an enemy to one knee for 2.2 s, open for a kick. Leg shots don't break a windup's super armor.
 
 ## Shotgun (W-870 style)
 - Pump action (~1 shot/s), 5 shells, reloads one shell at a time — aim to interrupt the reload.
@@ -77,6 +78,7 @@ Built from the level design mockup, 125 × 90 m. This is the whole map: you spaw
 - **Shortcut:** from Canal Road climb dumpster → crate → shop roofs, grapple the market hall lantern (G3), then the B2 water tower (G2).
 - **Construction site:** container stairs (2.2 / 4.4 / 6.6 m) and a crane jib (G4) to swing from.
 - Grapple: aim at a ledge (yellow marker) and tap **E** to zip up and mantle over it. Aim at a beam / underside (green marker) and hold **E** to swing; release to fly off, **Space** to jump off.
+- Paraglider: in the air (2.5 m+ up), press **Space** to open it. Look to steer, **W** dive, **S** slow, **A/D** drift. Updraft vents (faint rising rings) lift you: one at the clock tower's foot, one in the plaza by the market hall's west arches. **Space** / crouch stows it; push forward into a ledge to grab it.
 - Enemies slide around walls instead of walking through them.
 
 ## Parkour (Dying Light 2 style)
@@ -111,8 +113,10 @@ All tuning values are public fields on `RE4Player`, `RE4Gun`, `RE4Knife` and `RE
 The villagers wear a detailed zombie body that `ZombieBuilder` generates entirely in code: lathed limbs, a sculpted head with sunken clouded eyes, rotted nose, teeth, hinged jaw and patchy hair, exposed ribs and forearm bone, a torn plaid shirt with real holes in the mesh, jeans and boots, plus painted skin/cloth textures with normal maps. Meshes and materials are built once and shared.
 
 `ZombieBody` animates it from the `RE4Target` AI (same combat rules as above):
-- Shambling walk with a dragged leg, idle sway and twitches, chewing jaw.
+- Loose, spring-driven joints: limbs lag, overshoot and settle; hits ripple through the body; it leans into turns with the head trailing.
+- Shambling walk with a dragged leg and floppy arms, organic (noise-based) idle sway and twitches, chewing jaw.
 - Swing windup: arms rear back overhead, eyes and body glow **orange**. Grab windup: hunches and reaches out low, glowing **red**.
+- Leg shots: drops to one knee, hunched forward, glowing **yellow** (kickable).
 - Stagger: head snaps back, arms flail; glows **yellow** when open for a kick. Knockdown / death: falls back and goes limp.
 - Blood spray that splats on the ground, synthesised groans (no audio assets).
 

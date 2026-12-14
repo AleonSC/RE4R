@@ -50,6 +50,9 @@ public class RE4Target : MonoBehaviour
     public float parryStagger = 0.8f;
     public float perfectParryStagger = 2.2f;
     public float knockdownTime = 2f;
+    [Tooltip("Leg hits (bullets) that drop the enemy to one knee, open for a kick. Hits of 3+ damage count double.")]
+    public int legShotsToKneel = 2;
+    public float kneelTime = 2.2f;
 
     public bool IsAlive => state != State.Dead;
     /// <summary>True when a melee kick prompt should appear.</summary>
@@ -60,6 +63,8 @@ public class RE4Target : MonoBehaviour
     public State CurrentState => state;
     public bool IsGrabAttack => isGrab;
     public bool IsOpen => vulnerable;
+    /// <summary>Down on one knee after leg shots (a Stagger that is open for a kick).</summary>
+    public bool IsKneeling => state == State.Stagger && kneeling;
     public float WindupProgress => state == State.Windup ? Mathf.Clamp01(1f - (stateUntil - Time.time) / currentWindup) : 0f;
     /// <summary>Telegraph colour (orange = swing, red = grab, yellow = open); alpha is strength.</summary>
     public Color Tint { get; private set; }
@@ -70,7 +75,8 @@ public class RE4Target : MonoBehaviour
 
     State state = State.Active;
     float stateUntil, nextAttack;
-    bool vulnerable, isGrab;
+    bool vulnerable, isGrab, kneeling;
+    int legHits;
     float currentWindup = 1f;
     int hp;
     Vector3 spawnPos;
@@ -171,7 +177,7 @@ public class RE4Target : MonoBehaviour
 
     // ------------------------------------------------------------------ damage
 
-    public void TakeHit(int damage, bool head, Vector3 dir, HitType type = HitType.Bullet)
+    public void TakeHit(int damage, bool head, Vector3 dir, HitType type = HitType.Bullet, bool leg = false)
     {
         if (!IsAlive) return;
         hp -= damage;
@@ -188,6 +194,13 @@ public class RE4Target : MonoBehaviour
         }
         else if (state != State.Windup) // super armor while winding up: you need a headshot or a parry
         {
+            if (leg && !IsKneeling && (legHits += damage >= 3 ? 2 : 1) >= legShotsToKneel)
+            {
+                legHits = 0;
+                Stagger(kneelTime, true); // RE4-style: shot in the leg, drops to a knee, open for a kick
+                kneeling = true;
+                return;
+            }
             if (state == State.Stagger) stateUntil = Mathf.Max(stateUntil, Time.time + flinchTime * 0.5f);
             else Stagger(flinchTime, false);
             transform.position += flat * (type == HitType.Knife ? 0.12f : 0.08f);
@@ -232,6 +245,7 @@ public class RE4Target : MonoBehaviour
         state = State.Stagger;
         stateUntil = Time.time + time;
         vulnerable = open;
+        kneeling = false;
     }
 
     void Die()
@@ -248,6 +262,8 @@ public class RE4Target : MonoBehaviour
         state = State.Active;
         fall = tilt = armAngle = 0f;
         hp = maxHealth;
+        legHits = 0;
+        kneeling = false;
         nextAttack = Time.time + 1.5f;
         transform.SetPositionAndRotation(spawnPos, spawnRot);
         foreach (var c in hitboxes) c.enabled = true;
@@ -367,11 +383,11 @@ public class RE4Target : MonoBehaviour
                 break;
 
             case State.Stagger:
-                tiltTarget = vulnerable ? 28f : 10f;
+                tiltTarget = kneeling ? -8f : vulnerable ? 28f : 10f;
                 if (vulnerable)
                 {
                     armTarget = -40f;
-                    sway = Mathf.Sin(now * 12f) * 6f;
+                    sway = kneeling ? 0f : Mathf.Sin(now * 12f) * 6f;
                     tint = OpenColor;
                     tint.a = 0.25f + 0.2f * Mathf.Sin(now * 10f);
                 }

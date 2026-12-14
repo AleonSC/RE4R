@@ -5,4 +5,5 @@ public class TargetHitbox : MonoBehaviour
 {
     public RE4Target owner;
     public bool isHead;
+    public bool isLeg;
 }

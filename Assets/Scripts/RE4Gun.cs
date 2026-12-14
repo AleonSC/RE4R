@@ -624,7 +624,7 @@ public class RE4Gun : MonoBehaviour
         pumpPending = pumpClip != null;
 
         // Per-target pellet tally so a shotgun blast is resolved as one hit.
-        var tally = new Dictionary<RE4Target, (float dmg, int count, bool head, float dist)>();
+        var tally = new Dictionary<RE4Target, (float dmg, int count, bool head, bool leg, float dist)>();
 
         for (int i = 0; i < pellets; i++)
         {
@@ -648,6 +648,7 @@ public class RE4Gun : MonoBehaviour
                     e.dmg += (box.isHead ? headDamage : bodyDamage) * fall;
                     e.count++;
                     e.head |= box.isHead;
+                    e.leg |= box.isLeg;
                     e.dist = hit.distance;
                     tally[box.owner] = e;
                     SpawnSpark(hit.point, new Color(0.6f, 0.05f, 0.05f), sparkSize);
@@ -675,7 +676,7 @@ public class RE4Gun : MonoBehaviour
                 tgt.Knockdown(flatFwd, dmg); // point-blank: blown off their feet
             else
             {
-                tgt.TakeHit(dmg, e.head, flatFwd);
+                tgt.TakeHit(dmg, e.head, flatFwd, RE4Target.HitType.Bullet, e.leg && !e.head);
                 if (staggerPellets > 0 && e.count >= staggerPellets) tgt.HeavyStagger(flatFwd); // open for a kick
             }
         }

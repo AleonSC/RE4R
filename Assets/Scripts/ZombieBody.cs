@@ -22,15 +22,29 @@ public class ZombieBody : MonoBehaviour
 
     RE4Target.State lastState;
     float t, phase, stateT, flinch, nextGroan;
-    float wWalk, wSwing, wGrab, wStagger, wLimp;
+    float wWalk, wSwing, wGrab, wStagger, wKneel, wLimp;
+    float vWalk, vSwing, vGrab, vStagger, vKneel, vLimp;
     Vector3 lastPos;
     readonly float[] P = new float[N], Q = new float[N];
+    // Springs between the target pose (P) and what is shown (O): limbs lag, overshoot and settle
+    // instead of snapping, which gives follow-through and a loose, floppy feel.
+    readonly float[] O = new float[N], Vel = new float[N];
+    bool springsReady;
+    float seed, lastYaw, yawRate, accel, lastSpeed;
+    // per-channel spring frequency (Hz) and damping ratio: core stiff, extremities floppy
+    static readonly float[] Hz = { 6f, 4f, 4f, 3.5f, 3.5f, 3.5f, 3f, 3f, 3.2f, 3.2f, 3.2f, 5f,
+                                   2.4f, 2.4f, 2.4f, 2.8f, 3.2f, 2.4f, 2.4f, 2.4f, 2.8f, 3.2f,
+                                   9f, 9f, 9f, 9f, 9f, 9f, 9f, 9f, 3.5f };
+    static readonly float[] Zeta = { 0.85f, 0.7f, 0.7f, 0.65f, 0.65f, 0.65f, 0.5f, 0.5f, 0.45f, 0.45f, 0.45f, 0.4f,
+                                     0.42f, 0.5f, 0.5f, 0.4f, 0.35f, 0.42f, 0.5f, 0.5f, 0.4f, 0.35f,
+                                     0.9f, 0.9f, 0.9f, 0.9f, 0.9f, 0.9f, 0.9f, 0.9f, 0.45f };
 
     public void Init(RE4Target owner, ZombieRig bones, float timeOffset)
     {
         target = owner;
         rig = bones;
         t = timeOffset;
+        seed = timeOffset * 13.7f;
         target.Damaged += OnDamaged;
 
         // per-zombie eye materials so the telegraph colour can light up the eyes
@@ -70,6 +84,13 @@ public class ZombieBody : MonoBehaviour
 
     void OnDamaged(bool head, Vector3 dir)
     {
+        // kick the springs so the hit visibly travels through the body
+        float side = Vector3.Dot(dir, transform.right) >= 0f ? 1f : -1f;
+        Vel[SpX] -= head ? 120f : 260f; Vel[SpZ] -= side * Random.Range(60f, 160f);
+        Vel[NkX] -= head ? 380f : 120f; Vel[HdX] -= head ? 650f : 180f; Vel[HdY] += Random.Range(-200f, 200f);
+        Vel[ShAX] += Random.Range(150f, 380f); Vel[ShBX] += Random.Range(150f, 380f);
+        Vel[ElA] -= Random.Range(100f, 300f); Vel[ElB] -= Random.Range(100f, 300f);
+        Vel[Jaw] += 250f; Vel[HipsY] -= 0.25f;
         var at = head ? rig.head.position : rig.spine.TransformPoint(new Vector3(0f, 0.3f, 0.12f));
         Bleed(at, dir, head ? 14 : 8);
         if (!head) flinch = 1f;
@@ -79,7 +100,14 @@ public class ZombieBody : MonoBehaviour
     // ------------------------------------------------------------------ animation
     static float Ease(float x) { x = Mathf.Clamp01(x); return x * x * (3f - 2f * x); }
     static void Blend(float[] a, float[] b, float w) { for (int i = 0; i < N; i++) a[i] = Mathf.Lerp(a[i], b[i], w); }
-    static float W(float w, bool on, float up, float down, float dt) => Mathf.MoveTowards(w, on ? 1f : 0f, dt * (on ? up : down));
+    // blend weights ease in and out (critically damped) rather than ramping linearly
+    static float W(ref float w, ref float v, bool on, float up, float down, float dt)
+    {
+        w = Mathf.Clamp01(Mathf.SmoothDamp(w, on ? 1f : 0f, ref v, 1.6f / (on ? up : down), Mathf.Infinity, dt));
+        return w;
+    }
+    /// <summary>Smooth organic wobble in [-1, 1].</summary>
+    float Nz(float freq, float ch) => (Mathf.PerlinNoise(t * freq + seed, ch * 7.31f) - 0.5f) * 2f;
 
     void Update()
     {
@@ -94,6 +122,11 @@ public class ZombieBody : MonoBehaviour
         Vector3 d = transform.position - lastPos; d.y = 0f;
         float speed = dt > 0f ? d.magnitude / dt : 0f;
         lastPos = transform.position;
+        float yaw = transform.eulerAngles.y;
+        yawRate = Mathf.Lerp(yawRate, dt > 0f ? Mathf.DeltaAngle(lastYaw, yaw) / dt : 0f, 1f - Mathf.Exp(-10f * dt));
+        lastYaw = yaw;
+        accel = Mathf.Lerp(accel, dt > 0f ? (speed - lastSpeed) / dt : 0f, 1f - Mathf.Exp(-8f * dt));
+        lastSpeed = speed;
         bool walking = st == RE4Target.State.Active && speed > 0.15f && speed < 3f;
         if (walking) phase += dt * (2.2f + speed * 3.2f);
 
@@ -118,9 +151,16 @@ public class ZombieBody : MonoBehaviour
         P[HpAX] = -7f; P[HpAZ] = 2.3f; P[KnA] = 11.5f; P[AnA] = -4.6f;
         P[HpBX] = 7f; P[HpBZ] = -2.9f; P[KnB] = 5.7f; P[AnB] = -12.6f;
         P[Curl] = 0f;
+        P[SpX] += Nz(0.35f, 1) * 4f; P[SpZ] += Nz(0.3f, 2) * 4f; P[SpY] += Nz(0.25f, 3) * 5f;
+        P[NkX] += Nz(0.5f, 4) * 5f; P[NkZ] += Nz(0.4f, 5) * 7f;
+        P[HdX] += Nz(0.7f, 6) * 6f; P[HdY] += Nz(0.45f, 7) * 14f; P[HdZ] += Nz(0.6f, 8) * 6f;
+        P[ShAX] += Nz(0.5f, 9) * 8f; P[ShAZ] += Nz(0.4f, 10) * 5f; P[ElA] += Nz(0.6f, 11) * 8f; P[HaA] += Nz(0.8f, 12) * 10f;
+        P[ShBX] += Nz(0.5f, 13) * 8f; P[ShBZ] += Nz(0.4f, 14) * 5f; P[ElB] += Nz(0.6f, 15) * 8f; P[HaB] += Nz(0.8f, 16) * 10f;
+        P[Jaw] += Nz(1.2f, 17) * 5f; P[Curl] += Nz(0.9f, 18) * 10f;
+        P[HipsZ] += Nz(0.3f, 19) * 2f; P[HipsYaw] += Nz(0.25f, 20) * 3f;
 
         // shambling walk with a dragged left leg
-        wWalk = W(wWalk, walking, 3f, 3f, dt);
+        W(ref wWalk, ref vWalk, walking, 3f, 3f, dt);
         if (wWalk > 0f)
         {
             System.Array.Copy(P, Q, N);
@@ -129,15 +169,19 @@ public class ZombieBody : MonoBehaviour
             Q[HipsYaw] += sp * 6f; Q[HipsZ] += sp * 4f; Q[SpY] -= sp * 7f; Q[SpX] += 6f;
             Q[HpAX] = -24f * sp; Q[KnA] = 8f + 38f * Mathf.Max(0f, cp); Q[AnA] = -(Q[HpAX] + Q[KnA]) * 0.6f;
             Q[HpBX] = 16f * sp; Q[KnB] = 6f + 16f * Mathf.Max(0f, -cp); Q[AnB] = -(Q[HpBX] + Q[KnB]) * 0.4f - 12f;
-            Q[ShAX] += Mathf.Sin(ph * 2f) * 4f; Q[ShBX] += Mathf.Sin(ph * 2f + 1f) * 4f;
-            Q[NkZ] += sp * 4f;
+            Q[ShAX] += sp * 9f + Mathf.Sin(ph * 2f) * 4f; Q[ShBX] -= sp * 9f - Mathf.Sin(ph * 2f + 1f) * 4f;
+            Q[ShAZ] += Mathf.Max(0f, -sp) * 6f; Q[ShBZ] -= Mathf.Max(0f, sp) * 6f;
+            Q[ElA] += Mathf.Cos(ph * 2f) * 6f; Q[ElB] += Mathf.Cos(ph * 2f + 0.7f) * 6f;
+            Q[SpZ] -= sp * 5f; Q[SpX] += Mathf.Abs(sp) * 3f;
+            Q[NkZ] += sp * 5f; Q[NkX] += Mathf.Cos(2f * ph) * 3f; Q[HdX] -= Mathf.Cos(2f * ph) * 4f;
+            Q[Jaw] += Mathf.Abs(sp) * 6f;
             Blend(P, Q, wWalk);
         }
 
         // overhead swing: arms rear back during the windup (parry cue), slam down on the strike
         bool swingWindup = st == RE4Target.State.Windup && !target.IsGrabAttack;
         bool swingRecover = st == RE4Target.State.Recover && !target.IsGrabAttack;
-        wSwing = W(wSwing, swingWindup || swingRecover, 6f, 3f, dt);
+        W(ref wSwing, ref vSwing, swingWindup || swingRecover, 6f, 3f, dt);
         if (wSwing > 0f)
         {
             System.Array.Copy(P, Q, N);
@@ -156,7 +200,7 @@ public class ZombieBody : MonoBehaviour
         // grab: hunch and reach out low with clawing hands, then lunge
         bool grabWindup = st == RE4Target.State.Windup && target.IsGrabAttack;
         bool grabRecover = st == RE4Target.State.Recover && target.IsGrabAttack;
-        wGrab = W(wGrab, grabWindup || grabRecover, 6f, 2.5f, dt);
+        W(ref wGrab, ref vGrab, grabWindup || grabRecover, 6f, 2.5f, dt);
         if (wGrab > 0f)
         {
             System.Array.Copy(P, Q, N);
@@ -174,9 +218,9 @@ public class ZombieBody : MonoBehaviour
         }
 
         // stagger (headshot / parry): head snaps back, arms flail; when open for a kick it reels on its heels
-        bool stag = st == RE4Target.State.Stagger;
+        bool stag = st == RE4Target.State.Stagger && !target.IsKneeling;
         float stagAmt = target.IsOpen ? 1f : 0.35f;
-        wStagger = W(wStagger, stag, 9f, 3f, dt);
+        W(ref wStagger, ref vStagger, stag, 9f, 3f, dt);
         if (wStagger > 0f)
         {
             System.Array.Copy(P, Q, N);
@@ -189,9 +233,24 @@ public class ZombieBody : MonoBehaviour
             Blend(P, Q, wStagger * stagAmt);
         }
 
+        // leg shot: drop to one knee, clutching forward, open for a kick
+        bool kneel = target.IsKneeling;
+        W(ref wKneel, ref vKneel, kneel, 7f, 2.5f, dt);
+        if (wKneel > 0f)
+        {
+            System.Array.Copy(P, Q, N);
+            Q[HipsY] = 0.52f; Q[HipsYaw] = 0f; Q[HipsZ] = 0f;
+            Q[HpAX] = -80f; Q[HpAZ] = 4f; Q[KnA] = 80f; Q[AnA] = 0f;
+            Q[HpBX] = 4f; Q[HpBZ] = -4f; Q[KnB] = 95f; Q[AnB] = 35f;
+            Q[SpX] = 26f; Q[SpZ] = 0f; Q[NkX] = 12f; Q[HdX] = 6f + Mathf.Sin(a * 3f) * 4f;
+            Q[ShAX] = -30f; Q[ShAZ] = 10f; Q[ElA] = -15f; Q[ShBX] = -15f; Q[ShBZ] = -8f; Q[ElB] = -10f;
+            Q[Jaw] = 18f + Mathf.Sin(a * 4f) * 6f; Q[Curl] = 25f;
+            Blend(P, Q, wKneel);
+        }
+
         // knocked down or dead: go limp (the fall itself is RE4Target tipping the whole body back)
         bool limp = st == RE4Target.State.Knockdown || st == RE4Target.State.Dead;
-        wLimp = W(wLimp, limp, 3f, 2f, dt);
+        W(ref wLimp, ref vLimp, limp, 3f, 2f, dt);
         if (wLimp > 0f)
         {
             System.Array.Copy(P, Q, N);
@@ -206,14 +265,43 @@ public class ZombieBody : MonoBehaviour
 
         // body-shot / knife flinch (additive)
         flinch = Mathf.MoveTowards(flinch, 0f, dt * 3.5f);
-        P[SpX] -= 12f * flinch; P[HdX] -= 10f * flinch; P[ShAX] += 18f * flinch; P[ShBX] += 14f * flinch; P[HipsY] -= 0.02f * flinch;
+        P[SpX] -= 6f * flinch; P[HdX] -= 5f * flinch; P[HipsY] -= 0.01f * flinch;
 
+        // inertia: lean into turns with the head lagging behind, sway back when starting to walk
+        if (st != RE4Target.State.Dead && st != RE4Target.State.Knockdown)
+        {
+            float turn = Mathf.Clamp(yawRate, -150f, 150f);
+            P[SpZ] -= turn * 0.06f; P[HipsZ] -= turn * 0.03f; P[HdY] -= turn * 0.12f; P[NkZ] -= turn * 0.04f;
+            P[ShAZ] += turn * 0.05f; P[ShBZ] += turn * 0.05f;
+            float acc = Mathf.Clamp(accel, -4f, 4f);
+            P[SpX] -= acc * 3f; P[HdX] += acc * 2f;
+        }
+
+        Spring(dt);
         Apply(a);
         Telegraph();
     }
 
+    void Spring(float dt)
+    {
+        if (!springsReady) { System.Array.Copy(P, O, N); springsReady = true; return; }
+        // attacks and hit reactions need to read crisply: stiffen the springs while they play
+        float boost = 1f + 1.6f * Mathf.Max(Mathf.Max(wSwing, wGrab), wStagger);
+        int steps = Mathf.Clamp(Mathf.CeilToInt(dt * 120f), 1, 8);
+        float h = dt / steps;
+        for (int s = 0; s < steps; s++)
+            for (int i = 0; i < N; i++)
+            {
+                float w = Hz[i] * boost * 2f * Mathf.PI;
+                float acc = w * w * (P[i] - O[i]) - 2f * Zeta[i] * w * Vel[i];
+                Vel[i] += acc * h;
+                O[i] += Vel[i] * h;
+            }
+    }
+
     void Apply(float a)
     {
+        var P = O; // show the sprung pose
         rig.hips.localPosition = new Vector3(0f, P[HipsY], 0f);
         rig.hips.localRotation = Quaternion.Euler(0f, P[HipsYaw], P[HipsZ]);
         rig.spine.localRotation = Quaternion.Euler(P[SpX], P[SpY], P[SpZ]);
@@ -233,7 +321,7 @@ public class ZombieBody : MonoBehaviour
         rig.kneeB.localRotation = Quaternion.Euler(P[KnB], 0f, 0f);
         rig.ankleB.localRotation = Quaternion.Euler(P[AnB], 0f, 0f);
         for (int i = 0; i < rig.fingers.Count; i++)
-            rig.fingers[i].localRotation = Quaternion.Euler(rig.fingerBase[i] + P[Curl] + Mathf.Sin(a * 3.1f + i * 1.7f) * 4f, 0f, rig.fingerZ[i]);
+            rig.fingers[i].localRotation = Quaternion.Euler(rig.fingerBase[i] + P[Curl] + Nz(1.6f, 30 + i) * 9f, 0f, rig.fingerZ[i]);
         for (int i = 0; i < rig.eyes.Count; i++)
             rig.eyes[i].localRotation = Quaternion.Euler(Mathf.Sin(a * 0.29f) * 8f, Mathf.Sin(a * 0.37f + i) * 14f, 0f);
     }
