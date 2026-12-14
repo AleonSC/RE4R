@@ -144,10 +144,10 @@ Use the city's roofs, alleys, fire escapes and containers.
 - **Vault:** sprint + Space at a low, thin wall to hop over without losing speed.
 - **Wall climb boost:** hold Space + forward into a tall wall while airborne for one extra kick upward.
 - **Free climb (Assassin's Creed style):** jump at a wall holding Space + forward (or fall pushing into it) to grab any handhold: window sills, lintels, AC units, flower boxes, floor bands, cornices, crate lips, wall tops (anything sticking out ~5 cm). While hanging: **W** climb up to the next hold (or mantle onto the top), **S** climb down, **A/D** shimmy, **Space** leap further up (or sideways with A/D), **Space while looking away** jump off the wall, **crouch** let go. Facade ledges are solid from 1.8 m up (street level is unchanged).
-- **Wall run:** be airborne at speed next to a wall while holding forward. **Space** to wall-jump off (chain across the 3–4 m alleys).
+- **Wall run:** hold **Shift** + forward and jump at a wall (at an angle, not head-on). **Space** to wall-jump off (chain across the 3–4 m alleys while still holding Shift).
 - **Slide:** C/Ctrl while sprinting. Space during a slide to slide-jump.
 - **Landing:** falls over ~9 m/s are a hard landing (slowdown); over ~14 m/s also hurt. Press **C just before landing** for a **safety roll** that cancels both — try it off a 12 m tenement roof.
-- **Grappling hook (hold E):** a green marker appears when the crosshair is on a surface within 28 m that's above you. The rope reels you in, then you swing; steer with WASD. Let go of E to fly off with your momentum, or press Space to jump off with a boost. Rooftops, the water tower, the lantern and the crane all work; the boundary walls don't.
+- **Grappling hook (hold E):** a green marker appears when the crosshair is on a surface within 28 m that's above you. The rope reels you in, then you swing; steer with WASD. Let go of E to fly off with your momentum, or press Space to jump off with a boost. Rooftops, the water tower, the lantern and the crane all work; the boundary walls don't. Hook a street lamp anywhere on its pole to zip up and stand on its cap.
 - Enemies can't hit you on a rooftop.
 
 ## Knife & parry
