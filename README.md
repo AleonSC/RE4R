@@ -85,6 +85,12 @@ Defaults listed; every key except Esc can be rebound.
 - **Perfect dodge:** if an attack (any kind, even a grab) lands within 0.2 s of starting the dash, it misses, time slows, and your reticle snaps to full focus for 1.5 s — line up the counter-headshot.
 - A mistimed dash only helps if it carries you out of reach.
 
+## Upgrade syringes
+- 8 glowing syringes sit at street level around the map (never within 15 m of you). Walk into one to inject it.
+- Colour = upgrade: **cyan** move speed +8%, **yellow** reload speed +10%, **orange** fire rate +8%, **red** max HP +15 (and full heal), **green** magazine size +20% (not the bolt thrower), **purple** steady aim (faster focus, tighter reticle).
+- Each stacks to level 5; a maxed type heals 25 HP instead. Levels show above the health bar.
+- A new syringe appears elsewhere 25 s after each pickup. Code: `RE4Syringes`.
+
 ## Endless zombies
 `RE4ZombieSpawner` keeps zombies coming forever. They appear on open street-level ground 18–32 m away (behind or beside you when possible) and head straight for you.
 - Starts at 6 alive, one spawn every 3 s. Every 30 s is a new wave: +1 max alive (up to 24) and spawns 10% faster (down to one every 0.8 s).
