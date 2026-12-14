@@ -86,6 +86,7 @@ Defaults listed; every key except Esc can be rebound.
 - Explodes on the first thing it touches, or after 5 s in the air. A direct hit adds 20 damage.
 - Blast: 20 damage at the centre falling to 5 at 6.5 m. Everything within 4.5 m is **knocked down**, the rest staggered; corpses and loose props are thrown. Zombies within 80 m hear it.
 - **It will hurt you**: up to 60 damage within 5 m. Don't fire at a zombie in your face.
+- Sound: backblast crack and the rocket roaring away; a crackling motor that spools up in pitch as it speeds up; a huge blast (sub-bass, fireball, debris raining down, echoes rolling off the buildings), bigger than a mine's; your ears ring if you're caught near one. The reload is timed to the rocket going into the tube.
 - Code: `RE4Gun` (`Kind.RocketLauncher`), `RE4Rocket` (flight), `RE4Explosion` (the blast, shared with the mine bolt).
 
 ## Dash (RE3R-style)

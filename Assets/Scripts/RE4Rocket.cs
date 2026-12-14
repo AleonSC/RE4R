@@ -26,6 +26,7 @@ public class RE4Rocket : MonoBehaviour
     Vector3 pos, dir, visualOffset;
     float speed, born;
     TrailRenderer trail;
+    AudioSource motor;
 
     public static RE4Rocket Launch(RE4Gun gun, Vector3 origin, Vector3 dir, Vector3 visualStart)
     {
@@ -112,8 +113,9 @@ public class RE4Rocket : MonoBehaviour
             alphaKeys = new[] { new GradientAlphaKey(0.8f, 0f), new GradientAlphaKey(0.4f, 0.3f), new GradientAlphaKey(0f, 1f) },
         };
 
-        var src = gameObject.AddComponent<AudioSource>();
+        var src = motor = gameObject.AddComponent<AudioSource>();
         src.clip = motorClip;
+        src.pitch = 0.8f;
         src.loop = true;
         src.spatialBlend = 1f;
         src.rolloffMode = AudioRolloffMode.Logarithmic;
@@ -129,6 +131,7 @@ public class RE4Rocket : MonoBehaviour
         if (Time.time > born + MaxLife) { Explode(pos, null); return; }
 
         speed = Mathf.Min(speed + Accel * dt, MaxSpeed);
+        if (motor) motor.pitch = Mathf.Lerp(0.8f, 1.15f, Mathf.InverseLerp(StartSpeed, MaxSpeed, speed)); // motor spools up
         float len = speed * dt;
         if (Physics.Raycast(pos, dir, out RaycastHit hit, len, IgnoreRaycastMask, QueryTriggerInteraction.Ignore))
         {
