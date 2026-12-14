@@ -216,11 +216,10 @@ public static class RE4CityBlock
         Box(111.95f, 72.75f, 0.1f, 0.1f, 3f, dark, 17f, false);
     }
 
-    // ------------------------------------------------------------------ Enemies (beats 1–4)
+    // ------------------------------------------------------------------ Zombies (beats 1–4)
 
     static void SpawnEnemies()
     {
-        Color skin = new Color(0.8f, 0.65f, 0.5f);
         int variant = 20;
 
         RE4Target Z(float x, float s)
@@ -229,16 +228,10 @@ public static class RE4CityBlock
             t.aggroRange = 14f; // only wake up when you reach their beat
             return t;
         }
-        RE4Target V(float x, float s)
-        {
-            var t = RE4Target.Create(P(x, s), 90f, true, skin, new Color(0.35f, 0.28f, 0.2f));
-            t.aggroRange = 14f;
-            return t;
-        }
 
         // 1 Street entry (Mill Lane)
-        V(2f, 44f);
-        V(3f, 52f);
+        Z(2f, 44f);
+        Z(3f, 52f);
         // 2 Plaza ambush
         Z(14f, 40f);
         Z(26f, 52f);
