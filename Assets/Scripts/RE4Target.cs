@@ -36,6 +36,9 @@ public class RE4Target : MonoBehaviour
     /// <summary>Raised when it first spots the player.</summary>
     public event System.Action Noticed;
 
+    /// <summary>Fliers are retired for now: no spawner or level places them. Flip to true to bring them back.</summary>
+    public static readonly bool FliersEnabled = false; // readonly, not const: no unreachable-code warnings
+
     [Header("Flier")]
     [Tooltip("Flier: circles overhead, then telegraphs (orange) and dive-bombs. Parry it, or dodge so it slams into the ground; " +
              "any stagger in the air drops it.")]

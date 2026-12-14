@@ -640,6 +640,7 @@ public static class RE4CityBlock
         Z(62f, 52f);
         Z(74f, 47f);
         // Fliers perched on the clock tower: they take off when you come near
+        if (RE4Target.FliersEnabled)
         foreach (var (fx, fs) in new[] { (12.5f, 12.5f), (22.5f, 22.5f) })
         {
             var f = RE4Target.CreateZombie(P(fx, fs, 23.4f), Random.Range(0f, 360f), variant++, flier: true);

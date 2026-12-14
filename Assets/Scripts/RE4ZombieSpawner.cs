@@ -126,7 +126,7 @@ public class RE4ZombieSpawner : MonoBehaviour
         toPlayer.y = 0f;
         float yaw = Quaternion.LookRotation(toPlayer.sqrMagnitude > 0.01f ? toPlayer : Vector3.forward).eulerAngles.y;
 
-        bool flier = Wave >= flierFromWave &&
+        bool flier = RE4Target.FliersEnabled && Wave >= flierFromWave &&
             Random.value < Mathf.Min(flierChanceMax, flierChance + flierChancePerWave * (Wave - flierFromWave));
         bool sprinter = !flier && Wave >= sprinterFromWave &&
             Random.value < Mathf.Min(sprinterChanceMax, sprinterChance + sprinterChancePerWave * (Wave - sprinterFromWave));
