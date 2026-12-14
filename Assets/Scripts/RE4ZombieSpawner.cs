@@ -4,15 +4,24 @@ using UnityEngine;
 /// <summary>
 /// Endless zombie spawner. Keeps a horde coming at the player forever:
 /// zombies appear on open ground 18–32 m away, preferably behind or beside you, and head straight for you.
-/// The cap and spawn rate ramp up over time. Spawned bodies are cleared a few seconds after death.
+/// The max alive is set by the "Max zombies" slider in the pause menu (1–500, saved); spawn rate ramps up over time. Spawned bodies are cleared a few seconds after death.
 /// Shows alive / kills / wave in the top-right corner.
 /// </summary>
 public class RE4ZombieSpawner : MonoBehaviour
 {
-    [Header("Horde size")]
-    public int startMaxAlive = 6;
-    public int maxAliveCap = 24;
-    [Tooltip("Seconds between each +1 to the max alive (a 'wave').")]
+    public const int MaxZombiesLimit = 500, DefaultMaxZombies = 24;
+    const string MaxZombiesKey = "RE4R.MaxZombies";
+    static int maxZombies = -1;
+
+    /// <summary>How many spawned zombies may be alive at once. Set from the pause menu; saved to PlayerPrefs.</summary>
+    public static int MaxZombies
+    {
+        get { if (maxZombies < 0) maxZombies = Mathf.Clamp(PlayerPrefs.GetInt(MaxZombiesKey, DefaultMaxZombies), 1, MaxZombiesLimit); return maxZombies; }
+        set { maxZombies = Mathf.Clamp(value, 1, MaxZombiesLimit); PlayerPrefs.SetInt(MaxZombiesKey, maxZombies); }
+    }
+
+    [Header("Waves")]
+    [Tooltip("Seconds per wave (spawn rate and sprinter chance rise each wave).")]
     public float waveLength = 30f;
     [Tooltip("Sprinters start showing up on this wave...")]
     public int sprinterFromWave = 2;
@@ -50,8 +59,10 @@ public class RE4ZombieSpawner : MonoBehaviour
         nextSpawn = Time.time + 2f;
     }
 
-    int MaxAlive => Mathf.Min(maxAliveCap, startMaxAlive + Wave - 1);
-    float Interval => Mathf.Max(minInterval, startInterval * Mathf.Pow(0.9f, Wave - 1));
+    int MaxAlive => MaxZombies;
+    // Bigger hordes fill up proportionally faster, so 500 doesn't take ten minutes to reach.
+    float Interval => Mathf.Max(minInterval, startInterval * Mathf.Pow(0.9f, Wave - 1))
+                      * Mathf.Min(1f, (float)DefaultMaxZombies / MaxAlive);
 
     void Update()
     {
