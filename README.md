@@ -52,6 +52,12 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 - **Perfect dodge:** if an attack (any kind, even a grab) lands within 0.2 s of starting the dash, it misses, time slows, and your reticle snaps to full focus for 1.5 s — line up the counter-headshot.
 - A mistimed dash only helps if it carries you out of reach.
 
+## Endless zombies
+`RE4ZombieSpawner` keeps zombies coming forever. They appear on open street-level ground 18–32 m away (behind or beside you when possible) and head straight for you.
+- Starts at 6 alive, one spawn every 3 s. Every 30 s is a new wave: +1 max alive (up to 24) and spawns 10% faster (down to one every 0.8 s).
+- Spawned bodies disappear 6 s after death. The hand-placed zombies still respawn where they started.
+- Top-right shows wave, zombies alive / max, and kills. All numbers are tunable on the spawner.
+
 ## City block: "Block 01 — Market Quarter"
 Built from the level design mockup, 40 m east of spawn (turn right and walk). 125 × 90 m.
 - **Combat route (beats 1–4):** zombies on Mill Lane (west street) → zombie ambush in the plaza (fountain + barricades for cover) → market hall interior through the west arches (stalls as cover) → service yard crates. Enemies only wake when you get within 14 m, so each beat triggers in turn.

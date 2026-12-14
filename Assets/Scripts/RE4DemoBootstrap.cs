@@ -21,6 +21,7 @@ public static class RE4DemoBootstrap
         RE4CityBlock.Build();
         SpawnPlayer();
         SpawnTargets();
+        new GameObject("ZombieSpawner").AddComponent<RE4ZombieSpawner>(); // endless horde
     }
 
     static void BuildWorld()

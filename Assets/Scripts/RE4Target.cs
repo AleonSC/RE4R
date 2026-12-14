@@ -18,6 +18,8 @@ public class RE4Target : MonoBehaviour
     [Header("Health")]
     public int maxHealth = 6;
     public float respawnDelay = 4f;
+    [Tooltip("Off: the body is removed after respawnDelay instead of coming back (used by the endless spawner).")]
+    public bool respawnOnDeath = true;
 
     [Header("Movement")]
     public bool chasePlayer = false;
@@ -63,6 +65,8 @@ public class RE4Target : MonoBehaviour
     public Color Tint { get; private set; }
     /// <summary>Raised on every hit that lands: (headshot, direction).</summary>
     public event System.Action<bool, Vector3> Damaged;
+    /// <summary>Raised once when this enemy dies.</summary>
+    public event System.Action<RE4Target> Died;
 
     State state = State.Active;
     float stateUntil, nextAttack;
@@ -236,6 +240,7 @@ public class RE4Target : MonoBehaviour
         stateUntil = Time.time + respawnDelay;
         vulnerable = false;
         foreach (var c in hitboxes) c.enabled = false;
+        Died?.Invoke(this);
     }
 
     void Respawn()
@@ -385,7 +390,11 @@ public class RE4Target : MonoBehaviour
 
             case State.Dead:
                 fallTarget = 1f;
-                if (now >= stateUntil) Respawn();
+                if (now >= stateUntil)
+                {
+                    if (respawnOnDeath) Respawn();
+                    else Destroy(gameObject);
+                }
                 break;
         }
 
