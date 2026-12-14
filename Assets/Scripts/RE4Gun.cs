@@ -13,12 +13,15 @@ using UnityEngine;
 /// Sniper – bolt action, scope with 2 zoom levels (mouse wheel), scope sway, can't move while scoped,
 ///          huge damage, bullet pierces up to 3 enemies in a line.
 ///
+/// TMP – full-auto machine pistol: hold fire, ~13 rounds/s, 30-round mag, low damage per bullet,
+///       spread blooms fast while you hold the trigger (fire in bursts to keep it tight).
+///
 /// All: must aim (RMB) to fire, low-ready otherwise, camera recoil.
 /// Put on the player camera. Use <see cref="Add"/> from code, or add in the Inspector and pick a Kind.
 /// </summary>
 public class RE4Gun : MonoBehaviour
 {
-    public enum Kind { Pistol, Shotgun, Sniper }
+    public enum Kind { Pistol, Shotgun, Sniper, TMP }
 
     public Kind kind = Kind.Pistol;
     [Tooltip("When added in the Inspector: overwrite the values below with the preset for Kind on Start.")]
@@ -34,6 +37,8 @@ public class RE4Gun : MonoBehaviour
 
     [Header("Fire")]
     public float fireInterval = 0.22f;
+    [Tooltip("Hold fire to keep shooting.")]
+    public bool automatic = false;
     public int pellets = 1;
     public float range = 150f;
     public float bodyDamage = 1f;
@@ -98,6 +103,8 @@ public class RE4Gun : MonoBehaviour
     readonly Dictionary<RE4Target, (float dmg, int count, bool head, bool leg, float dist)> shotTally =
         new Dictionary<RE4Target, (float dmg, int count, bool head, bool leg, float dist)>();
     readonly HashSet<RE4Target> shotPierced = new HashSet<RE4Target>();
+    // Leftover fractional damage per enemy, so weak bullets (TMP, 0.5) add up instead of rounding to 1.
+    readonly Dictionary<RE4Target, float> chipDamage = new Dictionary<RE4Target, float>();
 
     RE4Player player;
     Transform model, muzzle, laserOrigin, laserDot, pump;
@@ -135,7 +142,7 @@ public class RE4Gun : MonoBehaviour
         kind = k;
         if (k == Kind.Pistol)
         {
-            displayName = "SG-09 R";
+            displayName = "SG-09 R"; automatic = false;
             magazineSize = 10; reserveAmmo = 60; reloadPerShell = false; reloadTime = 1.6f;
             fireInterval = 0.22f; pellets = 1; range = 150f; bodyDamage = 1f; headDamage = 3f;
             falloffStart = falloffEnd = 150f; falloffMinMultiplier = 1f; impactForce = 6f;
@@ -147,7 +154,7 @@ public class RE4Gun : MonoBehaviour
         }
         else if (k == Kind.Sniper)
         {
-            displayName = "SR M1903";
+            displayName = "SR M1903"; automatic = false;
             magazineSize = 5; reserveAmmo = 20; reloadPerShell = false; reloadTime = 2.6f;
             fireInterval = 1.4f; pellets = 1; range = 300f; bodyDamage = 5f; headDamage = 15f;
             falloffStart = falloffEnd = 300f; falloffMinMultiplier = 1f; impactForce = 15f;
@@ -157,9 +164,21 @@ public class RE4Gun : MonoBehaviour
             shotBloom = 1.5f; hasLaser = false; wobbleAmount = 0f;
             recoilKick = 4f; recoilPermanent = 1f; recoilYaw = 0.5f; modelKick = 1.4f;
         }
+        else if (k == Kind.TMP)
+        {
+            displayName = "TMP";
+            magazineSize = 30; reserveAmmo = 120; reloadPerShell = false; reloadTime = 1.8f;
+            fireInterval = 0.075f; automatic = true; pellets = 1; range = 100f; bodyDamage = 0.5f; headDamage = 1.5f;
+            falloffStart = 20f; falloffEnd = 50f; falloffMinMultiplier = 0.6f; impactForce = 3f;
+            knockdownPellets = 0; knockdownRange = 0f; staggerPellets = 0; pierceTargets = 1;
+            hasScope = false; lockMovementWhenAimed = false; raiseTime = 0.15f;
+            maxSpread = 5f; minSpread = 0.7f; focusRate = 3f; moveSpreadPenalty = 1.5f; turnSpreadPenalty = 1f;
+            shotBloom = 0.55f; hasLaser = false; wobbleAmount = 0.25f;
+            recoilKick = 0.8f; recoilPermanent = 0.22f; recoilYaw = 0.45f; modelKick = 0.45f;
+        }
         else
         {
-            displayName = "W-870";
+            displayName = "W-870"; automatic = false;
             magazineSize = 5; reserveAmmo = 30; reloadPerShell = true; reloadTime = 0.55f;
             fireInterval = 1.0f; pellets = 9; range = 40f; bodyDamage = 0.9f; headDamage = 1.8f;
             falloffStart = 4f; falloffEnd = 16f; falloffMinMultiplier = 0.15f; impactForce = 3f;
@@ -188,6 +207,7 @@ public class RE4Gun : MonoBehaviour
         spread = maxSpread;
         if (kind == Kind.Pistol) BuildPistolModel();
         else if (kind == Kind.Sniper) BuildSniperModel();
+        else if (kind == Kind.TMP) BuildTmpModel();
         else BuildShotgunModel();
         BuildEffects();
         BuildAudio();
@@ -300,6 +320,34 @@ public class RE4Gun : MonoBehaviour
         laserOrigin = muzzle;
     }
 
+    void BuildTmpModel()
+    {
+        lowPos = new Vector3(0.20f, -0.33f, 0.38f);
+        lowRot = Quaternion.Euler(35f, -18f, 8f);
+        aimPos = new Vector3(0.09f, -0.135f, 0.32f);
+        model = NewModelRoot("TmpModel");
+
+        var poly = Prims.Lit(new Color(0.09f, 0.09f, 0.1f));   // polymer upper / grips
+        var metal = Prims.Lit(new Color(0.16f, 0.16f, 0.17f));
+        NoShadows(new[]
+        {
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, 0.018f, 0.06f), new Vector3(0.04f, 0.048f, 0.23f), poly, false),    // upper receiver
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, 0.046f, 0.06f), new Vector3(0.012f, 0.008f, 0.19f), metal, false),  // top rail
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, 0.022f, 0.205f), new Vector3(0.022f, 0.022f, 0.07f), metal, false), // barrel stub
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, -0.075f, -0.03f), new Vector3(0.034f, 0.12f, 0.042f), poly, false, Quaternion.Euler(-10f, 0f, 0f)),  // pistol grip
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, -0.145f, -0.018f), new Vector3(0.026f, 0.06f, 0.034f), metal, false, Quaternion.Euler(-10f, 0f, 0f)), // mag base below the grip
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, -0.022f, 0.03f), new Vector3(0.008f, 0.03f, 0.055f), poly, false), // trigger guard
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, -0.06f, 0.14f), new Vector3(0.028f, 0.09f, 0.03f), poly, false, Quaternion.Euler(8f, 0f, 0f)),       // vertical foregrip
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, 0.056f, -0.03f), new Vector3(0.016f, 0.012f, 0.012f), metal, false), // rear sight
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, 0.056f, 0.15f), new Vector3(0.005f, 0.012f, 0.005f), metal, false),  // front sight
+        });
+
+        muzzle = new GameObject("Muzzle").transform;
+        muzzle.SetParent(model, false);
+        muzzle.localPosition = new Vector3(0f, 0.022f, 0.245f);
+        laserOrigin = muzzle;
+    }
+
     void BuildEffects()
     {
         if (hasLaser)
@@ -320,7 +368,7 @@ public class RE4Gun : MonoBehaviour
             laserDot.gameObject.SetActive(false);
         }
 
-        bool big = kind != Kind.Pistol;
+        bool big = kind == Kind.Shotgun || kind == Kind.Sniper;
         flashLight = new GameObject("MuzzleLight").AddComponent<Light>();
         flashLight.transform.SetParent(muzzle, false);
         flashLight.type = LightType.Point;
@@ -347,6 +395,13 @@ public class RE4Gun : MonoBehaviour
         {
             shotClip = Sfx.Synth("Shot", 0.4f, (t, lp) =>
                 (lp * 0.9f + Mathf.Sin(2f * Mathf.PI * 85f * t) * Mathf.Exp(-t * 22f) * 0.7f) * Mathf.Exp(-t * 16f), 0.4f);
+        }
+        else if (kind == Kind.TMP)
+        {
+            // Short, snappy crack so a stream of shots doesn't turn to mush
+            shotClip = Sfx.Synth("TmpShot", 0.18f, (t, lp) =>
+                (lp * 0.8f + (Random.value * 2f - 1f) * 0.25f * Mathf.Exp(-t * 60f)
+                 + Mathf.Sin(2f * Mathf.PI * 120f * t) * Mathf.Exp(-t * 35f) * 0.5f) * Mathf.Exp(-t * 28f), 0.5f);
         }
         else if (kind == Kind.Sniper)
         {
@@ -484,13 +539,14 @@ public class RE4Gun : MonoBehaviour
         // ---- Fire / reload input ----
         if (player.InputLocked)
         {
-            if (GameInput.FirePressed && aimed && Time.time >= nextFire)
+            bool trigger = automatic ? GameInput.FireHeld : GameInput.FirePressed;
+            if (trigger && aimed && Time.time >= nextFire)
             {
                 if (Ammo > 0) Fire(cam);
                 else
                 {
                     audioSrc.PlayOneShot(clickClip);
-                    nextFire = Time.time + 0.25f;
+                    nextFire = Time.time + (automatic ? 0.4f : 0.25f);
                     if (reserveAmmo > 0) StartReload();
                 }
             }
@@ -692,7 +748,18 @@ public class RE4Gun : MonoBehaviour
         {
             RE4Target tgt = kv.Key;
             var e = kv.Value;
-            int dmg = Mathf.Max(1, Mathf.RoundToInt(e.dmg));
+            int dmg;
+            if (pellets == 1 && (e.dmg < 1f || chipDamage.ContainsKey(tgt)))
+            {
+                // Weak single bullets: bank the fraction so every bullet counts (0.5 + 0.5 = 1 HP)
+                chipDamage.TryGetValue(tgt, out float carry);
+                carry += e.dmg;
+                dmg = Mathf.FloorToInt(carry);
+                carry -= dmg;
+                if (chipDamage.Count > 64) chipDamage.Clear(); // pooled/dead zombies; small leftovers don't matter
+                if (carry > 0.001f) chipDamage[tgt] = carry; else chipDamage.Remove(tgt);
+            }
+            else dmg = Mathf.Max(1, Mathf.RoundToInt(e.dmg));
 
             if (knockdownPellets > 0 && e.count >= knockdownPellets && e.dist <= knockdownRange)
                 tgt.Knockdown(flatFwd, dmg); // point-blank: blown off their feet
@@ -707,7 +774,7 @@ public class RE4Gun : MonoBehaviour
         player.AddRecoil(recoilKick, Random.Range(-recoilYaw, recoilYaw), recoilPermanent);
         kick = 1f;
 
-        flashTimer = kind == Kind.Shotgun ? 0.07f : 0.05f;
+        flashTimer = kind == Kind.Shotgun ? 0.07f : kind == Kind.TMP ? 0.035f : 0.05f;
         flashLight.enabled = true;
         flashMesh.SetActive(true);
         flashMesh.transform.localRotation = Quaternion.Euler(0f, 0f, Random.Range(0f, 360f));
@@ -807,8 +874,8 @@ public class RE4Gun : MonoBehaviour
         string L(GameAction a) => KeyBindings.Label(a);
         string move = L(GameAction.MoveForward) + L(GameAction.MoveLeft) + L(GameAction.MoveBack) + L(GameAction.MoveRight);
         return $"{move} move · {L(GameAction.Sprint)} sprint · {L(GameAction.MoveBack)}+{L(GameAction.Sprint)} quick turn · {L(GameAction.Reload)} reload · " +
-               $"{L(GameAction.Weapon1)}/{L(GameAction.Weapon2)}/{L(GameAction.Weapon3)}/{L(GameAction.Weapon4)} or wheel switch weapon ({L(GameAction.Weapon4)} = knife) · {L(GameAction.Crouch)} crouch (tap = dodge) · {L(GameAction.Dash)} dash · Esc pause / controls\n" +
-               $"Gun: {L(GameAction.Aim)} aim + {L(GameAction.Fire)} fire · Knife: {L(GameAction.Fire)} slash · {L(GameAction.Guard)} guard/parry (any weapon; tap right before a hit = perfect) · {L(GameAction.Melee)} melee kick\n" +
+               $"{L(GameAction.Weapon1)}/{L(GameAction.Weapon2)}/{L(GameAction.Weapon3)}/{L(GameAction.Weapon5)}/{L(GameAction.Weapon4)} or wheel switch weapon ({L(GameAction.Weapon5)} = TMP, {L(GameAction.Weapon4)} = knife) · {L(GameAction.Crouch)} crouch (tap = dodge) · {L(GameAction.Dash)} dash · Esc pause / controls\n" +
+               $"Gun: {L(GameAction.Aim)} aim + {L(GameAction.Fire)} fire (hold for TMP) · Knife: {L(GameAction.Fire)} slash · {L(GameAction.Guard)} guard/parry (any weapon; tap right before a hit = perfect) · {L(GameAction.Melee)} melee kick\n" +
                $"PARKOUR: {L(GameAction.Jump)} jump / climb / vault · hold {L(GameAction.Jump)} in air to grab ledges · run along a wall to wall-run, {L(GameAction.Jump)} to wall-jump · " +
                $"{L(GameAction.Crouch)} while sprinting = slide · {L(GameAction.Crouch)} before landing = safety roll · hold {L(GameAction.Grapple)} = grappling hook (green marker = in range)";
     }
