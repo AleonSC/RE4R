@@ -10,8 +10,11 @@ using UnityEngine;
 /// - Slide: crouch while sprinting.
 /// - Landing: big falls cause a hard landing (slowdown) or damage. Press crouch just before
 ///   touching down for a safety roll that cancels both.
-/// - Grappling hook (hold E while looking at a surface in range): reels you in, then you swing on
-///   the rope. Steer with WASD, let go of E to fly off with your momentum, Space to jump off with a boost.
+/// - Grappling hook (E while looking at a surface in range):
+///   * Ledge (a top you can stand on, or a wall within 1.5 m of its top): tap E to zip up and mantle over.
+///     E again or Space cancels.
+///   * Anything else (beams, undersides): hold E to swing. Steer with WASD, let go of E to fly off with your
+///     momentum, Space to jump off with a boost.
 /// RE4Player calls <see cref="Tick"/> once per frame from its movement step.
 /// </summary>
 [RequireComponent(typeof(RE4Player))]
@@ -68,6 +71,14 @@ public class RE4Parkour : MonoBehaviour
     public float hookMaxSpeed = 24f;
     public float hookJumpBoost = 5f;
     public float hookMaxTime = 6f;
+    [Tooltip("Initial tug toward the anchor when the hook bites (swing).")]
+    public float hookYank = 5f;
+    [Tooltip("Aim forgiveness: radius of the fallback sphere cast.")]
+    public float hookAimAssistRadius = 0.4f;
+    [Tooltip("Hitting a wall this far below its top still counts as hooking the ledge.")]
+    public float hookLedgeSnap = 1.5f;
+    public float hookZipSpeed = 18f;
+    public float hookZipAccel = 70f;
     public float hookCooldown = 0.8f;
 
     [Header("Landing")]
@@ -228,11 +239,14 @@ public class RE4Parkour : MonoBehaviour
                && Mathf.Abs(hit.normal.y) < 0.3f && !IsEnemy(hit.collider);
     }
 
-    bool FindLedge(out Vector3 wallPoint, out Vector3 inward, out float topY)
+    bool FindLedge(out Vector3 wallPoint, out Vector3 inward, out float topY) =>
+        FindLedge(transform.forward, out wallPoint, out inward, out topY);
+
+    bool FindLedge(Vector3 fwd, out Vector3 wallPoint, out Vector3 inward, out float topY)
     {
         wallPoint = inward = Vector3.zero;
         topY = 0f;
-        Vector3 feet = transform.position, fwd = transform.forward;
+        Vector3 feet = transform.position;
 
         RaycastHit wall = default;
         bool found = false;
@@ -500,23 +514,95 @@ public class RE4Parkour : MonoBehaviour
     Vector3 ChestPos => transform.position + Vector3.up * 1.3f;
     Vector3 HandPos => player.Cam.transform.TransformPoint(new Vector3(-0.22f, -0.25f, 0.35f));
 
+    // Target picked by UpdateHookTarget, copied into the active hook by FireHook.
+    Vector3 hookTargetNormal, hookTargetLip, hookTargetInward;
+    bool hookTargetIsLedge;
+
+    // Active hook
+    Vector3 anchorNormal, lip, lipInward;
+    bool zipToLedge;
+    float blockedSince;
+
     void UpdateHookTarget()
     {
         HookTargetValid = false;
         if (State == Move.Grappling || Time.time < hookReadyAt || player.IsAiming) return;
         Transform cam = player.Cam.transform;
-        if (Physics.Raycast(cam.position, cam.forward, out var h, hookRange, Mask, QueryTriggerInteraction.Ignore)
-            && !IsEnemy(h.collider) && h.point.y > transform.position.y + hookMinHeight)
+
+        // Exact ray first, then a fat ray so near-misses on thin beams / edges still count.
+        bool ok = Physics.Raycast(cam.position, cam.forward, out var h, hookRange, Mask, QueryTriggerInteraction.Ignore)
+                  && CheckHookHit(h);
+        if (!ok && Physics.SphereCast(cam.position, hookAimAssistRadius, cam.forward, out var sh, hookRange, Mask,
+                                      QueryTriggerInteraction.Ignore))
+            ok = CheckHookHit(sh);
+        HookTargetValid = ok;
+    }
+
+    bool CheckHookHit(RaycastHit h)
+    {
+        if (IsEnemy(h.collider) || h.point == Vector3.zero) return false;
+        float feetY = transform.position.y;
+
+        hookTargetIsLedge = FindHookLedge(h, out hookTargetLip, out hookTargetInward);
+        if (hookTargetIsLedge && hookTargetLip.y > feetY + 1f)
         {
-            HookTargetValid = true;
             hookTarget = h.point;
+            hookTargetNormal = h.normal;
+            return true;
         }
+        hookTargetIsLedge = false;
+        if (h.point.y <= feetY + hookMinHeight) return false;
+        hookTarget = h.point;
+        hookTargetNormal = h.normal;
+        return true;
+    }
+
+    /// <summary>Is this hit on (or just below) a ledge you could stand on? Returns the lip and the inward direction.</summary>
+    bool FindHookLedge(RaycastHit h, out Vector3 lipPoint, out Vector3 inward)
+    {
+        lipPoint = inward = Vector3.zero;
+        Vector3 n = h.normal, p = h.point;
+
+        if (n.y > 0.7f)
+        {
+            // Top surface: find the edge nearest us by casting horizontally just under the top.
+            Vector3 flat = new Vector3(p.x - transform.position.x, 0f, p.z - transform.position.z);
+            if (flat.sqrMagnitude < 0.01f) return false;
+            inward = flat.normalized;
+            lipPoint = p;
+            Vector3 o = new Vector3(transform.position.x, p.y - 0.25f, transform.position.z);
+            if (Physics.Raycast(o, inward, out var edge, flat.magnitude + 0.3f, Mask, QueryTriggerInteraction.Ignore)
+                && Mathf.Abs(edge.normal.y) < 0.3f && !IsEnemy(edge.collider)
+                && Vector2.Distance(new Vector2(edge.point.x, edge.point.z), new Vector2(p.x, p.z)) < 6f)
+            {
+                inward = new Vector3(-edge.normal.x, 0f, -edge.normal.z).normalized;
+                lipPoint = new Vector3(edge.point.x, p.y, edge.point.z);
+            }
+        }
+        else if (Mathf.Abs(n.y) < 0.3f)
+        {
+            // Wall face: is there a top within reach above the hit?
+            inward = new Vector3(-n.x, 0f, -n.z).normalized;
+            Vector3 o = p + inward * 0.3f + Vector3.up * hookLedgeSnap;
+            if (Physics.CheckSphere(o, 0.05f, Mask, QueryTriggerInteraction.Ignore)) return false; // wall keeps going
+            if (!Physics.Raycast(o, Vector3.down, out var top, hookLedgeSnap + 0.1f, Mask, QueryTriggerInteraction.Ignore)
+                || top.normal.y < 0.7f || IsEnemy(top.collider))
+                return false;
+            lipPoint = new Vector3(p.x, top.point.y, p.z);
+        }
+        else return false; // underside of something: swing from it
+
+        return HasHeadroom(lipPoint + inward * 0.45f + Vector3.up * 0.02f);
     }
 
     void FireHook()
     {
         State = Move.Grappling;
         anchor = hookTarget;
+        anchorNormal = hookTargetNormal;
+        zipToLedge = hookTargetIsLedge;
+        lip = hookTargetLip;
+        lipInward = hookTargetInward;
         hookAttached = false;
         hookFiredAt = Time.time;
         hookTravelTime = Vector3.Distance(HandPos, anchor) / hookTravelSpeed;
@@ -529,10 +615,36 @@ public class RE4Parkour : MonoBehaviour
         hookReadyAt = Time.time + hookCooldown;
     }
 
+    /// <summary>Pull ourselves over the lip of the ledge we zipped to.</summary>
+    bool TryHookMantle()
+    {
+        Vector3 stand = lip + lipInward * 0.45f;
+        if (!HasHeadroom(stand + Vector3.up * 0.02f)) return false;
+        float h = Mathf.Max(0f, lip.y - transform.position.y);
+
+        hookAttached = false;
+        hookReadyAt = Time.time + hookCooldown;
+        State = Move.Climbing;
+        p0 = transform.position;
+        p1 = p0 - lipInward * 0.1f;          // straight up the face, not through it
+        p1.y = lip.y + 0.15f;
+        p2 = stand;
+        moveDur = 0.2f + 0.1f * h;
+        exitVel = lipInward * 2f;
+        BeginScripted();
+        return true;
+    }
+
     Control TickGrapple(Vector2 move, bool jumpBuffered, bool grounded, ref Vector3 planarVel, ref float vy, float dt)
     {
         float now = Time.time;
-        if (!(player.InputLocked && GameInput.Grapple)) { DetachHook(); return Control.Normal; } // let go: keep momentum
+        bool input = player.InputLocked;
+
+        // Swing: let go of E to drop off. Zip: a tap is enough; press E again to cancel.
+        bool cancel = !input
+                      || (!zipToLedge && !GameInput.Grapple)
+                      || (zipToLedge && GameInput.GrapplePressed && now - hookFiredAt > 0.15f);
+        if (cancel) { DetachHook(); return Control.Normal; }
 
         if (!hookAttached)
         {
@@ -540,49 +652,92 @@ public class RE4Parkour : MonoBehaviour
             hookAttached = true;
             grappleStart = now;
             groundedSince = -1f;
+            blockedSince = -1f;
+            swingVel = planarVel + Vector3.up * vy;
             ropeLength = Vector3.Distance(ChestPos, anchor);
             ropeTarget = Mathf.Max(hookMinRope, ropeLength * hookReelFraction);
-            // Anchor well above you (a ledge): reel all the way up so you can jump off and grab it.
             if (anchor.y - transform.position.y > hookPullUpAbove) ropeTarget = hookPullUpRope;
+            if (!zipToLedge) swingVel += (anchor - ChestPos).normalized * hookYank; // initial tug
+        }
+        else
+        {
+            // Real velocity from last frame, so walls / ceilings we bumped into kill the matching speed.
+            swingVel = cc.velocity;
         }
 
         Vector3 chest = ChestPos;
-        Vector3 toAnchor = anchor - chest;
-        float dist = toAnchor.magnitude;
-        Vector3 dirIn = toAnchor / Mathf.Max(dist, 1e-3f);
+        Vector3 vel = swingVel;
 
         if (jumpBuffered)
         {
             DetachHook();
             jumpPressedAt = -10f;
-            vy = Mathf.Max(vy, 0f) + hookJumpBoost;
-            planarVel *= 1.1f;
+            Vector3 hv = new Vector3(vel.x, 0f, vel.z);
+            planarVel = hv * 1.1f + transform.forward * 1.5f;
+            vy = Mathf.Max(vel.y, 0f) + hookJumpBoost;
             return Control.Normal;
         }
 
-        bool blocked = Physics.Linecast(chest, anchor - dirIn * 0.3f, Mask, QueryTriggerInteraction.Ignore);
-        if (grounded) { if (groundedSince < 0f) groundedSince = now; } else groundedSince = -1f;
-        if (dist < 1.2f || blocked || now - grappleStart > hookMaxTime || (groundedSince > 0f && now - groundedSince > 0.5f))
+        if (grounded && vel.y <= 0.1f) { if (groundedSince < 0f) groundedSince = now; } else groundedSince = -1f;
+        bool stuckOnGround = groundedSince > 0f && now - groundedSince > 0.4f;
+        if (now - grappleStart > hookMaxTime || stuckOnGround) { DetachHook(); return Control.Normal; }
+
+        if (zipToLedge)
         {
-            DetachHook();
-            return Control.Normal;
+            float feetY = transform.position.y;
+            Vector3 flatToLip = new Vector3(lip.x - chest.x, 0f, lip.z - chest.z);
+            float side = Vector3.Dot(flatToLip, lipInward); // > 0: still outside the edge
+
+            // Close enough to the lip: climb over.
+            if (feetY > lip.y - maxClimbHeight && side < 1.1f && flatToLip.magnitude < 2f && TryHookMantle())
+                return Control.Override;
+            // Bumped into a wall on the way (edge wasn't where we guessed): climb whatever ledge is there.
+            if ((cc.collisionFlags & CollisionFlags.Sides) != 0 && flatToLip.sqrMagnitude > 0.01f
+                && FindLedge(flatToLip.normalized, out Vector3 wp, out Vector3 inw, out float topY))
+            {
+                lip = new Vector3(wp.x, topY, wp.z);
+                lipInward = inw;
+                if (TryHookMantle()) return Control.Override;
+            }
+            // Overshot onto the top: just let go and land.
+            if (feetY > lip.y + 0.05f && side < 0f) { DetachHook(); planarVel = lipInward * 3f; vy = 1f; return Control.Normal; }
+
+            // Fly to a point just outside and above the lip.
+            Vector3 pull = lip - lipInward * 0.35f + Vector3.up * 1.5f;
+            Vector3 to = pull - chest;
+            float d = to.magnitude;
+            Vector3 want = to / Mathf.Max(d, 1e-3f) * Mathf.Min(hookZipSpeed, 4f + d * 5f);
+            vel = Vector3.MoveTowards(vel, want, hookZipAccel * dt);
+        }
+        else
+        {
+            Vector3 toAnchor = anchor - chest;
+            float dist = toAnchor.magnitude;
+            Vector3 dirIn = toAnchor / Mathf.Max(dist, 1e-3f);
+
+            // Rope blocked by geometry for a moment (not just grazing an edge): let go.
+            bool blocked = Physics.Linecast(chest, anchor + anchorNormal * 0.25f, Mask, QueryTriggerInteraction.Ignore);
+            if (blocked) { if (blockedSince < 0f) blockedSince = now; } else blockedSince = -1f;
+            if (dist < 1.2f || (blockedSince > 0f && now - blockedSince > 0.2f)) { DetachHook(); return Control.Normal; }
+
+            // Pendulum: gravity + steering, then the rope stops us moving outward and reels us in.
+            vel += Vector3.up * (player.gravity * dt);
+            vel += (transform.forward * move.y + transform.right * move.x) * (swingAcceleration * dt);
+
+            ropeLength = Mathf.MoveTowards(ropeLength, ropeTarget, hookReelSpeed * dt);
+            if (dist > ropeLength)
+            {
+                float outward = Vector3.Dot(vel, -dirIn);
+                if (outward > 0f) vel += dirIn * outward;
+                // Close the gap at a speed proportional to it (frame-rate independent).
+                float need = Mathf.Min((dist - ropeLength) * 6f, hookReelSpeed * 2f);
+                float inward = Vector3.Dot(vel, dirIn);
+                if (inward < need) vel += dirIn * (need - inward);
+            }
+            vel *= 1f - 0.1f * dt;
         }
 
-        // Pendulum: gravity + steering, then the rope removes any outward velocity.
-        Vector3 vel = planarVel + Vector3.up * vy;
-        vel += Vector3.up * (player.gravity * dt);
-        vel += (transform.forward * move.y + transform.right * move.x) * (swingAcceleration * dt);
-
-        ropeLength = Mathf.MoveTowards(ropeLength, ropeTarget, hookReelSpeed * dt);
-        if (dist >= ropeLength)
-        {
-            float outward = Vector3.Dot(vel, -dirIn);
-            if (outward > 0f) vel += dirIn * outward;
-            vel += dirIn * ((dist - ropeLength) * 8f); // pull back onto the rope (also does the reel-in)
-        }
-        vel *= 1f - 0.1f * dt;
         vel = Vector3.ClampMagnitude(vel, hookMaxSpeed);
-
         swingVel = vel;
         planarVel = new Vector3(vel.x, 0f, vel.z);
         vy = vel.y;
@@ -668,11 +823,11 @@ public class RE4Parkour : MonoBehaviour
     {
         float cx = Screen.width * 0.5f, cy = Screen.height * 0.5f;
 
-        // Grapple indicator: small diamond-ish marker around the screen centre when a hook point is in range
+        // Grapple indicator round the crosshair: yellow = ledge (zip up), green = swing point
         if (HookTargetValid && player.InputLocked)
         {
             var white = Texture2D.whiteTexture;
-            GUI.color = new Color(0.4f, 1f, 0.5f, 0.85f);
+            GUI.color = hookTargetIsLedge ? new Color(1f, 0.85f, 0.3f, 0.9f) : new Color(0.4f, 1f, 0.5f, 0.85f);
             const float r = 10f, t = 2f, l = 6f;
             GUI.DrawTexture(new Rect(cx - r - l, cy - t * 0.5f, l, t), white);
             GUI.DrawTexture(new Rect(cx + r, cy - t * 0.5f, l, t), white);
