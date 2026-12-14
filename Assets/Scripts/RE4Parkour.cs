@@ -197,7 +197,8 @@ public class RE4Parkour : MonoBehaviour
     Transform hookHead;
     AudioSource hookSfx, reelSrc;
     AudioClip hookFireClip, hookTautClip, hookReleaseClip;
-    Sfx.Bank hookBiteSfx;
+    Sfx.Bank hookBiteSfx, poleBiteSfx, poleSwaySfx;
+    bool hookTargetPerch, anchorPerch; // hooked a lamp post: it clangs, and sways when you land on top
 
     // Paraglider
     Vector3 glideDir;
@@ -242,6 +243,8 @@ public class RE4Parkour : MonoBehaviour
         hookTautClip = Sfx.GrappleTaut();
         hookReleaseClip = Sfx.GrappleRelease();
         hookBiteSfx = Sfx.GrappleBite();
+        poleBiteSfx = Sfx.PoleBite();
+        poleSwaySfx = Sfx.PoleSway();
 
         BuildGlider();
     }
@@ -1002,6 +1005,7 @@ public class RE4Parkour : MonoBehaviour
 
     bool CheckHookHit(RaycastHit h)
     {
+        hookTargetPerch = false;
         if (IsEnemy(h.collider) || h.point == Vector3.zero || h.collider.GetComponent<NoGrapple>()) return false;
         float feetY = transform.position.y;
 
@@ -1019,6 +1023,7 @@ public class RE4Parkour : MonoBehaviour
             hookTargetLip = top - inward * 0.45f; // TryHookMantle stands us at lip + inward * 0.45 = the cap
             hookTarget = h.point;
             hookTargetNormal = h.normal;
+            hookTargetPerch = true;
             return true;
         }
 
@@ -1082,6 +1087,7 @@ public class RE4Parkour : MonoBehaviour
         anchor = hookTarget;
         anchorNormal = hookTargetNormal;
         zipToLedge = hookTargetIsLedge;
+        anchorPerch = hookTargetPerch;
         lip = hookTargetLip;
         lipInward = hookTargetInward;
         hookAttached = false;
@@ -1106,6 +1112,7 @@ public class RE4Parkour : MonoBehaviour
         float h = Mathf.Max(0f, lip.y - transform.position.y);
 
         hookSfx.PlayOneShot(hookReleaseClip, 0.7f);
+        if (anchorPerch) hookSfx.PlayOneShot(poleSwaySfx.Next()); // lands on the cap a beat later, then sways
         SetGrip(lip, lipInward);
         hookAttached = false;
         hookReadyAt = Time.time + hookCooldown;
@@ -1136,7 +1143,7 @@ public class RE4Parkour : MonoBehaviour
             if (now - hookFiredAt < hookTravelTime) return Control.Normal; // hook still flying
             hookAttached = true;
             grappleStart = now;
-            Sfx.PlayAt(hookBiteSfx.Next(), anchor, 1f, 8f); // heard from where it bit
+            Sfx.PlayAt((anchorPerch ? poleBiteSfx : hookBiteSfx).Next(), anchor, 1f, 8f); // heard from where it bit
             hookSfx.PlayOneShot(hookTautClip);
             groundedSince = -1f;
             blockedSince = -1f;

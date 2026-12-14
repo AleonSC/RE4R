@@ -30,6 +30,7 @@ public static class Sfx
         public const float ZombieSwing = -6f, BodyFall = -7f, LimbOff = -2f, BodyBlow = -4f, Bite = -5f, Pain = -8f;
         // measured: swing -17, lunge -15, body fall -18, limb off -18 (at 1.5 m), blow -16, bite -14, grunt -20
         public const float Holster = -16f, Equip = -14f; // weapon switching
+        public const float PoleSway = -13f, LampHum = -24f; // lamp posts: landing on one, the lamp buzzing nearby
         public const float Pickup = -10f; // ammo / health / bolts picked up (2D)
         public const float Step = -13f, Land = -6f, Scuff = -16f, ZombieDrag = -17f, CrawlSlap = -15f;
         public const float GrappleFire = -6f, GrappleBite = -4f, GrappleTaut = -10f, GrappleReel = -16f, GrappleRelease = -11f;
@@ -1618,6 +1619,60 @@ public static class Sfx
         Reverb(d, 0.4f, 0.05f, 5000f);
         return Finish("Pickup" + kind + v, d, kind == Pickup.OneBolt ? Level.Pickup - 4f : Level.Pickup);
     });
+
+    // ------------------------------------------------------------------ lamp posts (perches)
+
+    /// <summary>Grapple hook biting a hollow steel lamp post: a bright clang that rings on up the tube.</summary>
+    public static Bank PoleBite() => new Bank(3, v =>
+    {
+        var r = new System.Random(8000 + v);
+        var d = New(1.6f);
+        Noise(d, r, 0f, 300f, 0.8f, 900f, 10000f, 0.0002f);
+        Metal(d, r, 0f, Range(r, 420f, 520f), 3.5f, 0.9f, 6);     // the whole pole rings
+        Metal(d, r, 0f, Range(r, 1500f, 1800f), 9f, 0.3f, 3);     // the hook's own clank
+        Thump(d, 0f, 240f, 180f, 40f, 30f, 0.25f);
+        Reverb(d, 1.0f, 0.15f, 5000f);
+        return Finish("PoleBite" + v, d, Level.GrappleBite - 6f, 1.2f);
+    });
+
+    /// <summary>Your weight landing on top of a lamp post: the tube booms, then the pole sways and groans
+    /// at its base before settling.</summary>
+    public static Bank PoleSway() => new Bank(2, v =>
+    {
+        var r = new System.Random(8100 + v);
+        var d = New(2.2f);
+        float land = 0.25f;
+        Metal(d, r, land, Range(r, 160f, 200f), 6f, 0.7f, 5);      // hollow boom of the cap
+        Thump(d, land, 110f, 70f, 30f, 20f, 0.5f);
+        // Sway: a slow metal groan rising and falling a few times, fading out.
+        float sway = Range(r, 1.1f, 1.5f);                           // pole's sway frequency
+        for (int k = 0; k < 3; k++)
+        {
+            float t0 = land + 0.15f + k / sway * 0.5f;
+            Sweep(d, r, t0, Range(r, 0.28f, 0.4f), Range(r, 300f, 380f), Range(r, 420f, 520f), 25f, 0.18f / (k + 1));
+        }
+        Reverb(d, 0.8f, 0.12f, 4000f);
+        return Finish("PoleSway" + v, d, Level.PoleSway, 1.2f);
+    });
+
+    /// <summary>Street lamp (loop): mains hum with harmonics, the ballast's rough buzz, and now and then a tick.</summary>
+    public static AudioClip LampHum()
+    {
+        var r = new System.Random(8200);
+        const float len = 2f;
+        var d = New(len + 0.1f);
+        var buzzBp = Biquad.BandPass(1800f, 3f);
+        for (int i = 0; i < d.Length; i++)
+        {
+            float t = i / (float)Rate;
+            float w = 2f * Mathf.PI * 100f * t;                     // 100 Hz: twice the 50 Hz mains
+            float hum = Mathf.Sin(w) + 0.5f * Mathf.Sin(2f * w) + 0.3f * Mathf.Sin(3f * w) + 0.15f * Mathf.Sin(5f * w);
+            float buzz = buzzBp.Process(Mathf.Sign(Mathf.Sin(w)) * (0.6f + 0.4f * Rnd(r)));
+            d[i] = hum * 0.5f + buzz * 0.6f;
+        }
+        for (int i = 0; i < 3; i++) Click(d, r, Range(r, 0.1f, len), Range(r, 2500f, 4000f), 0.06f); // thermal ticks
+        return Finish("LampHum", Loop(d, len, 0.1f), Level.LampHum);
+    }
 
     // ------------------------------------------------------------------ positional one-shots
 
