@@ -21,11 +21,13 @@ public class ZombieGore : MonoBehaviour
     public void Init(RE4Target owner, ZombieRig bones, ZombieRagdoll body)
     {
         target = owner; rig = bones; ragdoll = body;
-        // toughness in damage points (pistol 1, shotgun pellet ~0.9, sniper 5)
-        Add(rig.shA, 4.5f, false, 1); Add(rig.elA, 3.5f, false, 1);
-        Add(rig.shB, 4.5f, false, -1); Add(rig.elB, 3.5f, false, -1);
-        Add(rig.hipA, 5f, true, 1); Add(rig.kneeA, 4f, true, 1);
-        Add(rig.hipB, 5f, true, -1); Add(rig.kneeB, 4f, true, -1);
+        // toughness in damage points (pistol 1, shotgun pellet ~0.9, sniper 5): one hit of anything takes a limb off.
+        // Raise these (e.g. 3.5 for a forearm, 5 for a thigh) to make limbs take several hits.
+        const float T = 0.01f;
+        Add(rig.shA, T, false, 1); Add(rig.elA, T, false, 1);
+        Add(rig.shB, T, false, -1); Add(rig.elB, T, false, -1);
+        Add(rig.hipA, T, true, 1); Add(rig.kneeA, T, true, 1);
+        Add(rig.hipB, T, true, -1); Add(rig.kneeB, T, true, -1);
         target.LimbHit += OnLimbHit;
         lastPos = transform.position;
     }
