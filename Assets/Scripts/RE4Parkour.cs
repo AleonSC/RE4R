@@ -11,12 +11,14 @@ using UnityEngine;
 ///   While hanging: W climbs to the next hold up (or mantles onto the top), S climbs down, A/D shimmies along.
 ///   Space leaps further: up, or sideways when holding A/D. Space while looking away from the wall jumps off
 ///   that way (back eject). Crouch lets go.
-/// - Wall run: airborne at speed next to a wall, holding forward. Space = wall jump off it.
+/// - Wall run: hold Shift + forward and jump at a wall (anything short of head-on). Space = wall jump off it
+///   (which chains into another wall run while Shift is still held).
 /// - Slide: crouch while sprinting.
 /// - Landing: big falls cause a hard landing (slowdown) or damage. Press crouch just before
 ///   touching down for a safety roll that cancels both.
 /// - Grappling hook (E while looking at a surface in range):
 ///   * Ledge (a top you can stand on, or a wall within 1.5 m of its top): tap E to zip up and mantle over.
+///     Light poles (<see cref="RE4Perch"/>) count as ledges: hook any part of one to land on its cap.
 ///     E again or Space cancels.
 ///   * Anything else (beams, undersides): hold E to swing. Steer with WASD, let go of E to fly off with your
 ///     momentum, Space to jump off with a boost.
@@ -72,6 +74,10 @@ public class RE4Parkour : MonoBehaviour
     public float wallRunGravityScale = 0.25f;
     public float wallJumpOut = 4.5f;
     public float wallJumpUp = 6.5f;
+    [Tooltip("Speed along the wall blends to the run speed at this rate (1/s).")]
+    public float wallRunBlend = 10f;
+    [Tooltip("Lose the wall for this long (a window, a gap) before the run ends.")]
+    public float wallRunGrace = 0.12f;
 
     [Header("Slide")]
     public float slideSpeed = 8.5f;
@@ -174,7 +180,9 @@ public class RE4Parkour : MonoBehaviour
 
     // Wall run
     Vector3 wallNormal, runDir;
-    float runSpeed, wallRunStart, lastWallJump = -10f, wallSide;
+    Vector3 runVel;
+    float runSpeed, wallRunStart, lastWallJump = -10f, wallSide, wallLostAt, wallRunEndedAt = -10f;
+    bool jumpedThisAir;
 
     // Slide / roll
     Vector3 slideDir, rollDir;
@@ -254,7 +262,7 @@ public class RE4Parkour : MonoBehaviour
         bool input = player.InputLocked;
         bool grounded = cc.enabled && cc.isGrounded;
 
-        if (grounded) { lastGrounded = now; wallClimbUsed = false; }
+        if (grounded) { lastGrounded = now; wallClimbUsed = false; jumpedThisAir = false; }
         if (input && GameInput.JumpPressed) jumpPressedAt = now;
         bool jumpBuffered = now - jumpPressedAt <= jumpBuffer;
         bool jumpHeld = input && GameInput.Jump;
@@ -304,6 +312,7 @@ public class RE4Parkour : MonoBehaviour
         {
             vy = jumpSpeed;
             if (player.IsSprinting) planarVel *= sprintJumpBoost;
+            jumpedThisAir = true;
             lastGrounded = -10f;
             jumpPressedAt = -10f;
             return Control.Normal;
@@ -484,7 +493,7 @@ public class RE4Parkour : MonoBehaviour
 
     static Vector3 Flat(Vector3 v) { v.y = 0f; return v.sqrMagnitude > 1e-6f ? v.normalized : Vector3.zero; }
 
-    static bool Climbable(Collider c) => !IsEnemy(c) && !c.GetComponent<NoGrapple>();
+    static bool Climbable(Collider c) => !IsEnemy(c) && !c.GetComponent<NoGrapple>() && !c.GetComponent<RE4Perch>();
 
     /// <summary>
     /// Look for a handhold on the wall at column <paramref name="col"/> (a point on or near the face) with its top
@@ -785,67 +794,107 @@ public class RE4Parkour : MonoBehaviour
 
     // ------------------------------------------------------------------ wall run
 
+    static bool WallRunnable(RaycastHit h) =>
+        Mathf.Abs(h.normal.y) < 0.2f && !IsEnemy(h.collider)
+        && !h.collider.GetComponent<NoGrapple>() && !h.collider.GetComponent<RE4Perch>(); // (no boundary walls / poles)
+
+    /// <summary>Only from a jump (or wall jump), holding Shift + forward, aimed at a wall but not straight into it.</summary>
     bool TryStartWallRun(Vector2 move, Vector3 planarVel, ref float vy)
     {
-        if (move.y < 0.5f || Time.time - lastWallJump < 0.35f) return false;
+        if (!jumpedThisAir || !GameInput.Sprint || move.y < 0.5f) return false;
+        if (Time.time - lastWallJump < 0.25f || Time.time - wallRunEndedAt < 0.4f) return false;
         Vector3 hv = new Vector3(planarVel.x, 0f, planarVel.z);
-        if (hv.magnitude < wallRunMinSpeed) return false;
+        float speed = hv.magnitude;
+        if (speed < wallRunMinSpeed) return false;
 
-        foreach (float side in new[] { 1f, -1f })
+        Vector3 chest = transform.position + Vector3.up * 1f;
+        Vector3 fwd = hv / speed, right = Vector3.Cross(Vector3.up, fwd);
+        float reach = cc.radius + 0.55f;
+        // Sideways and diagonally ahead, so jumping at a wall at an angle catches it as you arrive.
+        Vector3[] dirs = { right, -right, (fwd + right).normalized, (fwd - right).normalized };
+        foreach (Vector3 dir in dirs)
         {
-            Vector3 dir = transform.right * side;
-            if (!Physics.Raycast(transform.position + Vector3.up * 1f, dir, out var h, 0.85f, Mask, QueryTriggerInteraction.Ignore)
-                || Mathf.Abs(h.normal.y) > 0.2f || IsEnemy(h.collider) || h.collider.GetComponent<NoGrapple>())
-                continue; // (no wall-running up the boundary walls)
-            if (!Physics.Raycast(transform.position + Vector3.up * 1.6f, dir, 1f, Mask, QueryTriggerInteraction.Ignore))
+            if (!Physics.Raycast(chest, dir, out var h, reach, Mask, QueryTriggerInteraction.Ignore) || !WallRunnable(h))
+                continue;
+            if (!Physics.Raycast(chest + Vector3.up * 0.6f, -h.normal, reach + 0.3f, Mask, QueryTriggerInteraction.Ignore))
                 continue; // too short to run on
 
             Vector3 along = Vector3.ProjectOnPlane(hv, h.normal);
             along.y = 0f;
-            if (along.magnitude < wallRunMinSpeed * 0.7f) continue; // running into it, not along it
+            if (along.magnitude < speed * 0.3f) continue; // head-on: that's a climb, not a run
 
             wallNormal = h.normal;
             runDir = along.normalized;
-            runSpeed = Mathf.Max(hv.magnitude, 6f);
+            runSpeed = Mathf.Max(speed, 6.5f);
+            runVel = hv;                    // blended toward runDir * runSpeed in TickWallRun
             wallRunStart = Time.time;
-            wallSide = side;
-            vy = Mathf.Max(vy, 2f);
+            wallLostAt = -1f;
+            wallSide = Vector3.Dot(-wallNormal, transform.right) >= 0f ? 1f : -1f;
+            vy = Mathf.Clamp(vy * 0.5f + 1.5f, 0.5f, 4.5f); // soften, don't snap
             State = Move.WallRunning;
             return true;
         }
         return false;
     }
 
+    void EndWallRun()
+    {
+        State = Move.None;
+        wallRunEndedAt = Time.time;
+    }
+
     Control TickWallRun(Vector2 move, bool jumpBuffered, bool grounded, ref Vector3 planarVel, ref float vy, float dt)
     {
-        float t = Time.time - wallRunStart;
+        float now = Time.time, t = now - wallRunStart;
 
         if (jumpBuffered)
         {
             planarVel = runDir * (runSpeed * 0.85f) + wallNormal * wallJumpOut;
             vy = wallJumpUp;
-            lastWallJump = Time.time;
+            lastWallJump = now;
             jumpPressedAt = -10f;
-            State = Move.None;
+            jumpedThisAir = true; // can chain onto the next wall
+            EndWallRun();
             return Control.Normal;
         }
 
-        bool still = Physics.Raycast(transform.position + Vector3.up * 1f, -wallNormal, out var h, 1f, Mask,
-                                     QueryTriggerInteraction.Ignore) && Mathf.Abs(h.normal.y) < 0.2f;
-        if (!still || grounded || t > wallRunMaxTime || move.y < 0.1f || !player.InputLocked)
+        // Keep contact through small gaps (windows, pipes) instead of dropping off at the first miss.
+        Vector3 chest = transform.position + Vector3.up * 1f;
+        float probe = cc.radius + 0.6f;
+        bool touching = (Physics.Raycast(chest, -wallNormal, out var h, probe, Mask, QueryTriggerInteraction.Ignore)
+                         || Physics.Raycast(chest + Vector3.up * 0.5f, -wallNormal, out h, probe, Mask,
+                                            QueryTriggerInteraction.Ignore))
+                        && WallRunnable(h);
+        if (touching) wallLostAt = -1f;
+        else if (wallLostAt < 0f) wallLostAt = now;
+        bool lost = wallLostAt > 0f && now - wallLostAt > wallRunGrace;
+        bool bonked = (cc.collisionFlags & CollisionFlags.Above) != 0;
+
+        if (lost || grounded || bonked || t > wallRunMaxTime || move.y < 0.1f || !player.InputLocked)
         {
-            State = Move.None;
+            EndWallRun();
             return Control.Normal;
         }
 
-        // Follow the wall surface
-        wallNormal = h.normal;
+        // Follow the wall surface, easing round corners rather than snapping.
+        float k = 1f - Mathf.Exp(-15f * dt);
+        if (touching) wallNormal = Vector3.Slerp(wallNormal, h.normal, k).normalized;
         Vector3 along = Vector3.ProjectOnPlane(runDir, wallNormal);
         along.y = 0f;
         if (along.sqrMagnitude > 1e-4f) runDir = along.normalized;
 
-        vy += player.gravity * wallRunGravityScale * (t > wallRunMaxTime * 0.5f ? 2.5f : 1f) * dt;
-        planarVel = runDir * runSpeed - wallNormal * 1f;
+        // Gravity ramps smoothly from light to full over the run, with a capped slide speed.
+        float p = Mathf.Clamp01(t / wallRunMaxTime);
+        vy += player.gravity * Mathf.Lerp(wallRunGravityScale, 1f, p * p) * dt;
+        vy = Mathf.Max(vy, -5f);
+
+        // Ease into the run speed along the wall, and hold a steady gap to it.
+        runVel = Vector3.ProjectOnPlane(runVel, wallNormal);
+        runVel.y = 0f;
+        runVel = Vector3.Lerp(runVel, runDir * runSpeed, 1f - Mathf.Exp(-wallRunBlend * dt));
+        float gap = touching ? h.distance - cc.radius : 0.3f;
+        float stick = Mathf.Clamp(0.5f + gap * 8f, 0.5f, 4f);
+        planarVel = runVel - wallNormal * stick;
         return Control.NoGravity;
     }
 
@@ -876,6 +925,7 @@ public class RE4Parkour : MonoBehaviour
         if (jumpBuffered && grounded)
         {
             vy = jumpSpeed;
+            jumpedThisAir = true;
             planarVel = slideDir * (speed * 1.05f);
             jumpPressedAt = -10f;
             State = Move.None;
@@ -951,6 +1001,23 @@ public class RE4Parkour : MonoBehaviour
     {
         if (IsEnemy(h.collider) || h.point == Vector3.zero || h.collider.GetComponent<NoGrapple>()) return false;
         float feetY = transform.position.y;
+
+        // Light pole: zip up and land on its cap, wherever on the pole you hooked.
+        var perch = h.collider.GetComponent<RE4Perch>();
+        if (perch)
+        {
+            Vector3 top = perch.Top;
+            if (top.y <= feetY + 1f || !HasHeadroom(top + Vector3.up * 0.02f)) return false;
+            Vector3 flat = new Vector3(top.x - transform.position.x, 0f, top.z - transform.position.z);
+            Vector3 inward = flat.sqrMagnitude > 0.04f ? flat.normalized
+                           : new Vector3(transform.forward.x, 0f, transform.forward.z).normalized;
+            hookTargetIsLedge = true;
+            hookTargetInward = inward;
+            hookTargetLip = top - inward * 0.45f; // TryHookMantle stands us at lip + inward * 0.45 = the cap
+            hookTarget = h.point;
+            hookTargetNormal = h.normal;
+            return true;
+        }
 
         hookTargetIsLedge = FindHookLedge(h, out hookTargetLip, out hookTargetInward);
         if (hookTargetIsLedge && hookTargetLip.y > feetY + 1f)
@@ -1334,7 +1401,7 @@ public class RE4Parkour : MonoBehaviour
                 break;
             }
             case Move.WallRunning:
-                roll = 15f * wallSide;
+                roll = 13f * wallSide * Mathf.SmoothStep(0f, 1f, (Time.time - wallRunStart) / 0.25f);
                 break;
             case Move.Hanging:
                 if (hopping)
