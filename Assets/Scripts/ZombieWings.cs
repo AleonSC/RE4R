@@ -152,7 +152,7 @@ public class ZombieWings : MonoBehaviour
         }
 
         var st = target.CurrentState;
-        bool open = target.IsAlive && (target.IsFlying || target.IsDiving || (st == RE4Target.State.Windup && target.flier));
+        bool open = target.IsAlive && (target.IsFlying || target.IsDiving || (st == RE4Target.State.Windup && target.flier && !target.Grounded));
         spread = Mathf.MoveTowards(spread, open ? 1f : 0f, dt * 2.2f);
         sweep = Mathf.MoveTowards(sweep, target.IsDiving ? 1f : 0f, dt * 3f);
         float sp = Mathf.SmoothStep(0f, 1f, spread) * (1f - 0.45f * sweep);

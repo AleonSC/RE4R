@@ -44,6 +44,9 @@ public class RE4Target : MonoBehaviour
     public float diveSpeed = 14f, diveTurn = 1.4f, maxDiveTime = 2.2f, crashStagger = 2.4f;
     /// <summary>Airborne under its own power (not falling, perched or grounded).</summary>
     public bool IsFlying { get; private set; }
+    /// <summary>A flier that lost a wing (an arm, ZombieGore): it drops out of the sky and fights on foot.</summary>
+    public bool Grounded { get; private set; }
+    bool Flies => flier && !Grounded;
     public bool IsDiving => diving;
     float orbitAngle, orbitDir = 1f, nextOrbitFlip, airVy, groundY;
     bool diving, diveHit;
@@ -279,6 +282,7 @@ public class RE4Target : MonoBehaviour
         legHits = 0;
         kneeling = vulnerable = isGrab = diving = diveHit = false;
         IsFlying = false;
+        Grounded = false;
         Crawling = false; armsLost = 0; // limbs grow back (ZombieGore.Regrow via body.Revive)
         attackRange = baseRange; attackReach = baseReach; canAttack = baseCanAttack; // speed and grab come from SetupZombie
         Tint = Color.clear;
@@ -413,7 +417,7 @@ public class RE4Target : MonoBehaviour
     /// <summary>A leg was shot off: collapse, then crawl (slowly) for the rest of its life.</summary>
     public void LoseLeg()
     {
-        if (!IsAlive || Crawling || flier) return;
+        if (!IsAlive || Crawling || Flies) return;
         Crawling = true;
         moveSpeed = sprinter ? 0.9f : 0.4f;
         grabChance = 0f;
@@ -430,6 +434,16 @@ public class RE4Target : MonoBehaviour
         armsLost |= side > 0 ? 1 : 2;
         grabChance = 0f;
         if (armsLost == 3) canAttack = false;
+        if (Flies)
+        {
+            // a wing went with the arm: tumble out of the sky (the flier fall code drops it), then walk
+            Grounded = true;
+            IsFlying = false;
+            attackCooldown = 2.5f;
+            windupTime = 0.9f;
+            Stagger(1.6f, false);
+            return;
+        }
         if (state == State.Windup) { state = State.Active; nextAttack = Time.time + 1f; } // the swing is interrupted
     }
 
@@ -459,7 +473,7 @@ public class RE4Target : MonoBehaviour
         hp = maxHealth;
         legHits = 0;
         kneeling = false;
-        Crawling = false; armsLost = 0;
+        Crawling = false; Grounded = false; armsLost = 0;
         moveSpeed = baseMove; grabChance = baseGrab; attackRange = baseRange; attackReach = baseReach; canAttack = baseCanAttack;
         nextAttack = Time.time + 1.5f;
         transform.SetPositionAndRotation(spawnPos, spawnRot);
@@ -773,7 +787,7 @@ public class RE4Target : MonoBehaviour
 
     void Strike(Vector3 toPlayer, float dist)
     {
-        if (flier) { StartDive(); return; }
+        if (Flies) { StartDive(); return; }
         state = State.Recover;
         stateUntil = Time.time + recoverTime;
         nextAttack = Time.time + attackCooldown;
@@ -815,7 +829,7 @@ public class RE4Target : MonoBehaviour
         switch (state)
         {
             case State.Active:
-                if (flier) { FlyActive(now, dt, toP, dist); break; }
+                if (Flies) { FlyActive(now, dt, toP, dist); break; }
                 if (chasePlayer && player)
                 {
                     ZombieNav.Tick(player.transform.position);
@@ -871,7 +885,7 @@ public class RE4Target : MonoBehaviour
             }
 
             case State.Recover:
-                if (flier) { FlyRecover(now, dt, ref tiltTarget); break; }
+                if (Flies) { FlyRecover(now, dt, ref tiltTarget); break; }
                 if (now >= stateUntil) state = State.Active;
                 break;
 
@@ -911,7 +925,7 @@ public class RE4Target : MonoBehaviour
         // Fliers drop out of the sky when staggered, kicked or killed.
         if (flier)
         {
-            bool falls = state == State.Stagger || state == State.Knockdown || (state == State.Dead && !customBody); // a dead zombie body ragdolls down on its own
+            bool falls = (Grounded && state != State.Dead) || state == State.Stagger || state == State.Knockdown || (state == State.Dead && !customBody); // a dead zombie body ragdolls down on its own
             Vector3 pos = transform.position;
             if (falls && pos.y > groundY + 0.01f)
             {
