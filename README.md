@@ -173,6 +173,7 @@ All sounds are synthesised at startup in `Sfx.cs` (no audio assets): layered cra
 - **Ambience** (`RE4Ambience`, on the demo player): gusting wind that gets stronger on rooftops, crickets at night, wind rushing past at speed, and every 9–22 s a far-off event from a random direction (night: gunfire, a slamming door, a siren, collapsing debris, an owl; day: birds, crows). Under a roof the outside is muffled. Follows the Daytime toggle.
 - **Zombie footsteps** (3D, within 18 m): shamblers plant one foot and drag the other, sprinters pound the ground, legless crawlers slap it hand over hand. Same surface-aware steps as the player; a shared budget (~24/s) keeps a big horde cheap.
 - **Fights**: zombie swings whoosh with a snarl, grab lunges growl; landed blows thud and grabs bite, with your own pain grunt (fall damage too). Bodies thump to the ground on death/knockdown, and shot-off limbs crack and splat.
+- **Weapon switching**: a holster rustle for the weapon going away, then a draw sound for the new one: handguns clear the holster and click off safe (the TMP also taps its mag), shotgun/sniper swing off the sling with a rattle, the bolt thrower creaks and latches, the knife scrapes out of its sheath.
 - **Grappling hook**: launcher thunk and line paying out, a steel bite heard from the anchor, the rope snapping taut, a winch ratchet while reeling/zipping, and a release click.
 
 ## Building names
