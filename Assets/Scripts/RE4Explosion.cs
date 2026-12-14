@@ -22,7 +22,9 @@ public static class RE4Explosion
     static readonly Collider[] cols = new Collider[192];
     static readonly HashSet<Rigidbody> bodies = new HashSet<Rigidbody>();
     static readonly List<RE4Target> targets = new List<RE4Target>();
-    static Sfx.Bank boom;
+    static Sfx.Bank boom, bigBoom;
+    static AudioSource ears;
+    static AudioClip tinnitus;
     static Material fireMat;
 
     public static void Detonate(Vector3 c, Settings s, Transform player)
@@ -67,9 +69,32 @@ public static class RE4Explosion
         }
 
         RE4Target.MakeNoise(c, s.noise);
-        if (boom == null) boom = Sfx.Explosion();
-        Sfx.PlayAt(boom.Next(), c, 1f, 4f + s.fxScale * 2f);
+        bool big = s.fxScale > 1.2f; // the rocket
+        if (boom == null) { boom = Sfx.Explosion(false); bigBoom = Sfx.Explosion(true); }
+        Sfx.PlayAt((big ? bigBoom : boom).Next(), c, 1f, 4f + s.fxScale * 2f);
+        if (player) RingEars(Vector3.Distance(player.position + Vector3.up * 1.5f, c), s);
         SpawnFx(c, s.fxScale);
+    }
+
+    /// <summary>Caught close to a blast: your ears ring for a few seconds (louder the closer it was).</summary>
+    static void RingEars(float dist, Settings s)
+    {
+        float range = s.radius * 1.3f;
+        if (dist > range) return;
+        if (!ears)
+        {
+            if (!tinnitus) tinnitus = Sfx.Tinnitus();
+            var go = new GameObject("EarRinging");
+            Object.DontDestroyOnLoad(go);
+            ears = go.AddComponent<AudioSource>();
+            ears.playOnAwake = false;
+            ears.spatialBlend = 0f;
+            ears.priority = 10;
+        }
+        ears.Stop();
+        ears.clip = tinnitus;
+        ears.volume = Mathf.Lerp(1f, 0.25f, dist / range) * Mathf.Clamp01(s.fxScale);
+        ears.Play();
     }
 
     static void SpawnFx(Vector3 c, float scale)
