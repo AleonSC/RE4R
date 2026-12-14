@@ -18,7 +18,8 @@ using UnityEngine;
 ///   touching down for a safety roll that cancels both.
 /// - Grappling hook (E while looking at a surface in range):
 ///   * Ledge (a top you can stand on, or a wall within 1.5 m of its top): tap E to zip up and mantle over.
-///     Light poles (<see cref="RE4Perch"/>) count as ledges: hook any part of one to land on its cap.
+///     Light poles (<see cref="RE4Perch"/>) count as ledges: hook the pole to land on its cap, or the
+///     arm / lamp head to swing from it.
 ///     E again or Space cancels.
 ///   * Anything else (beams, undersides): hold E to swing. Steer with WASD, let go of E to fly off with your
 ///     momentum, Space to jump off with a boost.
@@ -493,7 +494,8 @@ public class RE4Parkour : MonoBehaviour
 
     static Vector3 Flat(Vector3 v) { v.y = 0f; return v.sqrMagnitude > 1e-6f ? v.normalized : Vector3.zero; }
 
-    static bool Climbable(Collider c) => !IsEnemy(c) && !c.GetComponent<NoGrapple>() && !c.GetComponent<RE4Perch>();
+    static bool Climbable(Collider c) => !IsEnemy(c) && !c.GetComponent<NoGrapple>() && !c.GetComponent<RE4Perch>()
+                                         && !c.GetComponent<RE4SwingBar>();
 
     /// <summary>
     /// Look for a handhold on the wall at column <paramref name="col"/> (a point on or near the face) with its top
@@ -796,7 +798,8 @@ public class RE4Parkour : MonoBehaviour
 
     static bool WallRunnable(RaycastHit h) =>
         Mathf.Abs(h.normal.y) < 0.2f && !IsEnemy(h.collider)
-        && !h.collider.GetComponent<NoGrapple>() && !h.collider.GetComponent<RE4Perch>(); // (no boundary walls / poles)
+        && !h.collider.GetComponent<NoGrapple>() && !h.collider.GetComponent<RE4Perch>()
+        && !h.collider.GetComponent<RE4SwingBar>(); // (no boundary walls / lamp posts)
 
     /// <summary>Only from a jump (or wall jump), holding Shift + forward, aimed at a wall but not straight into it.</summary>
     bool TryStartWallRun(Vector2 move, Vector3 planarVel, ref float vy)
@@ -1019,7 +1022,9 @@ public class RE4Parkour : MonoBehaviour
             return true;
         }
 
-        hookTargetIsLedge = FindHookLedge(h, out hookTargetLip, out hookTargetInward);
+        // Lamp arm: always a swing, never a ledge (too thin to stand on).
+        hookTargetIsLedge = !h.collider.GetComponent<RE4SwingBar>()
+                            && FindHookLedge(h, out hookTargetLip, out hookTargetInward);
         if (hookTargetIsLedge && hookTargetLip.y > feetY + 1f)
         {
             hookTarget = h.point;

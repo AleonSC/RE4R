@@ -9,3 +9,9 @@ public class RE4Perch : MonoBehaviour
     /// <summary>World-space point on top of the cap where your feet go.</summary>
     public Vector3 Top;
 }
+
+/// <summary>
+/// A thin bar you can only swing from with the grappling hook (lamp arms): never treated as a ledge to zip up to,
+/// and ignored by wall runs and free-climb holds.
+/// </summary>
+public class RE4SwingBar : MonoBehaviour { }

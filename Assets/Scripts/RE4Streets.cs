@@ -291,10 +291,15 @@ public static class RE4Streets
         // Arm + head
         Vector3 top = RE4CityBlock.P(x, s, y0 + h - 0.1f);
         Vector3 dir = new Vector3(dx, 0f, -ds).normalized;
-        Prims.Make(PrimitiveType.Cube, null, top + dir * 0.7f, new Vector3(0.08f, 0.08f, 1.4f), lampPost, false,
-                   Quaternion.LookRotation(dir)).name = "LampPost";
-        Prims.Make(PrimitiveType.Cube, null, top + dir * 1.45f - Vector3.up * 0.1f, new Vector3(0.35f, 0.15f, 0.6f),
-                   lampPost, false, Quaternion.LookRotation(dir)).name = "LampPost";
+        // Arm + head are solid swing points: hold E on them to swing out over the road.
+        var arm = Prims.Make(PrimitiveType.Cube, null, top + dir * 0.7f, new Vector3(0.08f, 0.08f, 1.4f), lampPost, true,
+                             Quaternion.LookRotation(dir));
+        arm.name = "LampPost";
+        arm.AddComponent<RE4SwingBar>();
+        var head = Prims.Make(PrimitiveType.Cube, null, top + dir * 1.45f - Vector3.up * 0.1f,
+                              new Vector3(0.35f, 0.15f, 0.6f), lampPost, true, Quaternion.LookRotation(dir));
+        head.name = "LampPost";
+        head.AddComponent<RE4SwingBar>();
         Prims.Make(PrimitiveType.Cube, null, top + dir * 1.45f - Vector3.up * 0.19f, new Vector3(0.28f, 0.03f, 0.5f),
                    lampGlow, false, Quaternion.LookRotation(dir)).name = "LampPost";
 
