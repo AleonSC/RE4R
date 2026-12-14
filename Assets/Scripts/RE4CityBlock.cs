@@ -150,6 +150,7 @@ public static class RE4CityBlock
     /// </summary>
     static void BuildOuterRing()
     {
+        ring.Clear();
         float n = RingNear, f = RingFar;
 
         // Corners (14 × 14)
@@ -171,6 +172,50 @@ public static class RE4CityBlock
         // Footbridges over two cross-streets between equal-height roofs (grapple across the rest)
         Box(20f, -18f, 6f, 2f, 0.3f, steel, 10f);        // north row, 10 m roofs
         Box(-18f, 26f, 2f, 6f, 0.3f, steel, 11f);        // west row, 11 m roofs
+
+        RingPlaques();
+    }
+
+    struct RingInfo { public float x, s, w, d, h; public Side face; public bool fireEscape, interior; }
+    static readonly System.Collections.Generic.List<RingInfo> ring = new System.Collections.Generic.List<RingInfo>();
+
+    /// <summary>
+    /// Name plaques for the outer ring, numbered R1–R21 clockwise from the north-west corner.
+    /// Each goes on the street face at eye height, in a gap between windows clear of the door and fire escape;
+    /// if there is none, on the end wall at the building's start, by the street.
+    /// </summary>
+    static void RingPlaques()
+    {
+        float Key(RingInfo b)
+        {
+            float ang = Mathf.Atan2(b.s + b.d * 0.5f - Depth * 0.5f, b.x + b.w * 0.5f - Width * 0.5f);
+            return Mathf.Repeat(ang + 2.6f, 2f * Mathf.PI);
+        }
+        ring.Sort((p, q) => Key(p).CompareTo(Key(q)));
+        const float y = 1.35f;
+        for (int i = 0; i < ring.Count; i++)
+        {
+            var b = ring[i];
+            string id = "R" + (i + 1);
+            bool alongX = b.face == Side.North || b.face == Side.South;
+            bool outNeg = b.face == Side.North || b.face == Side.West;
+            float fc = b.face == Side.North ? b.s : b.face == Side.South ? b.s + b.d : b.face == Side.West ? b.x : b.x + b.w;
+            float a0 = alongX ? b.x : b.s, len = alongX ? b.w : b.d;
+
+            float d0 = -1f, d1 = -1f, f0 = -1f, f1 = -1f;
+            if (b.interior) { d0 = len * 0.5f - 1.35f; d1 = len * 0.5f + 1.35f; }
+            else if (!b.fireEscape) { d0 = 0.45f; d1 = 1.95f; }
+            if (b.fireEscape) { f0 = 0f; f1 = 1f + 1.5f * Mathf.CeilToInt(b.h / 2.2f) + 0.3f; }
+
+            float spot = RE4Plaques.Spot(len, d0, d1, f0, f1);
+            if (spot >= 0f) { RE4Plaques.Place(id, alongX, fc, outNeg, a0 + spot, y); continue; }
+
+            // End wall at the start of the street face, 0.6 m in from the street corner
+            if (alongX)
+                RE4Plaques.Place(id, false, b.x, true, b.face == Side.North ? b.s + 0.6f : b.s + b.d - 2.2f, y);
+            else
+                RE4Plaques.Place(id, true, b.s, true, b.face == Side.West ? b.x + 0.6f : b.x + b.w - 2.2f, y);
+        }
     }
 
     static void Row(Side side, (float start, float len, float h, bool interior)[] blds)
@@ -202,6 +247,7 @@ public static class RE4CityBlock
     {
         if (interior) Interior(x, s, w, d, h, m, face);
         else Box(x, s, w, d, h, m);
+        ring.Add(new RingInfo { x = x, s = s, w = w, d = d, h = h, face = face, fireEscape = fireEscape, interior = interior });
         int floors = Mathf.Max(1, Mathf.FloorToInt((h - 1f) / 3f));
         int first = interior ? 1 : 0; // no fake windows over the front door
 
@@ -434,6 +480,7 @@ public static class RE4CityBlock
         RE4Buildings.Window(true, 10f, true, 16.8f, 16.5f, 1.4f, 2.6f);
         RE4Buildings.Window(false, 10f, true, 16.8f, 16.5f, 1.4f, 2.6f);
         RE4Buildings.Door(true, 25f, false, 16.9f);
+        RE4Plaques.Place("A", true, 25f, false, 19f, 1.35f);
         // Clock faces (decor)
         Box(15f, 24.95f, 5f, 0.15f, 5f, glass, 16f, false);
         Box(24.95f, 15f, 0.15f, 5f, 5f, glass, 16f, false);
@@ -456,6 +503,9 @@ public static class RE4CityBlock
             RE4Buildings.Trim(xs[i], 10f, ws[i], 18.75f, 12f, hasPlinth: true, bands: true, cornice: RE4Buildings.Cornice.Thin);
             RE4Buildings.Roof(xs[i], 10f, ws[i], 18.75f, 12f);
             RE4Buildings.Door(true, 28.75f, false, door);
+            string tid = "B" + (i + 1);
+            RE4Plaques.Place(tid, true, 10f, true, xs[i] + RE4Plaques.Spot(ws[i]), 1.35f);
+            RE4Plaques.Place(tid, true, 28.75f, false, xs[i] + RE4Plaques.Spot(ws[i], door - xs[i] - 0.15f, door - xs[i] + 1.35f), 1.35f);
             RE4Buildings.Drainpipe(true, 10f, true, xs[i] + 0.2f, 12f);
             RE4Buildings.Drainpipe(true, 28.75f, false, xs[i] + 0.2f, 12f);
             // Rooftop AC units: cover for the rooftop fight
@@ -486,6 +536,7 @@ public static class RE4CityBlock
         RE4Buildings.Trim(99.5f, 10f, 15.5f, 41.25f, 10f, hasPlinth: true, bands: false, cornice: RE4Buildings.Cornice.Full);
         RE4Buildings.Roof(99.5f, 10f, 15.5f, 41.25f, 10f);
         RE4Buildings.RollerDoor(true, 51.25f, false, 103f, 8f, 1.2f, 3.8f);   // behind the loading dock
+        RE4Plaques.Place("D", false, 115f, false, 30f, 1.35f);                // on the east street
         for (float a = 13f; a < 48f; a += 4.5f)                               // clerestory windows
         {
             RE4Buildings.Window(false, 99.5f, true, a, 6.5f);
@@ -547,6 +598,7 @@ public static class RE4CityBlock
         // Facade: cornice, roofing and a row of high windows on the long walls
         RE4Buildings.Trim(x0, s0, x1 - x0, s1 - s0, h, hasPlinth: false, bands: false, cornice: RE4Buildings.Cornice.Full);
         RE4Buildings.Roof(x0, s0, x1 - x0, s1 - s0, h);
+        RE4Plaques.Place("C", false, x0, true, 44.7f, 1.35f);                 // plaza side, between arches
         for (float a = x0 + 3f; a + 1.4f < x1 - 2f; a += 4.5f)
         {
             RE4Buildings.Window(true, s0, true, a, 5f, 1.4f, 1.5f);
@@ -578,6 +630,8 @@ public static class RE4CityBlock
             RE4Buildings.Trim(xs[i], 67.5f, ws[i], 12.5f, hs[i], hasPlinth: true, bands: false, cornice: RE4Buildings.Cornice.Thin);
             RE4Buildings.Roof(xs[i], 67.5f, ws[i], 12.5f, hs[i]);
             RE4Buildings.Door(true, 67.5f, true, door);
+            RE4Plaques.Place("E" + (i + 1), true, 67.5f, true,
+                             xs[i] + RE4Plaques.Spot(ws[i], door - xs[i] - 0.15f, door - xs[i] + 1.35f), 1.35f);
             Windows(xs[i], ws[i], 67.5f, north: true, floors: 1, skip0: door - 0.4f, skip1: door + 1.6f);
         }
 
@@ -613,6 +667,7 @@ public static class RE4CityBlock
 
         // Detail: these colliders stay as they are; the site draws detailed versions over them
         RE4ConstructionSite.Build(containers, mast, jib, fences);
+        RE4Plaques.Place("F", true, 79.84f, false, 98.4f, 0.4f);              // on the south fence
     }
 
     // ------------------------------------------------------------------ Zombies (beats 1–4)

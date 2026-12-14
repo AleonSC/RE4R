@@ -153,3 +153,41 @@ Horde performance: each zombie is one skinned mesh (one renderer); its bone hitb
 
 ## Audio
 All sounds are synthesised at startup in `Sfx.cs` (no audio assets): layered crack / body / thump, mechanical clicks and metal rings, a small reverb and distant echoes, then soft-clipped and normalised. Each sound has 2–4 variants so repeats don't sound identical. Loudness is set in one table, `Sfx.Level` (shots loudest, then melee and zombie voices, then gun handling, then UI clicks). Bullet impacts play in 3D at the hit point; zombie groans and shrieks use formant-shaped voices with inverse-distance falloff.
+
+## Building names
+Every building has a plaque at eye height on its street side (the outer ring's are numbered **R1–R21 clockwise from the north-west corner**). Refer to buildings by ID or name. Code: `RE4Plaques`.
+
+| ID | Name | Where |
+|---|---|---|
+| A | Clock Tower | Inner block, north-west |
+| B1 | Ashby Tenement | Inner block, north (west) |
+| B2 | Corbett Tenement | Inner block, north (middle) |
+| B3 | Dunmore Tenement | Inner block, north (east) |
+| C | Market Hall | Inner block, centre |
+| D | Kessler Warehouse | Inner block, east |
+| E1 | Rosa Bakery | Inner block, south (west) |
+| E2 | Pike Hardware | Inner block, south |
+| E3 | Lark Books | Inner block, south |
+| E4 | Vale Pharmacy | Inner block, south (east) |
+| F | Construction Site | Inner block, south-east |
+| R1 | Granger House | Outer ring, NW corner |
+| R2 | Fenwick Flats | Outer ring, north row |
+| R3 | Holloway Court | Outer ring, north row (enterable) |
+| R4 | Ivory Lofts | Outer ring, north row (enterable) |
+| R5 | Juniper House | Outer ring, north row |
+| R6 | Kingsley Tower | Outer ring, NE corner |
+| R7 | Larch Building | Outer ring, east row |
+| R8 | Marlow Court | Outer ring, east row (enterable) |
+| R9 | Nettle House | Outer ring, east row (enterable) |
+| R10 | Orchard Works | Outer ring, east row |
+| R11 | Pemberton Hall | Outer ring, SE corner |
+| R12 | Quill House | Outer ring, south row (Canal Road) |
+| R13 | Raven Court | Outer ring, south row (Canal Road) |
+| R14 | Sable Lofts | Outer ring, south row (Canal Road) (enterable) |
+| R15 | Thorne House | Outer ring, south row (Canal Road) (enterable) |
+| R16 | Umber Works | Outer ring, south row (Canal Road) |
+| R17 | Vesper House | Outer ring, SW corner |
+| R18 | Willow Court | Outer ring, west row (Mill Lane) |
+| R19 | Yardley Flats | Outer ring, west row (Mill Lane) |
+| R20 | Zephyr House | Outer ring, west row (Mill Lane) |
+| R21 | Abbott Works | Outer ring, west row (Mill Lane) (enterable) |
