@@ -621,6 +621,7 @@ public class RE4Gun : MonoBehaviour
         Ammo--;
         nextFire = Time.time + fireInterval;
         lastShot = Time.time;
+        RE4Target.MakeNoise(transform.position, kind == Kind.Sniper ? 70f : 45f); // every zombie in earshot comes to look
         pumpPending = pumpClip != null;
 
         // Per-target pellet tally so a shotgun blast is resolved as one hit.

@@ -48,6 +48,7 @@ public class ZombieBody : MonoBehaviour
         t = timeOffset;
         seed = timeOffset * 13.7f;
         target.Damaged += OnDamaged;
+        target.Noticed += OnNoticed;
 
         // per-zombie eye materials so the telegraph colour can light up the eyes
         var eyeRends = new System.Collections.Generic.List<Material>();
@@ -82,7 +83,9 @@ public class ZombieBody : MonoBehaviour
         lastPos = transform.position;
     }
 
-    void OnDestroy() { if (target) target.Damaged -= OnDamaged; }
+    void OnDestroy() { if (target) { target.Damaged -= OnDamaged; target.Noticed -= OnNoticed; } }
+
+    void OnNoticed() { if (!target.sprinter) Groan(1.1f); } // sprinters shriek instead
 
     void OnDamaged(bool head, Vector3 dir)
     {

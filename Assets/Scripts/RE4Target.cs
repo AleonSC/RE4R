@@ -7,6 +7,8 @@ using UnityEngine;
 /// - The swing can be parried with the knife. A perfect parry leaves them open for a melee kick.
 /// - Headshots stagger hard (also melee-able). Body shots / knife flinch, but not during a windup (super armor).
 /// - Falls over on death and respawns.
+/// Zombie brain: sees (cone + line of sight, worse when you crouch), hears gunshots and sprinting, remembers and searches,
+/// paths around buildings (ZombieNav), flanks and surrounds you, takes turns to attack, and sidesteps when you aim at its head.
 /// </summary>
 public class RE4Target : MonoBehaviour
 {
@@ -26,11 +28,35 @@ public class RE4Target : MonoBehaviour
     [Tooltip("Sprinter: runs at you, turns fast, frail, red eyes, shrieks when it spots you.")]
     public bool sprinter = false;
     public float turnRate = 120f;
-    /// <summary>True once it has noticed the player (it never forgets).</summary>
-    public bool Aggro { get; private set; }
+    public enum Awareness { Unaware, Searching, Alert }
+    /// <summary>Unaware (wandering) → Searching (heard something / lost you) → Alert (hunting you).</summary>
+    public Awareness Mind { get; private set; }
+    /// <summary>True while it is hunting the player.</summary>
+    public bool Aggro => Mind == Awareness.Alert;
+    /// <summary>Raised when it first spots the player.</summary>
+    public event System.Action Noticed;
     public float moveSpeed = 0.9f;
     public float aggroRange = 35f;
     public float stopDistance = 1.5f;
+
+    [Header("Senses")]
+    [Tooltip("Sight range is aggroRange. Field of view in degrees; anything within 1.8 m is noticed regardless.")]
+    public float sightFov = 130f;
+    [Tooltip("Crouching shrinks how far away they can see you.")]
+    public float crouchSightFactor = 0.55f;
+    public float hearingMultiplier = 1f;
+    [Tooltip("Seconds it keeps hunting after losing sight of you, before it goes to search your last known position.")]
+    public float memoryTime = 7f;
+    [Tooltip("Always knows where you are (the endless spawner's horde).")]
+    public bool huntsPlayer = false;
+
+    [Header("Tactics")]
+    [Tooltip("Distance it hovers at while waiting for its turn to attack.")]
+    public float circleRadius = 2.6f;
+    [Tooltip("Sidesteps when you aim at its head from range.")]
+    public bool dodgesAim = true;
+    /// <summary>How many enemies may wind up / swing at once; the rest circle and wait their turn.</summary>
+    public static int MaxAttackers = 2;
 
     [Header("Attack")]
     public bool canAttack = true;
@@ -94,6 +120,11 @@ public class RE4Target : MonoBehaviour
     Collider[] hitboxes;
     float flash, tilt, fall, armAngle;
     RE4Player player;
+
+    // brain
+    Vector3 lastKnown, home, wanderGoal, stuckDir, progressPos;
+    float lastSeen, searchUntil, nextThink, nextWander, nextJuke, jukeUntil, jukeSign = 1f, nextProgress, stuckUntil, flankAngle, circleSign = 1f, nextCircleFlip;
+    bool seesPlayer, wantsMove;
 
     static readonly Color Telegraph = new Color(1f, 0.45f, 0.05f);
     static readonly Color GrabColor = new Color(1f, 0.08f, 0.08f);
@@ -187,6 +218,11 @@ public class RE4Target : MonoBehaviour
 #endif
         hp = maxHealth;
         nextAttack = Time.time + Random.Range(0.5f, 2f);
+        home = wanderGoal = progressPos = transform.position;
+        flankAngle = (Random.value < 0.5f ? -1f : 1f) * Random.Range(20f, 55f);
+        circleSign = Random.value < 0.5f ? -1f : 1f;
+        nextThink = Time.time + Random.Range(0f, 0.2f);
+        Mind = huntsPlayer ? Awareness.Alert : Awareness.Unaware;
     }
 
     static Vector3 Flat(Vector3 v) { v.y = 0f; return v.normalized; }
@@ -198,6 +234,7 @@ public class RE4Target : MonoBehaviour
         if (!IsAlive) return;
         hp -= damage;
         flash = 1f;
+        Notice();
         Damaged?.Invoke(head, dir);
         if (hp <= 0) { Die(); return; }
         if (state == State.Knockdown) return;
@@ -239,6 +276,7 @@ public class RE4Target : MonoBehaviour
         Vector3 flat = Flat(dir);
         hp -= damage;
         flash = 1f;
+        Notice();
         Damaged?.Invoke(false, dir);
         transform.position += flat * 1.2f;
         transform.rotation = Quaternion.LookRotation(-flat); // fall away from the player
@@ -283,6 +321,222 @@ public class RE4Target : MonoBehaviour
         nextAttack = Time.time + 1.5f;
         transform.SetPositionAndRotation(spawnPos, spawnRot);
         foreach (var c in hitboxes) c.enabled = true;
+        Mind = huntsPlayer ? Awareness.Alert : Awareness.Unaware;
+        home = wanderGoal = progressPos = spawnPos;
+    }
+
+    // ------------------------------------------------------------------ senses
+
+    /// <summary>A loud sound at pos (gunshot etc.): enemies within radius go to investigate.</summary>
+    public static void MakeNoise(Vector3 pos, float radius)
+    {
+        foreach (var t in All.ToArray()) t.Hear(pos, radius);
+    }
+
+    void Hear(Vector3 pos, float radius)
+    {
+        if (!IsAlive || !chasePlayer) return;
+        radius *= hearingMultiplier;
+        if ((pos - transform.position).sqrMagnitude > radius * radius) return;
+        if (Mind == Awareness.Alert) { if (!seesPlayer) lastKnown = pos; return; }
+        Investigate(pos, 6f);
+    }
+
+    void Investigate(Vector3 pos, float extraTime)
+    {
+        if (Mind == Awareness.Alert) return;
+        Mind = Awareness.Searching;
+        lastKnown = pos;
+        searchUntil = Time.time + memoryTime + extraTime;
+    }
+
+    /// <summary>Spots the player; a groan brings nearby unaware enemies over to look.</summary>
+    void Notice()
+    {
+        if (!player || !chasePlayer) return;
+        bool was = Mind == Awareness.Alert;
+        Mind = Awareness.Alert;
+        lastKnown = player.transform.position;
+        lastSeen = Time.time;
+        if (was) return;
+        Noticed?.Invoke();
+        foreach (var t in All)
+            if (t != this && t.Mind == Awareness.Unaware && (t.transform.position - transform.position).sqrMagnitude < 14f * 14f)
+                t.Investigate(lastKnown, 4f);
+    }
+
+    bool CanSee(float dist)
+    {
+        if (dist < 1.8f) return true; // bumped into
+        float range = aggroRange * (player.IsCrouching ? crouchSightFactor : 1f) * (Mind == Awareness.Unaware ? 1f : 1.5f);
+        if (dist > range) return false;
+        Vector3 eye = transform.position + Vector3.up * 1.6f;
+        Vector3 tgt = player.transform.position + Vector3.up * (player.IsCrouching ? 0.9f : 1.5f);
+        Vector3 d = tgt - eye;
+        if (dist > 2.5f && Vector3.Angle(transform.forward, new Vector3(d.x, 0f, d.z)) > sightFov * 0.5f) return false;
+        return !Occluded(eye, tgt);
+    }
+
+    static bool Occluded(Vector3 a, Vector3 b)
+    {
+        Vector3 d = b - a; float len = d.magnitude;
+        foreach (var h in Physics.RaycastAll(a, d / len, len, ~(1 << 2), QueryTriggerInteraction.Ignore))
+            if (!h.collider.GetComponent<TargetHitbox>()) return true;
+        return false;
+    }
+
+    void Think(float dist)
+    {
+        seesPlayer = CanSee(dist);
+        if (huntsPlayer || seesPlayer) { Notice(); return; }
+        if (player.IsSprinting && dist < 9f) Hear(player.transform.position, 9f); // heavy footsteps
+        if (Mind == Awareness.Alert && Time.time - lastSeen > memoryTime)
+        {
+            Mind = Awareness.Searching;            // lost you: go check where you were last
+            searchUntil = Time.time + 8f;
+        }
+        else if (Mind == Awareness.Searching && Time.time > searchUntil)
+        {
+            Mind = Awareness.Unaware;              // gave up: loiter here
+            home = wanderGoal = transform.position;
+        }
+    }
+
+    static int ActiveAttackers()
+    {
+        int n = 0;
+        foreach (var t in All) if (t.state == State.Windup || t.state == State.Recover) n++;
+        return n;
+    }
+
+    // ------------------------------------------------------------------ steering
+
+    /// <summary>Works out where to walk this frame. Returns a flat direction (may be zero), its speed and what to face.</summary>
+    Vector3 Steer(Vector3 toP, float dist, float now, out float speed, out Vector3 face)
+    {
+        speed = moveSpeed;
+        face = Vector3.zero;
+        Vector3 dir = Vector3.zero;
+        Vector3 pos = transform.position;
+
+        if (Mind == Awareness.Alert)
+        {
+            bool reachable = ZombieNav.PlayerReachable(player.transform.position) && SameLevel();
+            bool direct = seesPlayer && dist < 9f && reachable;
+            bool atGoal = false;
+            if (direct)
+            {
+                dir = toP.normalized;
+                if (dist > 3.5f)
+                {
+                    // flank: curve in toward a spot beside the player instead of walking up the barrel
+                    Vector3 spot = player.transform.position + Quaternion.Euler(0f, flankAngle, 0f) * (-toP.normalized) * Mathf.Min(dist * 0.6f, 4f);
+                    Vector3 d = spot - pos; d.y = 0f;
+                    if (d.sqrMagnitude > 0.01f) dir = d.normalized;
+                }
+            }
+            else
+            {
+                dir = ZombieNav.FlowDir(pos, out atGoal);
+                if (dir == Vector3.zero && !atGoal) dir = toP.normalized; // no grid yet / off-grid: head straight over
+            }
+
+            if (!reachable && (atGoal || dist < 4f))
+            {
+                // you're up on a roof: crowd underneath, shuffle about and look up at you
+                dir = Quaternion.Euler(0f, 90f * circleSign, 0f) * toP.normalized * 0.3f;
+                speed *= 0.3f;
+                face = toP;
+            }
+            else if (direct && dist <= 3.5f)
+            {
+                face = toP;
+                bool myTurn = ActiveAttackers() < MaxAttackers && now >= nextAttack - 0.4f;
+                if (!myTurn)
+                {
+                    // wait for a turn: hold at arm's length and circle, so they surround you instead of queueing
+                    if (now >= nextCircleFlip) { nextCircleFlip = now + Random.Range(2.5f, 6f); if (Random.value < 0.4f) circleSign = -circleSign; }
+                    Vector3 r = toP.normalized, tang = Vector3.Cross(Vector3.up, r) * circleSign;
+                    dir = r * Mathf.Clamp(dist - circleRadius, -1f, 1f) + tang * 0.6f;
+                    speed *= 0.6f;
+                }
+            }
+
+            // you're aiming at my head from range: juke sideways
+            if (dodgesAim && !sprinter && seesPlayer && dist > 5f && dist < 30f && player.IsAiming && player.Cam)
+            {
+                var cam = player.Cam.transform;
+                Vector3 head = pos + Vector3.up * 1.65f;
+                if (now >= nextJuke && Vector3.Angle(cam.forward, head - cam.position) < 3.5f)
+                {
+                    jukeUntil = now + Random.Range(0.4f, 0.65f);
+                    nextJuke = now + Random.Range(1.6f, 3.4f);
+                    jukeSign = Random.value < 0.5f ? -1f : 1f;
+                }
+            }
+            if (now < jukeUntil)
+            {
+                dir = dir.normalized * 0.4f + Vector3.Cross(Vector3.up, toP.normalized) * jukeSign * 1.6f;
+                speed *= 1.7f;
+                face = toP;
+            }
+        }
+        else if (Mind == Awareness.Searching)
+        {
+            Vector3 toK = lastKnown - pos; toK.y = 0f;
+            if (toK.magnitude > 1.5f)
+            {
+                bool nearPlayer = player && (lastKnown - player.transform.position).sqrMagnitude < 36f;
+                dir = nearPlayer ? ZombieNav.FlowDir(pos, out _) : Vector3.zero;
+                if (dir == Vector3.zero) dir = toK.normalized;
+                speed *= 0.8f;
+            }
+            else
+            {
+                home = lastKnown;           // got there, nothing: poke around
+                dir = Wander(now, pos, out speed);
+            }
+        }
+        else dir = Wander(now, pos, out speed);
+
+        // keep a little personal space so a crowd spreads out
+        foreach (var t in All)
+        {
+            if (t == this || !t.IsAlive) continue;
+            Vector3 d = pos - t.transform.position; d.y = 0f;
+            float m = d.magnitude;
+            if (m < 0.9f && m > 1e-3f) dir += d / m * (0.9f - m) * 2.5f;
+        }
+
+        // stuck on something the grid didn't know about: try another way for a moment
+        wantsMove = dir.sqrMagnitude > 0.01f && speed > 0.1f;
+        if (now >= nextProgress)
+        {
+            float moved = Vector3.Distance(new Vector3(pos.x, 0f, pos.z), new Vector3(progressPos.x, 0f, progressPos.z));
+            if (wantsMove && moved < 0.2f && now > stuckUntil + 1f)
+            {
+                stuckUntil = now + 0.7f;
+                stuckDir = Quaternion.Euler(0f, (Random.value < 0.5f ? -1f : 1f) * Random.Range(60f, 110f), 0f) * dir.normalized;
+            }
+            progressPos = pos;
+            nextProgress = now + 1f;
+        }
+        if (now < stuckUntil) dir = stuckDir;
+
+        return dir;
+    }
+
+    Vector3 Wander(float now, Vector3 pos, out float speed)
+    {
+        speed = moveSpeed * 0.35f;
+        if (now >= nextWander)
+        {
+            nextWander = now + Random.Range(4f, 9f);
+            Vector2 r = Random.insideUnitCircle * 4f;
+            wanderGoal = home + new Vector3(r.x, 0f, r.y);
+        }
+        Vector3 d = wanderGoal - pos; d.y = 0f;
+        return d.magnitude > 0.6f ? d.normalized : Vector3.zero;
     }
 
     // ------------------------------------------------------------------ AI
@@ -357,15 +611,28 @@ public class RE4Target : MonoBehaviour
         switch (state)
         {
             case State.Active:
-                if (chasePlayer && player && dist < aggroRange)
+                if (chasePlayer && player)
                 {
-                    Aggro = true;
-                    Turn(toP, turnRate);
-                    // Sprinters ease off close in so they don't overshoot and orbit you.
-                    float speed = sprinter && dist < 3.5f ? moveSpeed * 0.45f : moveSpeed;
-                    if (dist > stopDistance) StepAround(transform.forward, speed * dt);
-                    sway = Mathf.Sin(now * 3f + spawnPos.x) * 4f;
-                    if (canAttack && dist < attackRange && now >= nextAttack && Vector3.Angle(transform.forward, toP) < 30f)
+                    ZombieNav.Tick(player.transform.position);
+                    if (now >= nextThink) { nextThink = now + Random.Range(0.15f, 0.25f); Think(dist); }
+
+                    Vector3 dir = Steer(toP, dist, now, out float speed, out Vector3 face);
+                    if (sprinter && dist < 3.5f) speed *= 0.45f; // ease off close in so they don't overshoot and orbit you
+                    Vector3 look = face != Vector3.zero ? face : dir;
+                    if (look.sqrMagnitude > 1e-4f) Turn(look, Mind == Awareness.Unaware ? turnRate * 0.5f : turnRate);
+                    if (dir.sqrMagnitude > 1e-4f)
+                    {
+                        float m = Mathf.Min(dir.magnitude, 1f);
+                        dir.Normalize();
+                        // walking where it faces is full speed; shuffling sideways or back is slower
+                        if (face == Vector3.zero) speed *= Mathf.Lerp(0.35f, 1f, Mathf.Clamp01(Vector3.Dot(transform.forward, dir)));
+                        bool holdingOff = Mind == Awareness.Alert && dist <= stopDistance;
+                        if (!holdingOff || Vector3.Dot(dir, toP) < 0f) StepAround(dir, speed * m * dt);
+                        sway = Mathf.Sin(now * 3f + spawnPos.x) * 4f;
+                    }
+
+                    if (canAttack && Mind == Awareness.Alert && dist < attackRange && now >= nextAttack && SameLevel()
+                        && Vector3.Angle(transform.forward, toP) < 30f && ActiveAttackers() < MaxAttackers)
                     {
                         state = State.Windup;
                         isGrab = Random.value < grabChance;

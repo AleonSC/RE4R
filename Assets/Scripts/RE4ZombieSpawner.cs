@@ -105,7 +105,8 @@ public class RE4ZombieSpawner : MonoBehaviour
         bool sprinter = Wave >= sprinterFromWave &&
             Random.value < Mathf.Min(sprinterChanceMax, sprinterChance + sprinterChancePerWave * (Wave - sprinterFromWave));
         var z = RE4Target.CreateZombie(pos, yaw, variant++, sprinter);
-        z.aggroRange = maxDistance + 30f; // they know where you are
+        z.aggroRange = maxDistance + 30f;
+        z.huntsPlayer = true; // they know where you are
         z.respawnOnDeath = false;
         z.respawnDelay = corpseTime;
         z.Died += _ => Kills++;

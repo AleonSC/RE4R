@@ -122,3 +122,13 @@ The villagers wear a detailed zombie body that `ZombieBuilder` generates entirel
 - Blood spray that splats on the ground, synthesised groans (no audio assets).
 
 Spawn more with `RE4Target.CreateZombie(position, yaw, variant)`; `variant` changes shirt colour, speed and size.
+
+## Zombie AI
+- **Senses**: they see in a 130° cone with line of sight (walls and cover block it), out to their sight range; **crouching** roughly halves how far away they can spot you. Bumping into one always gets noticed.
+- **Hearing**: every gunshot pulls in zombies within 45 m (70 m for the sniper) to investigate; sprinting near them is heard too. Hurting one always gives you away.
+- **Memory**: lose them and they keep hunting for ~7 s, then walk to where they last saw you, search around, and eventually give up and loiter there. Unaware zombies shuffle around their spot.
+- **Horde calls**: when one spots you it groans, and unaware zombies within 14 m come to look.
+- **Pathfinding**: they route around buildings and through doorways (`ZombieNav`: a 0.5 m grid of the city scanned at startup, plus a shared flow field toward you). Up on a roof, they crowd the street below and stare up.
+- **Tactics**: only 2 attack at once; the rest hover at arm's length and circle, so they **surround** you instead of queueing. In the open they **flank**, curving in from your sides.
+- **Aim dodge**: aim at a walker's head from 5–30 m and it may juke sideways (sprinters don't bother).
+- The endless spawner's horde always knows where you are. Tuning: `RE4Target` (Senses / Tactics), `RE4Target.MaxAttackers`.
