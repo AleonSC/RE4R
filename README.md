@@ -16,8 +16,8 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 | S + Shift | 180° quick turn |
 | RMB (hold) | Aim (slow walk, zoom, laser) |
 | LMB | Fire (only while aiming; hold for the TMP) |
-| R | Reload |
-| 1 / 2 / 3 / 5 / 4 / mouse wheel | Switch pistol / shotgun / sniper / TMP / knife (wheel zooms while scoped) |
+| R | Reload (bolt thrower, loaded: swap bolt / mine bolt) |
+| 1 / 2 / 3 / 5 / 6 / 4 / mouse wheel | Switch pistol / shotgun / sniper / TMP / bolt thrower / knife (wheel zooms while scoped) |
 | LMB (knife equipped) | Knife slash (tap up to 3× for a combo) |
 | V (hold) | Knife guard / parry (works with any weapon) |
 | Space | Jump / climb / vault (parkour) |
@@ -70,6 +70,15 @@ Defaults listed; every key except Esc can be rebound.
 - Weak bullets (0.5 body / 1.5 head, a bit less past 20 m), banked per enemy so two body hits = 1 HP. A walker takes about a second of sustained body fire.
 - Spread blooms with every shot; fire in short bursts to keep the reticle tight. Light recoil that climbs over a long burst. No laser.
 - Headshots still stagger, every limb hit can still shoot a limb off.
+
+## Bolt thrower
+- **Key 6.** One bolt on the rail, re-cocked after every shot (1.1 s). Laser sight. 10 bolts + 3 mine bolts.
+- Bolts are real projectiles: fast (60 m/s) with a little drop, so lead and hold high at range.
+- 4 body / 12 head (a headshot kills a walker). A bolt **pierces 2 enemies** and staggers them open for a kick, even mid-windup.
+- **Near silent**: only zombies within ~8 m hear the shot (guns pull them in from 45 m).
+- **Pick bolts back up**: walk over bolts stuck in walls, floors or corpses (not living zombies). Quiver holds 20.
+- **Mine bolts**: press **R** with a bolt loaded to swap types. A mine sticks to whatever it hits, arms after 0.6 s and blinks red. A zombie within 2.6 m sets it off (fast beep, 0.3 s): knockdown within 3 m, stagger out to 4.5 m, corpses thrown. It hurts you too if you're within 3 m. Up to 6 armed at once.
+- Code: `RE4Gun` (`Kind.BoltThrower`) and `RE4Bolt` (flight, sticking, pickup, mines).
 
 ## Dash (RE3R-style)
 - **Q** bursts ~2.6 m in your movement direction (backwards with no input). Can't aim mid-dash; 0.6 s cooldown.

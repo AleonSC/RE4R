@@ -3,7 +3,7 @@ using UnityEngine;
 /// <summary>
 /// Switches between the RE4Gun components on this object, plus the RE4Knife (last slot).
 /// Number keys pick a slot, mouse wheel cycles. Only one weapon is equipped at a time.
-/// Keys: 1-3 = first three guns, 4 = knife (kept there from before the 4th gun), 5+ = 4th gun on.
+/// Keys: 1-3 = first three guns, 4 = knife (kept there from before the 4th gun), 5 = 4th gun (TMP), 6 = 5th (bolt thrower).
 /// </summary>
 public class RE4WeaponSwitcher : MonoBehaviour
 {

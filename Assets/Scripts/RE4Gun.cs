@@ -16,12 +16,17 @@ using UnityEngine;
 /// TMP – full-auto machine pistol: hold fire, ~13 rounds/s, 30-round mag, low damage per bullet,
 ///       spread blooms fast while you hold the trigger (fire in bursts to keep it tight).
 ///
+/// Bolt thrower – fires one heavy, slightly dropping bolt (a real projectile, see <see cref="RE4Bolt"/>),
+///       re-cocked after every shot. Bolts pierce 2 enemies and stagger them open; plain bolts stuck in walls
+///       or corpses can be picked back up. Reload while loaded swaps to proximity mine bolts and back.
+///       Almost silent: barely draws zombies.
+///
 /// All: must aim (RMB) to fire, low-ready otherwise, camera recoil.
 /// Put on the player camera. Use <see cref="Add"/> from code, or add in the Inspector and pick a Kind.
 /// </summary>
 public class RE4Gun : MonoBehaviour
 {
-    public enum Kind { Pistol, Shotgun, Sniper, TMP }
+    public enum Kind { Pistol, Shotgun, Sniper, TMP, BoltThrower }
 
     public Kind kind = Kind.Pistol;
     [Tooltip("When added in the Inspector: overwrite the values below with the preset for Kind on Start.")]
@@ -85,6 +90,12 @@ public class RE4Gun : MonoBehaviour
     public float recoilYaw = 0.6f;
     public float modelKick = 1f;
 
+    [Header("Bolt thrower")]
+    public int mineReserve = 3;
+    public int maxReserveBolts = 20;
+    [Tooltip("Reload with a bolt loaded swaps between plain and mine bolts.")]
+    public bool useMines = false;
+
     public int Ammo { get; private set; }
     public bool IsReloading { get; private set; }
     public bool IsScoped => hasScope && initialized && enabled && aimBlend > 0.95f;
@@ -108,6 +119,10 @@ public class RE4Gun : MonoBehaviour
 
     RE4Player player;
     Transform model, muzzle, laserOrigin, laserDot, pump;
+    Transform railBolt, railMine, bowString; // bolt thrower: the loaded bolt, and the string (moves when cocked)
+    Vector3 stringCocked;
+    bool loadedMine;
+    float pickupFlash;
     Vector3 pumpRest;
     LineRenderer laser;
     Light flashLight;
@@ -177,6 +192,19 @@ public class RE4Gun : MonoBehaviour
             shotBloom = 0.55f; hasLaser = false; wobbleAmount = 0.25f;
             recoilKick = 0.8f; recoilPermanent = 0.22f; recoilYaw = 0.45f; modelKick = 0.45f;
         }
+        else if (k == Kind.BoltThrower)
+        {
+            displayName = "BOLT THROWER";
+            magazineSize = 1; reserveAmmo = 10; reloadPerShell = false; reloadTime = 1.1f;
+            fireInterval = 0.3f; automatic = false; pellets = 1; range = 150f; bodyDamage = RE4Bolt.BodyDamage; headDamage = RE4Bolt.HeadDamage;
+            falloffStart = falloffEnd = 150f; falloffMinMultiplier = 1f; impactForce = 12f;
+            knockdownPellets = 0; knockdownRange = 0f; staggerPellets = 1; pierceTargets = RE4Bolt.PierceTargets;
+            hasScope = false; lockMovementWhenAimed = false; raiseTime = 0.2f;
+            maxSpread = 3.5f; minSpread = 0.1f; focusRate = 2.6f; moveSpreadPenalty = 1.6f; turnSpreadPenalty = 1f;
+            shotBloom = 2f; hasLaser = true; wobbleAmount = 0.3f;
+            recoilKick = 1.6f; recoilPermanent = 0.3f; recoilYaw = 0.3f; modelKick = 1.1f;
+            mineReserve = 3;
+        }
         else
         {
             displayName = "W-870"; automatic = false;
@@ -209,6 +237,7 @@ public class RE4Gun : MonoBehaviour
         if (kind == Kind.Pistol) BuildPistolModel();
         else if (kind == Kind.Sniper) BuildSniperModel();
         else if (kind == Kind.TMP) BuildTmpModel();
+        else if (kind == Kind.BoltThrower) BuildBoltThrowerModel();
         else BuildShotgunModel();
         BuildEffects();
         BuildAudio();
@@ -349,6 +378,51 @@ public class RE4Gun : MonoBehaviour
         laserOrigin = muzzle;
     }
 
+    void BuildBoltThrowerModel()
+    {
+        lowPos = new Vector3(0.2f, -0.22f, 0.34f);
+        lowRot = Quaternion.Euler(24f, -20f, 8f);
+        aimPos = new Vector3(0.11f, -0.135f, 0.28f);
+        model = NewModelRoot("BoltThrowerModel");
+
+        var metal = Prims.Lit(new Color(0.14f, 0.14f, 0.15f));
+        var wood = Prims.Lit(new Color(0.3f, 0.19f, 0.1f));
+        var limb = Prims.Lit(new Color(0.08f, 0.08f, 0.09f));
+        var cordMat = Prims.Lit(new Color(0.75f, 0.7f, 0.6f));
+        NoShadows(new[]
+        {
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, -0.01f, 0.12f), new Vector3(0.04f, 0.035f, 0.42f), wood, false),   // tiller
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, 0.012f, 0.14f), new Vector3(0.014f, 0.006f, 0.4f), metal, false),  // rail
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, -0.06f, -0.05f), new Vector3(0.032f, 0.1f, 0.042f), wood, false, Quaternion.Euler(-18f, 0f, 0f)), // grip
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, -0.035f, -0.22f), new Vector3(0.038f, 0.07f, 0.26f), wood, false, Quaternion.Euler(6f, 0f, 0f)),  // stock
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, -0.028f, 0.0f), new Vector3(0.008f, 0.025f, 0.05f), metal, false), // trigger guard
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, 0f, 0.33f), new Vector3(0.06f, 0.05f, 0.03f), metal, false),      // limb block
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0.12f, 0f, 0.31f), new Vector3(0.19f, 0.012f, 0.028f), limb, false, Quaternion.Euler(0f, 14f, 0f)),  // right limb
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(-0.12f, 0f, 0.31f), new Vector3(0.19f, 0.012f, 0.028f), limb, false, Quaternion.Euler(0f, -14f, 0f)), // left limb
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, 0.012f, 0.36f), new Vector3(0.05f, 0.01f, 0.01f), metal, false),   // foot stirrup bar
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, 0.032f, -0.02f), new Vector3(0.016f, 0.02f, 0.02f), metal, false), // rear sight
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0.03f, 0.0f, 0.06f), new Vector3(0.012f, 0.03f, 0.03f), metal, false), // cocking crank
+        });
+
+        // String: a thin bar between the limb tips; slides back to the latch when cocked.
+        stringCocked = new Vector3(0f, 0.014f, 0.08f);
+        bowString = Prims.Make(PrimitiveType.Cube, model, stringCocked, new Vector3(0.36f, 0.004f, 0.004f), cordMat, false).transform;
+        NoShadows(new[] { bowString.gameObject });
+
+        // The loaded bolt sits on the rail, tip just past the limbs.
+        railBolt = RE4Bolt.BuildMesh(model, false, out _);
+        railBolt.localPosition = new Vector3(0f, 0.022f, 0.42f);
+        railMine = RE4Bolt.BuildMesh(model, true, out _);
+        railMine.localPosition = railBolt.localPosition;
+
+        muzzle = new GameObject("Muzzle").transform;
+        muzzle.SetParent(model, false);
+        muzzle.localPosition = new Vector3(0f, 0.022f, 0.42f);
+        laserOrigin = new GameObject("LaserOrigin").transform;
+        laserOrigin.SetParent(model, false);
+        laserOrigin.localPosition = new Vector3(0f, -0.03f, 0.3f);
+    }
+
     void BuildEffects()
     {
         if (hasLaser)
@@ -404,6 +478,12 @@ public class RE4Gun : MonoBehaviour
             shotSfx = Sfx.TmpShot();
             reloadStartSfx = Sfx.MagOut(1.1f);
             reloadEndSfx = Sfx.MagIn(1.1f);
+        }
+        else if (kind == Kind.BoltThrower)
+        {
+            shotSfx = Sfx.BoltShot();
+            reloadStartSfx = Sfx.BoltCrank();
+            reloadEndSfx = Sfx.ShellIn();
         }
         else if (kind == Kind.Sniper)
         {
@@ -538,10 +618,14 @@ public class RE4Gun : MonoBehaviour
                 {
                     audioSrc.PlayOneShot(dryFireSfx.Next());
                     nextFire = Time.time + (automatic ? 0.4f : 0.25f);
-                    if (reserveAmmo > 0) StartReload();
+                    StartReload();
                 }
             }
-            if (GameInput.ReloadPressed) StartReload();
+            if (GameInput.ReloadPressed)
+            {
+                if (kind == Kind.BoltThrower && Ammo > 0) SwapBoltType();
+                else StartReload();
+            }
         }
 
         UpdateReload();
@@ -554,6 +638,7 @@ public class RE4Gun : MonoBehaviour
         }
 
         UpdateViewmodel(dt, cam);
+        if (pickupFlash > 0f) pickupFlash -= dt;
 
         // ---- Laser ----
         if (laser)
@@ -576,9 +661,38 @@ public class RE4Gun : MonoBehaviour
         }
     }
 
+    /// <summary>Reserve for what's being loaded next (bolt thrower: plain bolts or mines).</summary>
+    int CurrentReserve
+    {
+        get => kind == Kind.BoltThrower && useMines ? mineReserve : reserveAmmo;
+        set { if (kind == Kind.BoltThrower && useMines) mineReserve = value; else reserveAmmo = value; }
+    }
+
+    /// <summary>Bolt thrower: picked-up bolts go back in the quiver. False when the quiver is full.</summary>
+    public bool AddBolts(int n)
+    {
+        if (reserveAmmo >= maxReserveBolts) return false;
+        reserveAmmo = Mathf.Min(reserveAmmo + n, maxReserveBolts);
+        pickupFlash = 1.2f;
+        return true;
+    }
+
+    /// <summary>Bolt thrower: unload what's on the rail and load the other kind.</summary>
+    void SwapBoltType()
+    {
+        if (IsReloading) return;
+        if ((loadedMine ? reserveAmmo : mineReserve) <= 0) { audioSrc.PlayOneShot(dryFireSfx.Next()); return; }
+        if (loadedMine) mineReserve += Ammo; else reserveAmmo += Ammo;
+        Ammo = 0;
+        useMines = !loadedMine;
+        StartReload();
+    }
+
     void StartReload()
     {
-        if (IsReloading || Ammo >= magazineSize || reserveAmmo <= 0) return;
+        // Out of the selected bolt type: fall back to the other one.
+        if (kind == Kind.BoltThrower && CurrentReserve <= 0 && (useMines ? reserveAmmo : mineReserve) > 0) useMines = !useMines;
+        if (IsReloading || Ammo >= magazineSize || CurrentReserve <= 0) return;
         IsReloading = true;
         reloadStart = Time.time + (reloadPerShell ? 0.25f : 0f); // short lead-in before the first shell
         if (reloadStartSfx != null) audioSrc.PlayOneShot(reloadStartSfx.Next());
@@ -598,9 +712,10 @@ public class RE4Gun : MonoBehaviour
         }
         else
         {
-            int take = Mathf.Min(magazineSize - Ammo, reserveAmmo);
+            int take = Mathf.Min(magazineSize - Ammo, CurrentReserve);
             Ammo += take;
-            reserveAmmo -= take;
+            CurrentReserve -= take;
+            loadedMine = kind == Kind.BoltThrower && useMines;
             IsReloading = false;
             audioSrc.PlayOneShot(reloadEndSfx.Next());
         }
@@ -671,14 +786,46 @@ public class RE4Gun : MonoBehaviour
             pos += new Vector3(0f, 0f, -0.015f * slide);
         }
 
+        if (bowString)
+        {
+            // String forward (slack) after a shot, drawn back along the rail while cocking.
+            float cock = Ammo > 0 ? 1f : IsReloading ? Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.05f, 0.62f, (Time.time - reloadStart) / reloadTime)) : 0f;
+            bowString.localPosition = stringCocked + new Vector3(0f, 0f, 0.24f * (1f - cock));
+            bool onRail = Ammo > 0 || (IsReloading && Time.time - reloadStart > reloadTime * 0.75f);
+            bool mineShown = Ammo > 0 ? loadedMine : useMines;
+            railBolt.gameObject.SetActive(onRail && !mineShown);
+            railMine.gameObject.SetActive(onRail && mineShown);
+        }
+
         Viewmodel.Apply(model, pos, rot, player.Cam);
         model.gameObject.SetActive(!IsScoped); // looking through the scope
     }
 
     // ------------------------------------------------------------------ firing
 
+    void FireBolt(Transform cam)
+    {
+        Ammo--;
+        nextFire = Time.time + fireInterval;
+        lastShot = Time.time;
+        RE4Target.MakeNoise(transform.position, 8f); // near silent: only zombies right next to you notice
+
+        Vector2 r = Random.insideUnitCircle * spread;
+        Vector3 dir = Quaternion.AngleAxis(r.x, cam.up) * Quaternion.AngleAxis(r.y, cam.right) * aimDir;
+        RE4Bolt.Launch(this, cam.position, dir, muzzle.position, loadedMine);
+
+        spread = Mathf.Min(spread + shotBloom, maxSpread);
+        player.AddRecoil(recoilKick, Random.Range(-recoilYaw, recoilYaw), recoilPermanent);
+        kick = 1f;
+        audioSrc.PlayOneShot(shotSfx.Next());
+
+        // Re-cock straight away if there's anything to load.
+        StartReload();
+    }
+
     void Fire(Transform cam)
     {
+        if (kind == Kind.BoltThrower) { FireBolt(cam); return; }
         Ammo--;
         nextFire = Time.time + fireInterval;
         lastShot = Time.time;
@@ -858,12 +1005,26 @@ public class RE4Gun : MonoBehaviour
         }
 
         // Ammo + weapon name
-        string ammo = IsReloading && !reloadPerShell ? "RELOADING" : $"{Ammo} <size=24>/ {reserveAmmo}</size>";
+        string ammo = IsReloading && !reloadPerShell ? (kind == Kind.BoltThrower ? "COCKING" : "RELOADING")
+                    : kind == Kind.BoltThrower ? $"{Ammo} <size=24>/ {CurrentReserve}</size>"
+                    : $"{Ammo} <size=24>/ {reserveAmmo}</size>";
         GUI.color = Ammo == 0 && !IsReloading ? new Color(1f, 0.3f, 0.3f) : Color.white;
         GUI.Label(new Rect(Screen.width - 320, Screen.height - 90, 290, 70), ammo, bigStyle);
         GUI.color = new Color(1f, 1f, 1f, 0.7f);
         GUI.Label(new Rect(Screen.width - 320, Screen.height - 120, 290, 30),
             $"<size=18>{displayName}{(IsReloading && reloadPerShell ? "  ·  loading" : "")}</size>", bigStyle);
+        if (kind == Kind.BoltThrower)
+        {
+            bool mineNow = Ammo > 0 ? loadedMine : useMines;
+            string type = mineNow ? "<color=#ff6a4a>MINE BOLT</color>" : "BOLT";
+            GUI.Label(new Rect(Screen.width - 420, Screen.height - 150, 390, 30),
+                $"<size=16>{type}  ·  bolts {reserveAmmo} · mines {mineReserve}  ·  [{KeyBindings.Label(GameAction.Reload)}] swap</size>", bigStyle);
+            if (pickupFlash > 0f)
+            {
+                GUI.color = new Color(0.6f, 1f, 0.6f, Mathf.Clamp01(pickupFlash));
+                GUI.Label(new Rect(Screen.width - 320, Screen.height - 180, 290, 30), "<size=16>+1 bolt</size>", bigStyle);
+            }
+        }
         GUI.color = Color.white;
 
         if (!RE4PauseMenu.IsPaused)
@@ -875,7 +1036,7 @@ public class RE4Gun : MonoBehaviour
         string L(GameAction a) => KeyBindings.Label(a);
         string move = L(GameAction.MoveForward) + L(GameAction.MoveLeft) + L(GameAction.MoveBack) + L(GameAction.MoveRight);
         return $"{move} move · {L(GameAction.Sprint)} sprint · {L(GameAction.MoveBack)}+{L(GameAction.Sprint)} quick turn · {L(GameAction.Reload)} reload · " +
-               $"{L(GameAction.Weapon1)}/{L(GameAction.Weapon2)}/{L(GameAction.Weapon3)}/{L(GameAction.Weapon5)}/{L(GameAction.Weapon4)} or wheel switch weapon ({L(GameAction.Weapon5)} = TMP, {L(GameAction.Weapon4)} = knife) · {L(GameAction.Crouch)} crouch (tap = dodge) · {L(GameAction.Dash)} dash · Esc pause / controls\n" +
+               $"{L(GameAction.Weapon1)}/{L(GameAction.Weapon2)}/{L(GameAction.Weapon3)}/{L(GameAction.Weapon5)}/{L(GameAction.Weapon6)}/{L(GameAction.Weapon4)} or wheel switch weapon ({L(GameAction.Weapon5)} = TMP, {L(GameAction.Weapon6)} = bolt thrower, {L(GameAction.Weapon4)} = knife) · {L(GameAction.Crouch)} crouch (tap = dodge) · {L(GameAction.Dash)} dash · Esc pause / controls\n" +
                $"Gun: {L(GameAction.Aim)} aim + {L(GameAction.Fire)} fire (hold for TMP) · Knife: {L(GameAction.Fire)} slash · {L(GameAction.Guard)} guard/parry (any weapon; tap right before a hit = perfect) · {L(GameAction.Melee)} melee kick\n" +
                $"PARKOUR: {L(GameAction.Jump)} jump / climb / vault · hold {L(GameAction.Jump)} in air to grab ledges · run along a wall to wall-run, {L(GameAction.Jump)} to wall-jump · " +
                $"{L(GameAction.Crouch)} while sprinting = slide · {L(GameAction.Crouch)} before landing = safety roll · hold {L(GameAction.Grapple)} = grappling hook (green marker = in range)";

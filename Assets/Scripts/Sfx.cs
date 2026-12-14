@@ -30,6 +30,8 @@ public static class Sfx
         public const float GrappleFire = -6f, GrappleBite = -4f, GrappleTaut = -10f, GrappleReel = -16f, GrappleRelease = -11f;
         // Ambience beds sit well under everything; distant events are faint.
         public const float Wind = -24f, Crickets = -26f, WindRush = -8f, Distant = -24f;
+        // Bolt thrower: the shot is quiet (string + limbs), the mine blast is as loud as a shotgun.
+        public const float BoltShot = -6f, BoltCrank = -10f, BoltThud = -5f, MineBeep = -14f, Explosion = -0.5f;
     }
 
     // ------------------------------------------------------------------ variant banks
@@ -419,6 +421,73 @@ public static class Sfx
         var d = New(0.12f);
         Click(d, r, 0f, 3000f, 1f);
         return Finish("DryFire" + v, d, Level.DryFire);
+    });
+
+    /// <summary>Bolt thrower shot: string slap, limbs thrumming, the bolt hissing away. No muzzle blast.</summary>
+    public static Bank BoltShot() => new Bank(3, v =>
+    {
+        var r = new System.Random(950 + v); float tune = Range(r, 0.95f, 1.05f);
+        var d = New(0.7f);
+        Noise(d, r, 0f, 300f, 0.9f, 400f, 6000f, 0.0003f);         // string slap on the stops
+        Thump(d, 0f, 150f * tune, 95f * tune, 30f, 14f, 0.8f);      // limbs snapping forward
+        Metal(d, r, 0f, 210f * tune, 18f, 0.18f, 3);                // string twang
+        Sweep(d, r, 0.01f, 0.25f, 5000f, 1800f, 3f, 0.12f);         // bolt hissing away
+        Clack(d, r, 0.002f, 1300f * tune, 0.3f);                    // trigger sear / latch
+        Reverb(d, 0.6f, 0.12f, 4000f);
+        return Finish("BoltShot" + v, d, Level.BoltShot, 1.4f);
+    });
+
+    /// <summary>Cocking the string: ratchet clicks, then the latch catching and a bolt laid on the rail.</summary>
+    public static Bank BoltCrank() => new Bank(2, v =>
+    {
+        var r = new System.Random(960 + v);
+        var d = New(1.0f);
+        for (int i = 0; i < 6; i++) Click(d, r, 0.05f + i * 0.09f, Range(r, 2300f, 2700f), 0.35f);
+        Clack(d, r, 0.62f, 1500f, 0.8f);                            // string latched
+        Sweep(d, r, 0.72f, 0.12f, 1500f, 3200f, 2f, 0.2f);          // bolt slid onto the rail
+        Click(d, r, 0.85f, 2000f, 0.4f);
+        Reverb(d, 0.4f, 0.08f, 5000f);
+        return Finish("BoltCrank" + v, d, Level.BoltCrank);
+    });
+
+    /// <summary>A bolt burying itself in a wall: hard thunk plus a shaft vibrating.</summary>
+    public static Bank BoltThud() => new Bank(3, v =>
+    {
+        var r = new System.Random(970 + v);
+        var d = New(0.5f);
+        Noise(d, r, 0f, 250f, 0.8f, 300f, 5000f, 0.0002f);
+        Thump(d, 0f, 220f, 140f, 60f, 40f, 0.6f);
+        Metal(d, r, 0.005f, Range(r, 520f, 640f), 14f, 0.12f, 2);   // shaft wobble
+        return Finish("BoltThud" + v, d, Level.BoltThud);
+    });
+
+    /// <summary>Mine arming / proximity beep. fast = triggered.</summary>
+    public static AudioClip MineBeep(bool fast)
+    {
+        var d = New(0.12f);
+        float hz = fast ? 2400f : 1800f;
+        for (int i = 0; i < d.Length; i++)
+        {
+            float t = i / (float)Rate;
+            float env = Mathf.Min(1f, t / 0.003f) * Mathf.Clamp01((0.09f - t) / 0.01f);
+            d[i] = (Mathf.Sin(2f * Mathf.PI * hz * t) + 0.3f * Mathf.Sin(4f * Mathf.PI * hz * t)) * env * 0.5f;
+        }
+        return Finish(fast ? "MineBeepFast" : "MineBeep", d, Level.MineBeep);
+    }
+
+    /// <summary>Mine detonation: sharp crack, deep boom, debris and a long city echo.</summary>
+    public static Bank Explosion() => new Bank(3, v =>
+    {
+        var r = new System.Random(980 + v); float tune = Range(r, 0.94f, 1.06f);
+        var d = New(3.2f);
+        Noise(d, r, 0f, 400f, 1.0f, 900f, 12000f, 0.0002f);         // crack
+        Noise(d, r, 0f, 6f, 1.1f, 40f, 1600f * tune, 0.003f);       // roaring body
+        Thump(d, 0f, 90f * tune, 30f * tune, 10f, 4f, 1.6f);        // pressure wave
+        for (int i = 0; i < 6; i++) Thock(d, r, Range(r, 0.25f, 1.1f), Range(r, 250f, 600f), 0.08f); // debris
+        Reverb(d, 2.8f, 0.35f, 2500f, 0.02f);
+        Echo(d, Range(r, 0.35f, 0.45f), 0.3f, 1500f);
+        Echo(d, Range(r, 0.9f, 1.1f), 0.15f, 900f);
+        return Finish("Explosion" + v, d, Level.Explosion, 3f);
     });
 
     public static Bank Swish() => new Bank(4, v =>
