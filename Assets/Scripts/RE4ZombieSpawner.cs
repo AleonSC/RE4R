@@ -27,6 +27,9 @@ public class RE4ZombieSpawner : MonoBehaviour
     public int sprinterFromWave = 2;
     [Tooltip("...at this chance per spawn, rising each wave up to sprinterChanceMax.")]
     public float sprinterChance = 0.1f, sprinterChancePerWave = 0.05f, sprinterChanceMax = 0.35f;
+    [Tooltip("Fliers start showing up on this wave, at this chance per spawn, rising each wave up to flierChanceMax.")]
+    public int flierFromWave = 3;
+    public float flierChance = 0.08f, flierChancePerWave = 0.04f, flierChanceMax = 0.25f;
 
     [Header("Spawn rate (seconds between spawns)")]
     public float startInterval = 3f;
@@ -113,9 +116,11 @@ public class RE4ZombieSpawner : MonoBehaviour
         toPlayer.y = 0f;
         float yaw = Quaternion.LookRotation(toPlayer.sqrMagnitude > 0.01f ? toPlayer : Vector3.forward).eulerAngles.y;
 
-        bool sprinter = Wave >= sprinterFromWave &&
+        bool flier = Wave >= flierFromWave &&
+            Random.value < Mathf.Min(flierChanceMax, flierChance + flierChancePerWave * (Wave - flierFromWave));
+        bool sprinter = !flier && Wave >= sprinterFromWave &&
             Random.value < Mathf.Min(sprinterChanceMax, sprinterChance + sprinterChancePerWave * (Wave - sprinterFromWave));
-        var z = RE4Target.CreateZombie(pos, yaw, variant++, sprinter);
+        var z = RE4Target.CreateZombie(pos, yaw, variant++, sprinter, flier);
         z.aggroRange = maxDistance + 30f; // they know where you are
         z.respawnOnDeath = false;
         z.respawnDelay = corpseTime;

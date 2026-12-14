@@ -22,7 +22,7 @@ public class ZombieBody : MonoBehaviour
 
     RE4Target.State lastState;
     float t, phase, stateT, flinch, nextGroan;
-    float wRun, vRun;
+    float wRun, vRun, wFly, vFly;
     bool eyesSet, shrieked;
     float wWalk, wSwing, wGrab, wStagger, wKneel, wLimp;
     float vWalk, vSwing, vGrab, vStagger, vKneel, vLimp;
@@ -129,8 +129,9 @@ public class ZombieBody : MonoBehaviour
         lastYaw = yaw;
         accel = Mathf.Lerp(accel, dt > 0f ? (speed - lastSpeed) / dt : 0f, 1f - Mathf.Exp(-8f * dt));
         lastSpeed = speed;
-        bool walking = st == RE4Target.State.Active && speed > 0.15f && speed < 2.5f;
-        bool running = st == RE4Target.State.Active && speed >= 2.5f;
+        bool flying = target.IsFlying;
+        bool walking = !flying && st == RE4Target.State.Active && speed > 0.15f && speed < 2.5f;
+        bool running = !flying && st == RE4Target.State.Active && speed >= 2.5f;
         if (walking) phase += dt * (2.2f + speed * 3.2f);
         else if (running) phase += dt * (5f + speed * 1.4f);
 
@@ -144,7 +145,7 @@ public class ZombieBody : MonoBehaviour
                     eyeEmis[i] = new Color(1f, 0.1f, 0.05f) * 2.5f; // red eyes
                 }
         }
-        if (target.sprinter && target.Aggro && !shrieked) { shrieked = true; Groan(2.1f); } // shriek
+        if ((target.sprinter || target.flier) && target.Aggro && !shrieked) { shrieked = true; Groan(2.1f); } // shriek
 
         if (target.IsAlive && Time.time > nextGroan)
         {
@@ -192,6 +193,21 @@ public class ZombieBody : MonoBehaviour
             Q[NkZ] += sp * 5f; Q[NkX] += Mathf.Cos(2f * ph) * 3f; Q[HdX] -= Mathf.Cos(2f * ph) * 4f;
             Q[Jaw] += Mathf.Abs(sp) * 6f;
             Blend(P, Q, wWalk);
+        }
+
+        // flight: legs dangle, arms reach down for you
+        W(ref wFly, ref vFly, flying, 4f, 3f, dt);
+        if (wFly > 0f)
+        {
+            System.Array.Copy(P, Q, N);
+            float sw = Mathf.Sin(a * 3f);
+            Q[HipsY] = 0.975f; Q[SpX] = 18f + Mathf.Sin(a * 9f) * 3f;
+            Q[HpAX] = 10f + sw * 8f; Q[KnA] = 25f + sw * 6f; Q[AnA] = 30f;
+            Q[HpBX] = 4f - sw * 8f; Q[KnB] = 35f - sw * 6f; Q[AnB] = 30f;
+            Q[ShAX] = -60f + sw * 10f; Q[ShBX] = -60f - sw * 10f; Q[ShAZ] = 12f; Q[ShBZ] = -12f;
+            Q[ElA] = -20f; Q[ElB] = -20f; Q[Curl] = 35f;
+            Q[NkX] = -6f; Q[HdX] = 18f; Q[Jaw] = 20f + Mathf.Abs(sw) * 10f;
+            Blend(P, Q, wFly);
         }
 
         // sprint: hard forward lean, long strides, arms flailing out ahead, mouth wide
