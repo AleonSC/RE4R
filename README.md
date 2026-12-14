@@ -162,7 +162,7 @@ Use the city's roofs, alleys, fire escapes and containers.
 - **Climbing body:** while hanging, mantling or vaulting the weapon is stowed and you see your arms and legs (`RE4ClimbBody`): hands grip the hold and step along it as you shimmy, the lead hand reaches first on a hop, feet brace on the wall (or dangle where there's nothing to brace on), palms push down when you mantle.
 - **Wall run:** hold **Shift** + forward and jump at a wall (at an angle, not head-on). **Space** to wall-jump off (chain across the 3–4 m alleys while still holding Shift).
 - **Slide:** C/Ctrl while sprinting. Space during a slide to slide-jump.
-- **Landing:** falls over ~9 m/s are a hard landing (slowdown); over ~14 m/s also hurt. Press **C just before landing** for a **safety roll** that cancels both — try it off a 12 m tenement roof.
+- **Landing:** falls over ~9 m/s are a hard landing (slowdown); over ~14 m/s also hurt. Press **C just before landing** for a **safety roll** that cancels both and sends you off with a burst of run speed (eases off over ~1.5 s while you keep pushing forward) — try it off a 12 m tenement roof.
 - **Grappling hook (hold E):** a green marker appears when the crosshair is on a surface within 28 m that's above you. The rope reels you in, then you swing; steer with WASD. Let go of E to fly off with your momentum, or press Space to jump off with a boost. Rooftops, the water tower, the lantern and the crane all work; the boundary walls don't. Hook a street lamp anywhere on its pole to zip up and stand on its cap, or hook its arm / lamp head to swing out over the road.
 - Enemies can't hit you on a rooftop.
 

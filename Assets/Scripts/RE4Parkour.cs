@@ -148,7 +148,9 @@ public class RE4Parkour : MonoBehaviour
     public float fallDamageSpeed = 14f;
     public float fallDamagePerMetrePerSecond = 7f;
     public float rollBufferTime = 0.4f;
-    public float rollTime = 0.55f;
+    public float rollTime = 0.6f;
+    [Tooltip("Run speed coming out of a safety roll; eases back to normal over rollBoostTime.")]
+    public float rollBoostSpeed = 9f, rollBoostTime = 1.5f;
 
     public enum Move { None, Climbing, Vaulting, WallRunning, Sliding, Rolling, Grappling, Gliding, Hanging, WallClimbing }
     public enum Control { Normal, NoGravity, Override }
@@ -213,7 +215,7 @@ public class RE4Parkour : MonoBehaviour
 
     // Slide / roll
     Vector3 slideDir, rollDir;
-    float slideStart, rollStart, rollSpeed;
+    float slideStart, rollStart, rollSpeed, rollBoostUntil = -10f;
 
     // Grappling hook
     Vector3 hookTarget, anchor, swingVel;
@@ -302,6 +304,7 @@ public class RE4Parkour : MonoBehaviour
         prevGrounded = grounded;
 
         if (launching) TickLaunch(grounded, ref planarVel, dt);
+        if (now < rollBoostUntil) TickRollBoost(move, grounded, ref planarVel);
 
         // Grappling hook: fire at whatever the crosshair is on
         UpdateHookTarget();
@@ -1189,9 +1192,31 @@ public class RE4Parkour : MonoBehaviour
     Control TickRoll(ref Vector3 planarVel)
     {
         float p = (Time.time - rollStart) / rollTime;
-        planarVel = rollDir * (rollSpeed * (1f - 0.4f * p));
-        if (p >= 1f) State = Move.None;
+        // Dip a little through the tuck, then come out at the boost speed (no hitch into the run).
+        float speed = Mathf.Lerp(rollSpeed, rollBoostSpeed, Mathf.SmoothStep(0f, 1f, p)) * (1f - 0.12f * Mathf.Sin(Mathf.Clamp01(p) * Mathf.PI));
+        rollDir = Vector3.RotateTowards(rollDir, Flat(transform.forward), 1.2f * Time.deltaTime, 0f); // slight steering
+        planarVel = rollDir * speed;
+        if (p >= 1f)
+        {
+            State = Move.None;
+            rollBoostUntil = Time.time + rollBoostTime;
+        }
         return Control.Normal;
+    }
+
+    /// <summary>After a safety roll: keep the extra run speed (easing off) while you keep pushing forward.</summary>
+    void TickRollBoost(Vector2 move, bool grounded, ref Vector3 planarVel)
+    {
+        if (State != Move.None || move.y < 0.1f || player.IsAiming)
+        {
+            if (State != Move.Rolling) rollBoostUntil = -10f;
+            return;
+        }
+        if (!grounded) return; // jumps keep whatever they took off with
+        float k = Mathf.Clamp01((rollBoostUntil - Time.time) / rollBoostTime);
+        float target = Mathf.Lerp(player.runSpeed, rollBoostSpeed, k * k * (3f - 2f * k));
+        Vector3 hv = new Vector3(planarVel.x, 0f, planarVel.z);
+        if (hv.magnitude < target && hv.sqrMagnitude > 0.25f) planarVel = hv.normalized * target;
     }
 
     void OnLand(float impact, ref Vector3 planarVel)
@@ -1692,8 +1717,11 @@ public class RE4Parkour : MonoBehaviour
             case Move.Rolling:
             {
                 float p = Mathf.Clamp01((Time.time - rollStart) / rollTime);
-                pitch = 360f * Mathf.SmoothStep(0f, 1f, p); // forward somersault
-                eye = -Mathf.Sin(p * Mathf.PI) * 0.6f;
+                // Forward somersault: half linear, half eased, so it neither snaps in nor whips round mid-roll.
+                float e = Mathf.Lerp(p, Mathf.SmoothStep(0f, 1f, p), 0.5f);
+                pitch = 360f * e;
+                eye = -Mathf.Sin(p * Mathf.PI) * 0.55f;
+                roll = Mathf.Sin(p * Mathf.PI) * 7f; // over the shoulder
                 break;
             }
         }
@@ -1711,6 +1739,8 @@ public class RE4Parkour : MonoBehaviour
         float k = 1f - Mathf.Exp(-12f * dt);
         CameraRoll = Mathf.Lerp(CameraRoll, roll, k);
         EyeOffset = Mathf.Lerp(EyeOffset, eye, k);
+        // Wrap first, so coming out of the somersault at ~360° settles forward instead of unwinding backwards.
+        if (State != Move.Rolling) CameraPitch = Mathf.DeltaAngle(0f, CameraPitch);
         CameraPitch = State == Move.Rolling || State == Move.Climbing ? pitch : Mathf.Lerp(CameraPitch, pitch, k);
     }
 
