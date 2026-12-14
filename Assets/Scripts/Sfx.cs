@@ -43,6 +43,7 @@ public static class Sfx
         public const float RocketLaunch = -1f, RocketMotor = -8f, RocketBlast = -0.3f, Tinnitus = -24f;
         public const float GrenadePin = -12f, GrenadeBounce = -8f, FlashBang = -1.5f;
         public const float FireIgnite = -3f, FireLoop = -14f;
+        public const float Magnum = -0.5f; // as loud as the shotgun, sharper
     }
 
     // ------------------------------------------------------------------ variant banks
@@ -317,6 +318,47 @@ public static class Sfx
         Echo(d, Range(r, 0.5f, 0.6f), 0.07f, 1400f);
         Brass(d, r, Range(r, 0.55f, 0.7f), 0.025f);
         return Finish("PistolShot" + v, d, Level.Pistol, 2.2f);
+    });
+
+    /// <summary>Magnum revolver: a bigger, harder crack than the pistol, heavy chest punch, long rolling echo.
+    /// No slide noise (revolver), but the cylinder ticks round.</summary>
+    public static Bank MagnumShot() => new Bank(3, v =>
+    {
+        var r = new System.Random(130 + v); float tune = Range(r, 0.96f, 1.04f);
+        var d = New(2.6f);
+        Noise(d, r, 0f, 1300f, 1.3f, 2000f, 16000f, 0.0001f);   // crack
+        Noise(d, r, 0f, 30f, 0.9f, 110f, 3600f * tune, 0.001f);  // blast body
+        Thump(d, 0f, 140f * tune, 44f * tune, 22f, 10f, 1.4f);   // punch
+        Click(d, r, 0.03f, 2100f * tune, 0.08f);                 // cylinder indexing
+        Reverb(d, 2.2f, 0.3f, 3000f, 0.014f);
+        Echo(d, Range(r, 0.26f, 0.32f), 0.26f, 2000f);
+        Echo(d, Range(r, 0.7f, 0.85f), 0.13f, 1200f);
+        return Finish("MagnumShot" + v, d, Level.Magnum, 2.6f);
+    });
+
+    /// <summary>Revolver reload start: cylinder latch, cylinder swings out, ejector rod, six cases rain down.</summary>
+    public static Bank CylinderOut() => new Bank(2, v =>
+    {
+        var r = new System.Random(140 + v);
+        var d = New(1.2f);
+        Click(d, r, 0f, 2600f, 0.6f);                                 // latch
+        Clack(d, r, 0.06f, 1900f, 0.5f);                              // cylinder swings out
+        Sweep(d, r, 0.25f, 0.08f, 1500f, 3000f, 2f, 0.25f);           // ejector rod
+        for (int i = 0; i < 6; i++) Brass(d, r, Range(r, 0.45f, 0.75f), 0.05f); // cases hit the floor
+        return Finish("CylinderOut" + v, d, Level.Reload);
+    });
+
+    /// <summary>Revolver reload end: speed loader seated, released, cylinder snapped shut.</summary>
+    public static Bank CylinderIn() => new Bank(2, v =>
+    {
+        var r = new System.Random(150 + v);
+        var d = New(0.5f);
+        Sweep(d, r, 0f, 0.06f, 1200f, 2600f, 2f, 0.3f);               // rounds slide into the chambers
+        Click(d, r, 0.07f, 2400f, 0.5f);                              // loader released
+        Clack(d, r, 0.2f, 1700f, 0.9f);                               // cylinder snapped shut
+        Click(d, r, 0.24f, 3000f, 0.3f);
+        Reverb(d, 0.4f, 0.08f, 5000f);
+        return Finish("CylinderIn" + v, d, Level.Reload + 2f);
     });
 
     // TMP: lighter and shorter than the pistol (it fires ~13/s), short tail so a burst stays crisp.

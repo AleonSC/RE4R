@@ -16,6 +16,9 @@ using UnityEngine;
 /// TMP – full-auto machine pistol: hold fire, ~13 rounds/s, 30-round mag, low damage per bullet,
 ///       spread blooms fast while you hold the trigger (fire in bursts to keep it tight).
 ///
+/// Magnum – six-shot revolver: slow, huge damage (a body shot nearly drops a walker, a headshot kills),
+///       pierces 2 enemies and staggers whatever it hits, heavy recoil, whole-cylinder reload. Rare ammo.
+///
 /// Bolt thrower – fires one heavy, slightly dropping bolt (a real projectile, see <see cref="RE4Bolt"/>),
 ///       re-cocked after every shot. Bolts pierce 2 enemies and stagger them open; plain bolts stuck in walls
 ///       or corpses can be picked back up. Reload while loaded swaps to proximity mine bolts and back.
@@ -38,7 +41,7 @@ using UnityEngine;
 /// </summary>
 public class RE4Gun : MonoBehaviour
 {
-    public enum Kind { Pistol, Shotgun, Sniper, TMP, BoltThrower, RocketLauncher, Grenade, FlashGrenade, IncendiaryGrenade }
+    public enum Kind { Pistol, Shotgun, Sniper, TMP, BoltThrower, RocketLauncher, Grenade, FlashGrenade, IncendiaryGrenade, Magnum }
 
     /// <summary>Thrown with an arc preview instead of fired (hand grenade, flash grenade).</summary>
     public bool IsThrowable => kind == Kind.Grenade || kind == Kind.FlashGrenade || kind == Kind.IncendiaryGrenade;
@@ -213,6 +216,18 @@ public class RE4Gun : MonoBehaviour
             shotBloom = 0.55f; hasLaser = false; wobbleAmount = 0.25f;
             recoilKick = 0.8f; recoilPermanent = 0.22f; recoilYaw = 0.45f; modelKick = 0.45f;
         }
+        else if (k == Kind.Magnum)
+        {
+            displayName = "MAGNUM"; automatic = false;
+            magazineSize = 6; reserveAmmo = 12; reloadPerShell = false; reloadTime = 2.4f;
+            fireInterval = 0.75f; pellets = 1; range = 180f; bodyDamage = 6f; headDamage = 18f;
+            falloffStart = falloffEnd = 180f; falloffMinMultiplier = 1f; impactForce = 14f;
+            knockdownPellets = 0; knockdownRange = 0f; staggerPellets = 1; pierceTargets = 2;
+            hasScope = false; lockMovementWhenAimed = false; raiseTime = 0.2f;
+            maxSpread = 5f; minSpread = 0.15f; focusRate = 1.8f; moveSpreadPenalty = 2.4f; turnSpreadPenalty = 1.4f;
+            shotBloom = 4.5f; hasLaser = false; wobbleAmount = 0.3f;
+            recoilKick = 6.5f; recoilPermanent = 1.6f; recoilYaw = 1.2f; modelKick = 1.8f;
+        }
         else if (k == Kind.BoltThrower)
         {
             displayName = "BOLT THROWER";
@@ -283,6 +298,7 @@ public class RE4Gun : MonoBehaviour
         else if (kind == Kind.Sniper) BuildSniperModel();
         else if (kind == Kind.TMP) BuildTmpModel();
         else if (kind == Kind.BoltThrower) BuildBoltThrowerModel();
+        else if (kind == Kind.Magnum) BuildMagnumModel();
         else if (kind == Kind.RocketLauncher) BuildRocketLauncherModel();
         else if (IsThrowable) BuildGrenadeModel();
         else BuildShotgunModel();
@@ -422,6 +438,37 @@ public class RE4Gun : MonoBehaviour
         muzzle = new GameObject("Muzzle").transform;
         muzzle.SetParent(model, false);
         muzzle.localPosition = new Vector3(0f, 0.022f, 0.245f);
+        laserOrigin = muzzle;
+    }
+
+    void BuildMagnumModel()
+    {
+        lowPos = new Vector3(0.18f, -0.24f, 0.4f);
+        lowRot = Quaternion.Euler(32f, -15f, 6f);
+        aimPos = new Vector3(0.1f, -0.125f, 0.34f);
+        model = NewModelRoot("MagnumModel");
+
+        var steel = Prims.Lit(new Color(0.42f, 0.43f, 0.45f));   // brushed stainless
+        var dark = Prims.Lit(new Color(0.1f, 0.1f, 0.11f));
+        var grip = Prims.Lit(new Color(0.22f, 0.13f, 0.07f));     // dark wood
+        var cyl = Quaternion.Euler(90f, 0f, 0f);
+        NoShadows(new[]
+        {
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, 0.012f, 0.01f), new Vector3(0.03f, 0.05f, 0.09f), steel, false),     // frame
+            Prims.Make(PrimitiveType.Cylinder, model, new Vector3(0f, 0.012f, 0.025f), new Vector3(0.042f, 0.024f, 0.042f), steel, false, cyl), // cylinder
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, 0.028f, 0.15f), new Vector3(0.022f, 0.022f, 0.2f), steel, false),    // barrel
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, 0.012f, 0.15f), new Vector3(0.018f, 0.012f, 0.19f), steel, false),   // underlug
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, 0.042f, 0.15f), new Vector3(0.008f, 0.006f, 0.2f), dark, false),     // vent rib
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, 0.05f, 0.24f), new Vector3(0.004f, 0.012f, 0.012f), dark, false),    // front sight
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, 0.046f, -0.03f), new Vector3(0.014f, 0.008f, 0.012f), dark, false),  // rear sight
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, 0.035f, -0.045f), new Vector3(0.01f, 0.02f, 0.02f), dark, false, Quaternion.Euler(-30f, 0f, 0f)), // hammer
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, -0.06f, -0.045f), new Vector3(0.032f, 0.11f, 0.045f), grip, false, Quaternion.Euler(-16f, 0f, 0f)), // grip
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, -0.025f, 0.01f), new Vector3(0.008f, 0.03f, 0.04f), steel, false),   // trigger guard
+        });
+
+        muzzle = new GameObject("Muzzle").transform;
+        muzzle.SetParent(model, false);
+        muzzle.localPosition = new Vector3(0f, 0.028f, 0.255f);
         laserOrigin = muzzle;
     }
 
@@ -618,7 +665,7 @@ public class RE4Gun : MonoBehaviour
             laserDot.gameObject.SetActive(false);
         }
 
-        bool big = kind == Kind.Shotgun || kind == Kind.Sniper || kind == Kind.RocketLauncher;
+        bool big = kind == Kind.Shotgun || kind == Kind.Sniper || kind == Kind.RocketLauncher || kind == Kind.Magnum;
         flashLight = new GameObject("MuzzleLight").AddComponent<Light>();
         flashLight.transform.SetParent(muzzle, false);
         flashLight.type = LightType.Point;
@@ -647,6 +694,12 @@ public class RE4Gun : MonoBehaviour
             shotSfx = Sfx.PistolShot();
             reloadStartSfx = Sfx.MagOut(1f);
             reloadEndSfx = Sfx.MagIn(1f);
+        }
+        else if (kind == Kind.Magnum)
+        {
+            shotSfx = Sfx.MagnumShot();
+            reloadStartSfx = Sfx.CylinderOut();
+            reloadEndSfx = Sfx.CylinderIn();
         }
         else if (kind == Kind.TMP)
         {
@@ -973,7 +1026,7 @@ public class RE4Gun : MonoBehaviour
         rot = Quaternion.Slerp(rot, rot * Quaternion.Euler(35f, -35f, 0f), w);
 
         // Shot kick
-        kick = Mathf.Lerp(kick, 0f, 1f - Mathf.Exp(-(kind == Kind.Shotgun ? 9f : 14f) * dt));
+        kick = Mathf.Lerp(kick, 0f, 1f - Mathf.Exp(-(kind == Kind.Shotgun || kind == Kind.Magnum ? 9f : 14f) * dt));
         pos += new Vector3(0f, 0.012f, -0.05f) * (kick * modelKick);
         rot *= Quaternion.Euler(-14f * kick * modelKick, 0f, 0f);
 
@@ -1069,7 +1122,7 @@ public class RE4Gun : MonoBehaviour
         Ammo--;
         nextFire = Time.time + fireInterval;
         lastShot = Time.time;
-        RE4Target.MakeNoise(transform.position, kind == Kind.Sniper ? 70f : 45f); // every zombie in earshot comes to look
+        RE4Target.MakeNoise(transform.position, kind == Kind.Sniper ? 70f : kind == Kind.Magnum ? 60f : 45f); // every zombie in earshot comes to look
         pumpPending = actionSfx != null;
 
         // Per-target pellet tally so a shotgun blast is resolved as one hit.
@@ -1276,7 +1329,7 @@ public class RE4Gun : MonoBehaviour
         string L(GameAction a) => KeyBindings.Label(a);
         string move = L(GameAction.MoveForward) + L(GameAction.MoveLeft) + L(GameAction.MoveBack) + L(GameAction.MoveRight);
         return $"{move} move · {L(GameAction.Sprint)} sprint · {L(GameAction.MoveBack)}+{L(GameAction.Sprint)} quick turn · {L(GameAction.Reload)} reload · " +
-               $"{L(GameAction.Weapon1)}/{L(GameAction.Weapon2)}/{L(GameAction.Weapon3)}/{L(GameAction.Weapon5)}/{L(GameAction.Weapon6)}/{L(GameAction.Weapon7)}/{L(GameAction.Weapon8)}/{L(GameAction.Weapon9)}/{L(GameAction.Weapon10)}/{L(GameAction.Weapon4)} or wheel switch weapon ({L(GameAction.Weapon5)} = TMP, {L(GameAction.Weapon6)} = bolt thrower, {L(GameAction.Weapon7)} = rocket launcher, {L(GameAction.Weapon8)} = grenade, {L(GameAction.Weapon9)} = flash grenade, {L(GameAction.Weapon10)} = incendiary, {L(GameAction.Weapon4)} = knife) · {L(GameAction.Crouch)} crouch (tap = dodge) · {L(GameAction.Dash)} dash · Esc pause / controls\n" +
+               $"{L(GameAction.Weapon1)}/{L(GameAction.Weapon2)}/{L(GameAction.Weapon3)}/{L(GameAction.Weapon5)}/{L(GameAction.Weapon6)}/{L(GameAction.Weapon7)}/{L(GameAction.Weapon8)}/{L(GameAction.Weapon9)}/{L(GameAction.Weapon10)}/{L(GameAction.Weapon11)}/{L(GameAction.Weapon4)} or wheel switch weapon ({L(GameAction.Weapon5)} = TMP, {L(GameAction.Weapon6)} = bolt thrower, {L(GameAction.Weapon7)} = rocket launcher, {L(GameAction.Weapon8)} = grenade, {L(GameAction.Weapon9)} = flash grenade, {L(GameAction.Weapon10)} = incendiary, {L(GameAction.Weapon11)} = magnum, {L(GameAction.Weapon4)} = knife) · {L(GameAction.Crouch)} crouch (tap = dodge) · {L(GameAction.Dash)} dash · Esc pause / controls\n" +
                $"Gun: {L(GameAction.Aim)} aim + {L(GameAction.Fire)} fire (hold for TMP) · Knife: {L(GameAction.Fire)} slash · {L(GameAction.Guard)} guard/parry (any weapon; tap right before a hit = perfect) · {L(GameAction.Melee)} melee kick\n" +
                $"PARKOUR: {L(GameAction.Jump)} jump / climb / vault · hold {L(GameAction.Jump)} in air to grab ledges · run along a wall to wall-run, {L(GameAction.Jump)} to wall-jump · " +
                $"{L(GameAction.Crouch)} while sprinting = slide · {L(GameAction.Crouch)} before landing = safety roll · hold {L(GameAction.Grapple)} = grappling hook (green marker = in range)";

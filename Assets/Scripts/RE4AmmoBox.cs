@@ -67,8 +67,8 @@ public class RE4AmmoBox : MonoBehaviour
 
     /// <summary>Relative odds of each gun's ammo when a box drops (rockets are rare; grenades have their own drop).</summary>
     static float WeightFor(RE4Gun.Kind k) =>
-        k == RE4Gun.Kind.RocketLauncher ? RocketWeight : IsGrenadeKind(k) ? 0f : 1f;
-    public const float RocketWeight = 0.2f;
+        k == RE4Gun.Kind.RocketLauncher ? RocketWeight : k == RE4Gun.Kind.Magnum ? MagnumWeight : IsGrenadeKind(k) ? 0f : 1f;
+    public const float RocketWeight = 0.2f, MagnumWeight = 0.4f;
 
     static bool HasGun(RE4Gun.Kind k)
     {
@@ -113,6 +113,7 @@ public class RE4AmmoBox : MonoBehaviour
             case RE4Gun.Kind.Grenade: return 1;
             case RE4Gun.Kind.FlashGrenade: return 1;
             case RE4Gun.Kind.IncendiaryGrenade: return 1;
+            case RE4Gun.Kind.Magnum: return Random.Range(2, 5);
         }
         return 5;
     }
@@ -129,6 +130,7 @@ public class RE4AmmoBox : MonoBehaviour
             case RE4Gun.Kind.Grenade: return new Color(0.55f, 0.4f, 0.15f);        // khaki
             case RE4Gun.Kind.FlashGrenade: return new Color(0.75f, 0.77f, 0.8f);   // pale grey
             case RE4Gun.Kind.IncendiaryGrenade: return new Color(0.8f, 0.35f, 0.1f); // burnt orange
+            case RE4Gun.Kind.Magnum: return new Color(0.5f, 0.12f, 0.35f);         // purple
             default: return new Color(0.5f, 0.5f, 0.5f);                     // bolts: grey
         }
     }

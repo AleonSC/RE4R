@@ -17,7 +17,7 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 | RMB (hold) | Aim (slow walk, zoom, laser) |
 | LMB | Fire (only while aiming; hold for the TMP) |
 | R | Reload (bolt thrower, loaded: swap bolt / mine bolt) |
-| 1 / 2 / 3 / 5 / 6 / 7 / 8 / 9 / 0 / 4 / mouse wheel | Switch pistol / shotgun / sniper / TMP / bolt thrower / rocket launcher / grenade / flash grenade / incendiary grenade / knife (wheel zooms while scoped) |
+| 1 / 2 / 3 / 5 / 6 / 7 / 8 / 9 / 0 / - / 4 / mouse wheel | Switch pistol / shotgun / sniper / TMP / bolt thrower / rocket launcher / grenade / flash grenade / incendiary grenade / magnum / knife (wheel zooms while scoped) |
 | LMB (knife equipped) | Knife slash (tap up to 3× for a combo) |
 | V (hold) | Knife guard / parry (works with any weapon) |
 | Space | Jump / climb / vault (parkour) |
@@ -70,6 +70,12 @@ Defaults listed; every key except Esc can be rebound.
 - Weak bullets (0.5 body / 1.5 head, a bit less past 20 m), banked per enemy so two body hits = 1 HP. A walker takes about a second of sustained body fire.
 - Spread blooms with every shot; fire in short bursts to keep the reticle tight. Light recoil that climbs over a long burst. No laser.
 - Headshots still stagger, every limb hit can still shoot a limb off.
+
+## Magnum
+- **Key -** (the key after 0). Six-shot revolver: 0.75 s between shots, 12 spare rounds, 2.4 s reload (cylinder out, cases rain down, speed loader, snap shut).
+- 6 body / 18 head: a body shot nearly drops a walker, a headshot kills anything. Every hit **staggers** (open for a kick, even mid-windup), and the bullet **pierces 2 enemies**.
+- Heavy recoil and bloom: wait for the reticle to settle between shots. No laser. Heard 60 m away.
+- Ammo is rare: magnum boxes drop less than half as often as regular ammo (rockets are rarer still).
 
 ## Bolt thrower
 - **Key 6.** One bolt on the rail, re-cocked after every shot (1.1 s). Laser sight. 10 bolts + 3 mine bolts.
