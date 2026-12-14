@@ -30,6 +30,7 @@ public class RE4PauseMenu : MonoBehaviour
         "Sprint (+ back = quick turn)", "Jump / climb / vault", "Crouch / dodge / slide", "Dash",
         "Aim", "Fire / knife slash (knife equipped)", "Reload", "Knife guard / parry", "Melee kick", "Grappling hook",
         "Pistol", "Shotgun", "Sniper rifle", "Knife",
+        "Flashlight",
     };
 
     void Update()

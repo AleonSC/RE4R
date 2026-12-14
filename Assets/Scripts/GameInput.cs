@@ -47,6 +47,7 @@ public static class GameInput
     public static bool Crouch => H(GameAction.Crouch);
     public static bool CrouchPressed => P(GameAction.Crouch);
     public static bool DashPressed => P(GameAction.Dash);
+    public static bool FlashlightPressed => P(GameAction.Flashlight);
     /// <summary>0-based slot of a weapon key pressed this frame, or -1.</summary>
     public static int WeaponSlotPressed =>
         P(GameAction.Weapon1) ? 0 : P(GameAction.Weapon2) ? 1 : P(GameAction.Weapon3) ? 2 : P(GameAction.Weapon4) ? 3 : -1;
