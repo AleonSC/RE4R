@@ -45,6 +45,7 @@ public static class RE4Streets
         lampGlow.SetColor("_EmissionColor", new Color(1f, 0.85f, 0.6f) * 1.5f);
         hydrant = Prims.Lit(new Color(0.7f, 0.12f, 0.08f));
         bin = Prims.Lit(new Color(0.15f, 0.25f, 0.18f));
+        Sfx.SetSurface(Sfx.Surface.Metal, lampPost, iron, grate, hydrant, bin); // lamp caps, manholes, drains, bins
     }
 
     internal static Material Textured(Texture tex, Color tint, float gloss)
@@ -291,10 +292,15 @@ public static class RE4Streets
         // Arm + head
         Vector3 top = RE4CityBlock.P(x, s, y0 + h - 0.1f);
         Vector3 dir = new Vector3(dx, 0f, -ds).normalized;
-        Prims.Make(PrimitiveType.Cube, null, top + dir * 0.7f, new Vector3(0.08f, 0.08f, 1.4f), lampPost, false,
-                   Quaternion.LookRotation(dir)).name = "LampPost";
-        Prims.Make(PrimitiveType.Cube, null, top + dir * 1.45f - Vector3.up * 0.1f, new Vector3(0.35f, 0.15f, 0.6f),
-                   lampPost, false, Quaternion.LookRotation(dir)).name = "LampPost";
+        // Arm + head are solid swing points: hold E on them to swing out over the road.
+        var arm = Prims.Make(PrimitiveType.Cube, null, top + dir * 0.7f, new Vector3(0.08f, 0.08f, 1.4f), lampPost, true,
+                             Quaternion.LookRotation(dir));
+        arm.name = "LampPost";
+        arm.AddComponent<RE4SwingBar>();
+        var head = Prims.Make(PrimitiveType.Cube, null, top + dir * 1.45f - Vector3.up * 0.1f,
+                              new Vector3(0.35f, 0.15f, 0.6f), lampPost, true, Quaternion.LookRotation(dir));
+        head.name = "LampPost";
+        head.AddComponent<RE4SwingBar>();
         Prims.Make(PrimitiveType.Cube, null, top + dir * 1.45f - Vector3.up * 0.19f, new Vector3(0.28f, 0.03f, 0.5f),
                    lampGlow, false, Quaternion.LookRotation(dir)).name = "LampPost";
 
@@ -307,7 +313,24 @@ public static class RE4Streets
         light.range = 8f;
         light.intensity = 2.2f;
         light.shadows = LightShadows.None;
+
+        // The lamp buzzes: heard walking under it, and plainly when you're stood on top of the post.
+        if (!lampHum) lampHum = Sfx.LampHum();
+        var hum = light.gameObject.AddComponent<AudioSource>();
+        hum.clip = lampHum;
+        hum.loop = true;
+        hum.spatialBlend = 1f;
+        hum.rolloffMode = AudioRolloffMode.Logarithmic;
+        hum.minDistance = 0.8f;
+        hum.maxDistance = 7f;
+        hum.dopplerLevel = 0f;
+        hum.priority = 230;
+        hum.time = Random.Range(0f, lampHum.length * 0.9f);
+        hum.pitch = Random.Range(0.98f, 1.02f); // ballasts never quite agree
+        hum.Play();
     }
+
+    static AudioClip lampHum;
 
     public static void Bollard(float x, float s)
     {

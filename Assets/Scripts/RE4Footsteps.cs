@@ -49,7 +49,11 @@ public class RE4Footsteps : MonoBehaviour
         {
             float impact = -minVy, air = Time.time - airSince;
             if (air > 0.15f && impact > 2.5f)
-                src.PlayOneShot(land.Next(), Mathf.Lerp(0.35f, 1f, Mathf.InverseLerp(2.5f, 14f, impact)));
+            {
+                float k = Mathf.InverseLerp(2.5f, 14f, impact);
+                src.PlayOneShot(land.Next(), Mathf.Lerp(0.35f, 1f, k));
+                src.PlayOneShot(steps[(int)SurfaceUnderfoot(false)].Next(), Mathf.Lerp(0.5f, 1f, k)); // what you landed on: metal rings, gravel crunches
+            }
             lastStep = Step(); // next footfall comes a full stride after landing
         }
         else if (!grounded && wasGrounded)
