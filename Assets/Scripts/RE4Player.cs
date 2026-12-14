@@ -110,6 +110,9 @@ public class RE4Player : MonoBehaviour
     float dashRollSide;
     float dodgeUntil = -10f, dodgeSide = 1f;
     GUIStyle promptStyle, deathStyle;
+    AudioSource hurtSrc;
+    Sfx.Bank blowSfx, biteSfx, gruntSfx;
+    float lastGrunt = -10f;
 
     void Awake()
     {
@@ -138,6 +141,14 @@ public class RE4Player : MonoBehaviour
         }
         camBase = Cam.transform.localPosition;
         Cam.fieldOfView = hipFov;
+
+        hurtSrc = gameObject.AddComponent<AudioSource>();
+        hurtSrc.playOnAwake = false;
+        hurtSrc.spatialBlend = 0f;
+        hurtSrc.priority = 12; // getting hurt must always be heard
+        blowSfx = Sfx.BodyBlow();
+        biteSfx = Sfx.Bite();
+        gruntSfx = Sfx.PainGrunt();
     }
 
     void Start()
@@ -332,6 +343,7 @@ public class RE4Player : MonoBehaviour
         Vector3 away = transform.position - attacker.transform.position;
         away.y = 0f;
         Push(away.normalized * 4f);
+        hurtSrc.PlayOneShot(attacker && attacker.IsGrabAttack ? biteSfx.Next() : blowSfx.Next());
         TakeDamage(damage);
         return AttackResult.Hit;
     }
@@ -342,6 +354,7 @@ public class RE4Player : MonoBehaviour
         if (damage <= 0) return;
         Health -= damage;
         DamageFlash = 1f;
+        if (Time.time - lastGrunt > 0.35f) { lastGrunt = Time.time; hurtSrc.PlayOneShot(gruntSfx.Next()); }
         AddRecoil(6f, Random.Range(-4f, 4f), 0f);
 
         if (Health <= 0)

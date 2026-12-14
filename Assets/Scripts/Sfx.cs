@@ -26,6 +26,9 @@ public static class Sfx
         public const float Reload = -10f;  // magazine, shells
         public const float Swish = -12f, DryFire = -4f, Impact = -4f, Ui = -7f;
         // Movement: steps are scaled further by gait in RE4Footsteps (crouch quiet, sprint full).
+        // Fights: zombie swings/lunges, falls and gore are 3D at the zombie; blows, bites and grunts are yours.
+        public const float ZombieSwing = -6f, BodyFall = -7f, LimbOff = -2f, BodyBlow = -4f, Bite = -5f, Pain = -8f;
+        // measured: swing -17, lunge -15, body fall -18, limb off -18 (at 1.5 m), blow -16, bite -14, grunt -20
         public const float Step = -6f, Land = -6f, Scuff = -16f, ZombieDrag = -10f, CrawlSlap = -8f;
         public const float GrappleFire = -6f, GrappleBite = -4f, GrappleTaut = -10f, GrappleReel = -16f, GrappleRelease = -11f;
         // Ambience beds sit well under everything; distant events are faint.
@@ -1036,6 +1039,133 @@ public static class Sfx
         return Finish("Distant" + kind + v, d, Level.Distant, 1.2f);
     }
 
+    // ------------------------------------------------------------------ fighting: zombies vs player
+
+    /// <summary>Short aggressive vocal burst (growl/snarl) mixed into attacks: buzzy, noisy, strained.</summary>
+    static void Snarl(float[] d, System.Random r, float start, float len, float f0, float gain, float f1Hz, float f2Hz)
+    {
+        var F1 = Biquad.BandPass(f1Hz, 4f); var F2 = Biquad.BandPass(f2Hz, 5f); var F3 = Biquad.BandPass(2600f, 6f);
+        int s = (int)(start * Rate), n = (int)(len * Rate);
+        float ph = 0f;
+        for (int i = 0; i < n && s + i < d.Length; i++)
+        {
+            float t = i / (float)Rate, u = t / len;
+            ph += f0 * (1f + 0.25f * Mathf.Sin(Mathf.PI * u) - 0.2f * u + Rnd(r) * 0.03f) / Rate; ph -= Mathf.Floor(ph);
+            float pulse = (ph < 0.5f ? Mathf.Sin(2f * Mathf.PI * ph) : 0f) * (0.6f + 0.4f * Mathf.Sin(t * 70f)); // rattling, uneven
+            float src = pulse + Rnd(r) * 0.7f;
+            float v = F1.Process(src) + F2.Process(src) * 0.7f + F3.Process(src) * 0.3f;
+            float env = Mathf.Clamp01(t / 0.03f) * Mathf.Clamp01((len - t) / (len * 0.5f));
+            d[s + i] += Tanh(v * 5f) * env * gain;
+        }
+    }
+
+    /// <summary>Zombie arm swing: heavy whoosh of arm and sleeve with a snarl (played at the zombie).</summary>
+    public static Bank ZombieSwing() => new Bank(4, v =>
+    {
+        var r = new System.Random(5000 + v);
+        var d = New(0.6f);
+        Snarl(d, r, 0f, Range(r, 0.3f, 0.45f), Range(r, 95f, 130f), 0.55f, Range(r, 550f, 750f), Range(r, 1000f, 1300f));
+        Sweep(d, r, 0.05f, 0.18f, 300f, 1100f, 1.1f, 0.9f);           // arm comes through ...
+        Sweep(d, r, 0.17f, 0.15f, 1100f, 400f, 1.1f, 0.7f);           // ... and past
+        Sweep(d, r, 0.08f, 0.25f, 1500f, 2500f, 2f, 0.15f);           // sleeve flap
+        Reverb(d, 0.5f, 0.08f, 4000f);
+        return Finish("ZombieSwing" + v, d, Level.ZombieSwing, 1.3f);
+    });
+
+    /// <summary>Zombie lunging to grab: a hungry, rising growl and clothes rushing forward.</summary>
+    public static Bank ZombieLunge() => new Bank(3, v =>
+    {
+        var r = new System.Random(5100 + v);
+        var d = New(0.7f);
+        Snarl(d, r, 0f, Range(r, 0.5f, 0.6f), Range(r, 140f, 180f), 0.7f, Range(r, 700f, 850f), Range(r, 1300f, 1600f));
+        Sweep(d, r, 0f, 0.3f, 400f, 1400f, 1f, 0.6f);
+        Thump(d, 0.12f, 110f, 70f, 40f, 30f, 0.35f);                   // the lunging step
+        Reverb(d, 0.5f, 0.08f, 4000f);
+        return Finish("ZombieLunge" + v, d, Level.ZombieSwing, 1.3f);
+    });
+
+    /// <summary>A zombie's blow landing on you (heard from inside): dull body punch, clothes slap.</summary>
+    public static Bank BodyBlow() => new Bank(3, v =>
+    {
+        var r = new System.Random(5200 + v);
+        var d = New(0.45f);
+        Thump(d, 0f, 95f, 52f, 30f, 20f, 1f);
+        Noise(d, r, 0f, 40f, 0.7f, 60f, 900f, 0.002f);
+        Noise(d, r, 0f, 120f, 0.3f, 1200f, 7000f, 0.0005f);
+        return Finish("BodyBlow" + v, d, Level.BodyBlow, 1.8f);
+    });
+
+    /// <summary>Being bitten: teeth crunching in, a wet tear, the zombie growling right at your ear.</summary>
+    public static Bank Bite() => new Bank(3, v =>
+    {
+        var r = new System.Random(5300 + v);
+        var d = New(0.8f);
+        Noise(d, r, 0f, 350f, 0.9f, 1400f, 9000f, 0.0003f);           // crunch
+        Click(d, r, 0.008f, 1800f, 0.4f);
+        Thump(d, 0f, 140f, 80f, 40f, 30f, 0.6f);
+        for (int i = 0; i < 8; i++)                                     // wet tearing
+            Noise(d, r, Range(r, 0.05f, 0.35f), Range(r, 40f, 90f), Range(r, 0.1f, 0.3f), 400f, Range(r, 1800f, 3500f), 0.004f, 0.08f);
+        Sweep(d, r, 0.08f, 0.3f, 1800f, 600f, 2f, 0.35f);
+        Snarl(d, r, 0.02f, 0.6f, Range(r, 90f, 110f), 0.5f, 600f, 1000f);
+        return Finish("Bite" + v, d, Level.Bite, 1.5f);
+    });
+
+    /// <summary>The player's pain grunt: a short, pushed-out "uh" (adult male voice).</summary>
+    public static Bank PainGrunt() => new Bank(4, v =>
+    {
+        var r = new System.Random(5400 + v);
+        float len = Range(r, 0.2f, 0.32f);
+        var d = New(len + 0.05f);
+        float f0 = Range(r, 105f, 135f);
+        var F1 = Biquad.BandPass(Range(r, 550f, 700f), 4f); var F2 = Biquad.BandPass(Range(r, 1050f, 1250f), 6f);
+        var F3 = Biquad.BandPass(2500f, 8f); var breath = Biquad.BandPass(1500f, 0.8f);
+        float ph = 0f;
+        for (int i = 0; i < d.Length; i++)
+        {
+            float t = i / (float)Rate, u = Mathf.Min(1f, t / len);
+            ph += f0 * (1.15f - 0.3f * u + Rnd(r) * 0.02f) / Rate;
+            if (ph >= 1f) ph -= 1f;
+            float pulse = ph < 0.55f ? Mathf.Sin(Mathf.PI * ph / 0.55f) : 0f;
+            float src = pulse - 0.35f;
+            float voice = F1.Process(src) + F2.Process(src) * 0.6f + F3.Process(src) * 0.2f;
+            float env = Mathf.Clamp01(t / 0.012f) * Mathf.Exp(-t * 6f) * Mathf.Clamp01((len - t) / 0.08f + 0.0001f);
+            float air = breath.Process(Rnd(r)) * Mathf.Exp(-t * 4f) * 0.4f; // the breath forced out
+            d[i] = (voice * 3f) * env + air * Mathf.Clamp01((len + 0.05f - t) / 0.05f);
+        }
+        Thump(d, 0f, 90f, 70f, 40f, 40f, 0.15f);                       // chest
+        return Finish("PainGrunt" + v, d, Level.Pain, 1.6f);
+    });
+
+    /// <summary>A body hitting the ground (death, knockdown). Starts after a short drop.</summary>
+    public static Bank BodyFall() => new Bank(4, v =>
+    {
+        var r = new System.Random(5500 + v);
+        float drop = Range(r, 0.3f, 0.5f);
+        var d = New(drop + 0.9f);
+        Thock(d, r, drop - Range(r, 0.06f, 0.12f), 200f, 0.3f);          // knees / arm first
+        Thump(d, drop, 85f, 45f, 25f, 14f, 1f);                          // torso
+        Noise(d, r, drop, 30f, 0.8f, 70f, 1300f, 0.003f);
+        Noise(d, r, drop, 120f, 0.25f, 1500f, 7000f, 0.0005f);           // clothes slap
+        Thock(d, r, drop + Range(r, 0.08f, 0.16f), 160f, 0.45f);        // head / limbs follow
+        Sweep(d, r, drop + 0.05f, 0.3f, 600f, 300f, 1f, 0.25f);          // settling slide
+        Reverb(d, 0.6f, 0.08f, 3500f);
+        return Finish("BodyFall" + v, d, Level.BodyFall, 1.6f);
+    });
+
+    /// <summary>A limb shot or cut off: bone cracking, then a wet splat.</summary>
+    public static Bank LimbOff() => new Bank(3, v =>
+    {
+        var r = new System.Random(5600 + v);
+        var d = New(0.6f);
+        Noise(d, r, 0f, 500f, 1f, 2000f, 11000f, 0.0002f);              // snap
+        Click(d, r, 0.004f, Range(r, 1500f, 2100f), 0.5f);
+        Noise(d, r, 0.012f, 600f, 0.6f, 1500f, 9000f, 0.0002f);          // splinter
+        Noise(d, r, 0.01f, 16f, 0.7f, 250f, 2500f, 0.004f);               // splat
+        for (int i = 0; i < 6; i++) Noise(d, r, Range(r, 0.05f, 0.35f), 80f, Range(r, 0.08f, 0.2f), 300f, 2000f, 0.003f, 0.06f); // dribbles
+        Thump(d, 0f, 170f, 100f, 40f, 30f, 0.4f);
+        return Finish("LimbOff" + v, d, Level.LimbOff, 1.5f);
+    });
+
     // ------------------------------------------------------------------ positional one-shots
 
     static AudioSource[] pool;
@@ -1049,7 +1179,7 @@ public static class Sfx
         {
             var root = new GameObject("SfxPool");
             Object.DontDestroyOnLoad(root);
-            pool = new AudioSource[10];
+            pool = new AudioSource[16];
             for (int i = 0; i < pool.Length; i++)
             {
                 var go = new GameObject("Sfx" + i);
