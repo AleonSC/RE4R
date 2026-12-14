@@ -138,10 +138,11 @@ public class RE4Player : MonoBehaviour
     {
         Knife = GetComponentInChildren<RE4Knife>();
         Parkour = GetComponent<RE4Parkour>();
+        if (!GetComponent<RE4PauseMenu>()) gameObject.AddComponent<RE4PauseMenu>();
         LockCursor(true);
     }
 
-    static void LockCursor(bool locked)
+    public static void LockCursor(bool locked)
     {
         Cursor.lockState = locked ? CursorLockMode.Locked : CursorLockMode.None;
         Cursor.visible = !locked;
@@ -160,8 +161,8 @@ public class RE4Player : MonoBehaviour
         float dt = Time.deltaTime;
 
         JustLockedCursor = false;
-        if (GameInput.EscapePressed) LockCursor(false);
-        else if (!InputLocked && GameInput.FirePressed) { LockCursor(true); JustLockedCursor = true; }
+        // Esc opens the pause menu (RE4PauseMenu). If the mouse got freed some other way, a click recaptures it.
+        if (!RE4PauseMenu.IsPaused && !InputLocked && GameInput.ClickPressed) { LockCursor(true); JustLockedCursor = true; }
         DamageFlash = Mathf.MoveTowards(DamageFlash, 0f, dt * 2f);
 
         Vector2 move = InputLocked && !ActionLocked ? GameInput.Move : Vector2.zero;
@@ -386,7 +387,7 @@ public class RE4Player : MonoBehaviour
         {
             if (!t.DodgePromptActive || (t.transform.position - transform.position).sqrMagnitude > 3.5f * 3.5f) continue;
             GUI.color = new Color(1f, 0.25f, 0.2f);
-            GUI.Label(new Rect(cx - 150f, cy + 95f, 300f, 40f), "[C]  DODGE", promptStyle);
+            GUI.Label(new Rect(cx - 150f, cy + 95f, 300f, 40f), $"[{KeyBindings.Label(GameAction.Crouch)}]  DODGE", promptStyle);
             GUI.color = Color.white;
             break;
         }
