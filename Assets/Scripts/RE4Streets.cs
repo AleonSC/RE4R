@@ -46,7 +46,7 @@ public static class RE4Streets
         bin = Prims.Lit(new Color(0.15f, 0.25f, 0.18f));
     }
 
-    static Material Textured(Texture tex, Color tint, float gloss)
+    internal static Material Textured(Texture tex, Color tint, float gloss)
     {
         var m = Prims.Lit(tint);
         m.mainTexture = tex;
@@ -54,7 +54,7 @@ public static class RE4Streets
         return m;
     }
 
-    static void SetGloss(Material m, float g)
+    internal static void SetGloss(Material m, float g)
     {
         if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", g);
         if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", g);
@@ -320,7 +320,7 @@ public static class RE4Streets
 
     const int Size = 512;
 
-    static float Hash(int x, int y, int seed)
+    internal static float Hash(int x, int y, int seed)
     {
         unchecked
         {
@@ -332,7 +332,7 @@ public static class RE4Streets
     }
 
     /// <summary>Tileable value noise: u, v in [0, 1) with <paramref name="freq"/> cells per repeat.</summary>
-    static float Noise(float u, float v, int freq, int seed)
+    internal static float Noise(float u, float v, int freq, int seed)
     {
         float x = u * freq, y = v * freq;
         int x0 = Mathf.FloorToInt(x), y0 = Mathf.FloorToInt(y);
@@ -348,7 +348,7 @@ public static class RE4Streets
     static int Wrap(int i, int n) => ((i % n) + n) % n;
 
     /// <summary>Tileable fractal noise in roughly [0, 1].</summary>
-    static float Fbm(float u, float v, int freq, int octaves, int seed)
+    internal static float Fbm(float u, float v, int freq, int octaves, int seed)
     {
         float sum = 0f, amp = 0.5f, norm = 0f;
         for (int o = 0; o < octaves; o++)
@@ -360,7 +360,7 @@ public static class RE4Streets
         return sum / norm;
     }
 
-    static Texture2D Finish(Color[] px, int w, int h, bool alpha = false)
+    internal static Texture2D Finish(Color[] px, int w, int h, bool alpha = false)
     {
         var t = new Texture2D(w, h, alpha ? TextureFormat.RGBA32 : TextureFormat.RGB24, true)
         {
