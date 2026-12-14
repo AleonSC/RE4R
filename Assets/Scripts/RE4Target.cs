@@ -869,7 +869,7 @@ public class RE4Target : MonoBehaviour
         // Fliers drop out of the sky when staggered, kicked or killed.
         if (flier)
         {
-            bool falls = state == State.Stagger || state == State.Knockdown || state == State.Dead;
+            bool falls = state == State.Stagger || state == State.Knockdown || (state == State.Dead && !customBody); // a dead zombie body ragdolls down on its own
             Vector3 pos = transform.position;
             if (falls && pos.y > groundY + 0.01f)
             {
