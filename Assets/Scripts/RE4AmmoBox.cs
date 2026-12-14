@@ -10,6 +10,7 @@ public class RE4AmmoBox : MonoBehaviour
 {
     public const float DropChance = 0.4f;
     public const float HealthDropChance = 0.2f;
+    public const float GrenadeDropChance = 0.12f;
     const int HealMin = 20, HealMax = 35;
     const float Lifetime = 60f, PickupRadius = 1.3f, BlinkTime = 8f;
 
@@ -46,19 +47,27 @@ public class RE4AmmoBox : MonoBehaviour
         }
         if (Random.value < HealthDropChance)
             SpawnHealth(t.transform.position, Random.Range(HealMin, HealMax + 1));
+        if (Random.value < GrenadeDropChance && HasGun(RE4Gun.Kind.Grenade))
+            SpawnGrenades(t.transform.position, Random.value < 0.25f ? 2 : 1);
     }
 
-    /// <summary>Relative odds of each gun's ammo when a box drops (rockets are rare).</summary>
+    /// <summary>Relative odds of each gun's ammo when a box drops (rockets are rare; grenades have their own drop).</summary>
     static float WeightFor(RE4Gun.Kind k) =>
-        k == RE4Gun.Kind.RocketLauncher ? RocketWeight : k == RE4Gun.Kind.Grenade ? GrenadeWeight : 1f;
-    public const float RocketWeight = 0.2f, GrenadeWeight = 0.5f;
+        k == RE4Gun.Kind.RocketLauncher ? RocketWeight : k == RE4Gun.Kind.Grenade ? 0f : 1f;
+    public const float RocketWeight = 0.2f;
+
+    static bool HasGun(RE4Gun.Kind k)
+    {
+        foreach (var g in guns) if (g && g.kind == k) return true;
+        return false;
+    }
 
     static RE4Gun PickGun()
     {
         float total = 0f;
         foreach (var g in guns) total += WeightFor(g.kind);
         float r = Random.value * total;
-        foreach (var g in guns) { r -= WeightFor(g.kind); if (r <= 0f) return g; }
+        foreach (var g in guns) { float w = WeightFor(g.kind); r -= w; if (w > 0f && r <= 0f) return g; }
         return guns[guns.Length - 1];
     }
 
@@ -156,6 +165,24 @@ public class RE4AmmoBox : MonoBehaviour
         return box;
     }
 
+    /// <summary>Loose grenades (the real model) instead of a box.</summary>
+    public static RE4AmmoBox SpawnGrenades(Vector3 at, int count)
+    {
+        var box = MakeBox(at, "GrenadeDrop", new Color(0.55f, 0.4f, 0.15f));
+        box.kind = RE4Gun.Kind.Grenade;
+        box.amount = count;
+        for (int i = 0; i < count; i++)
+        {
+            var g = RE4Grenade.BuildMesh(box.visual, out _, live: false);
+            g.localScale = Vector3.one * 1.6f; // a bit bigger than in the hand, so it reads on the ground
+            g.localPosition = new Vector3(count > 1 ? (i - 0.5f) * 0.14f : 0f, 0.12f, 0f);
+            g.localRotation = Quaternion.Euler(0f, i * 40f, 0f);
+            foreach (Transform c in g) c.gameObject.layer = 2;
+            g.gameObject.layer = 2;
+        }
+        return box;
+    }
+
     public static RE4AmmoBox Spawn(Vector3 at, RE4Gun.Kind kind, int amount)
     {
         var box = MakeBox(at, "AmmoBox_" + kind, ColorFor(kind));
@@ -224,7 +251,7 @@ public class RE4AmmoBox : MonoBehaviour
                  : kind == RE4Gun.Kind.RocketLauncher ? Sfx.Pickup.Rocket
                  : kind == RE4Gun.Kind.Grenade ? Sfx.Pickup.Grenade
                  : Sfx.Pickup.Rounds);
-        ShowNotice($"+{added} {gun.displayName} ammo");
+        ShowNotice(kind == RE4Gun.Kind.Grenade ? $"+{added} grenade{(added > 1 ? "s" : "")}" : $"+{added} {gun.displayName} ammo");
         Destroy(gameObject);
     }
 

@@ -989,9 +989,9 @@ public class RE4Gun : MonoBehaviour
             float since = Time.time - lastShot;
             if (since < 0.35f)
             {
-                float whip = Mathf.Sin(Mathf.Clamp01(since / 0.35f) * Mathf.PI);
-                pos += new Vector3(-0.08f, -0.05f, 0.12f) * whip;
-                rot *= Quaternion.Euler(45f * whip, 0f, 0f);
+                float throwW = Mathf.Sin(Mathf.Clamp01(since / 0.35f) * Mathf.PI);
+                pos += new Vector3(-0.08f, -0.05f, 0.12f) * throwW;
+                rot *= Quaternion.Euler(45f * throwW, 0f, 0f);
             }
         }
 
