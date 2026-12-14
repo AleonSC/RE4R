@@ -314,21 +314,29 @@ public class ZombieBody : MonoBehaviour
         Telegraph();
     }
 
+    static bool Ok(float x) => Mathf.Abs(x) < 1e6f; // false for NaN / Infinity
+
     void Spring(float dt)
     {
-        if (!springsReady) { System.Array.Copy(P, O, N); springsReady = true; return; }
+        if (!springsReady) { System.Array.Copy(P, O, N); System.Array.Clear(Vel, 0, N); springsReady = true; return; }
         // attacks and hit reactions need to read crisply: stiffen the springs while they play
         float boost = 1f + 1.6f * Mathf.Max(Mathf.Max(wSwing, wGrab), wStagger);
+        dt = Mathf.Min(dt, 0.1f); // frame hitches shouldn't fling the limbs
         int steps = Mathf.Clamp(Mathf.CeilToInt(dt * 120f), 1, 8);
         float h = dt / steps;
         for (int s = 0; s < steps; s++)
             for (int i = 0; i < N; i++)
             {
+                // implicit Euler: stable for any stiffness / step size (explicit Euler blew up to NaN)
                 float w = Hz[i] * boost * 2f * Mathf.PI;
-                float acc = w * w * (P[i] - O[i]) - 2f * Zeta[i] * w * Vel[i];
-                Vel[i] += acc * h;
+                Vel[i] = (Vel[i] + h * w * w * (P[i] - O[i])) / (1f + 2f * Zeta[i] * w * h + w * w * h * h);
                 O[i] += Vel[i] * h;
             }
+        // never let a bad target pose poison the springs permanently
+        for (int i = 0; i < N; i++)
+            if (!Ok(O[i]) || !Ok(Vel[i])) { springsReady = false; break; }
+        if (!springsReady)
+            for (int i = 0; i < N; i++) { O[i] = Ok(P[i]) ? P[i] : 0f; Vel[i] = 0f; }
     }
 
     void Apply(float a)
