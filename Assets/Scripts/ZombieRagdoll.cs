@@ -13,6 +13,8 @@ public class ZombieRagdoll
     readonly List<Part> parts = new List<Part>();
     readonly List<Collider> cols = new List<Collider>();
     public bool Active { get; private set; }
+    /// <summary>Colliders of limbs that were shot off (ZombieGore): they stay off.</summary>
+    public readonly HashSet<Collider> Severed = new HashSet<Collider>();
     Collider ignored;
     public Rigidbody Hips, Chest, Head;
 
@@ -77,7 +79,7 @@ public class ZombieRagdoll
         if (Active) return;
         Active = true;
         ignored = ignore;
-        foreach (var c in cols) { c.enabled = true; if (ignore) Physics.IgnoreCollision(c, ignore); }
+        foreach (var c in cols) { c.enabled = !Severed.Contains(c); if (ignore) Physics.IgnoreCollision(c, ignore); }
         foreach (var p in parts)
         {
             p.rb.isKinematic = false;

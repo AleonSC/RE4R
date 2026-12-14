@@ -122,6 +122,7 @@ The villagers wear a detailed zombie body that `ZombieBuilder` generates entirel
 - Leg shots: drops to one knee, hunched forward, glowing **yellow** (kickable).
 - Stagger: head snaps back, arms flail; glows **yellow** when open for a kick.
 - Knockdown (kick / point-blank shotgun): stumbles back, slams onto its back, writhes and paws at the air, then sits up, gets a foot and a knee under it and stands (3 s). Still shootable while down.
+- **Dismemberment** (`ZombieGore`): damage is tracked per limb segment. Enough on one segment shoots it off (pistol: ~4 hits to a forearm, 4–5 to an upper arm or leg; one sniper round; a close shotgun blast). The piece flies off as a physics gib, leaving a stump that pumps blood. Losing a leg drops the zombie into a slow **belly crawl** (it rears up and claws at you). Losing an arm stops its grabs, and with both arms gone it can't attack. Corpses can be dismembered too. Respawning zombies grow their limbs back.
 - Death: **ragdoll** (`ZombieRagdoll`). Physics bodies and joints are built at spawn and stay kinematic until death, then the body keeps its momentum and is thrown along the killing blow (kicks launch it). Shooting or slashing a corpse shoves the limb you hit; you walk through corpses.
 - Blood spray that splats on the ground, synthesised groans (no audio assets).
 

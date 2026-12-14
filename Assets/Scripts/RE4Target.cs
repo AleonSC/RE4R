@@ -109,6 +109,11 @@ public class RE4Target : MonoBehaviour
     public bool IsOpen => vulnerable;
     /// <summary>Down on one knee after leg shots (a Stagger that is open for a kick).</summary>
     public bool IsKneeling => state == State.Stagger && kneeling;
+    /// <summary>Lost a leg (ZombieGore): crawls after you on its belly.</summary>
+    public bool Crawling { get; private set; }
+    /// <summary>Raised per bullet/pellet that hits a body part, alive or dead: (part, damage, direction).</summary>
+    public event System.Action<TargetHitbox, float, Vector3> LimbHit;
+    public void HitLimb(TargetHitbox part, float damage, Vector3 dir) => LimbHit?.Invoke(part, damage, dir);
     public float WindupProgress => state == State.Windup ? Mathf.Clamp01(1f - (stateUntil - Time.time) / currentWindup) : 0f;
     /// <summary>Telegraph colour (orange = swing, red = grab, yellow = open); alpha is strength.</summary>
     public Color Tint { get; private set; }
@@ -234,8 +239,14 @@ public class RE4Target : MonoBehaviour
     void OnEnable() => All.Add(this);
     void OnDisable() => All.Remove(this);
 
+    // stats as spawned, restored on respawn after losing limbs
+    float baseMove, baseGrab, baseRange, baseReach;
+    bool baseCanAttack;
+    int armsLost;
+
     void Start()
     {
+        baseMove = moveSpeed; baseGrab = grabChance; baseRange = attackRange; baseReach = attackReach; baseCanAttack = canAttack;
         spawnPos = transform.position;
         spawnRot = transform.rotation;
         if (!visual) visual = transform;
@@ -280,7 +291,7 @@ public class RE4Target : MonoBehaviour
         }
         else if (state != State.Windup) // super armor while winding up: you need a headshot or a parry
         {
-            if (leg && !IsKneeling && (legHits += damage >= 3 ? 2 : 1) >= legShotsToKneel)
+            if (leg && !Crawling && !IsKneeling && (legHits += damage >= 3 ? 2 : 1) >= legShotsToKneel)
             {
                 legHits = 0;
                 Stagger(kneelTime, true); // RE4-style: shot in the leg, drops to a knee, open for a kick
@@ -313,6 +324,7 @@ public class RE4Target : MonoBehaviour
         LastDamage = damage; LastHitKnockdown = true;
         Damaged?.Invoke(false, dir);
         if (hp <= 0) { Die(); return; } // a ragdoll gets launched instead of shoved
+        if (Crawling) { transform.position += flat * 0.6f; Stagger(headStagger, false); return; } // already on the ground
         transform.position += flat * 1.2f;
         transform.rotation = Quaternion.LookRotation(-flat); // fall away from the player
         state = State.Knockdown;
@@ -327,6 +339,29 @@ public class RE4Target : MonoBehaviour
         if (!IsAlive || state == State.Knockdown) return;
         Stagger(headStagger, true);
         transform.position += Flat(dir) * 0.4f;
+    }
+
+    /// <summary>A leg was shot off: collapse, then crawl (slowly) for the rest of its life.</summary>
+    public void LoseLeg()
+    {
+        if (!IsAlive || Crawling || flier) return;
+        Crawling = true;
+        moveSpeed = sprinter ? 0.9f : 0.4f;
+        grabChance = 0f;
+        attackRange = 1.5f;
+        attackReach = 2f;
+        legHits = 0;
+        Stagger(1.2f, false);
+    }
+
+    /// <summary>An arm was shot off: no more two-handed grabs; with both gone it can't attack at all.</summary>
+    public void LoseArm(int side)
+    {
+        if (!IsAlive) return;
+        armsLost |= side > 0 ? 1 : 2;
+        grabChance = 0f;
+        if (armsLost == 3) canAttack = false;
+        if (state == State.Windup) { state = State.Active; nextAttack = Time.time + 1f; } // the swing is interrupted
     }
 
     void Stagger(float time, bool open)
@@ -355,6 +390,8 @@ public class RE4Target : MonoBehaviour
         hp = maxHealth;
         legHits = 0;
         kneeling = false;
+        Crawling = false; armsLost = 0;
+        moveSpeed = baseMove; grabChance = baseGrab; attackRange = baseRange; attackReach = baseReach; canAttack = baseCanAttack;
         nextAttack = Time.time + 1.5f;
         transform.SetPositionAndRotation(spawnPos, spawnRot);
         foreach (var c in hitboxes) c.enabled = true;
@@ -711,7 +748,7 @@ public class RE4Target : MonoBehaviour
                 break;
 
             case State.Stagger:
-                tiltTarget = kneeling ? -8f : vulnerable ? 28f : 10f;
+                tiltTarget = Crawling ? 0f : kneeling ? -8f : vulnerable ? 28f : 10f;
                 if (vulnerable)
                 {
                     armTarget = -40f;

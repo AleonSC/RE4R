@@ -27,6 +27,8 @@ public class ZombieBody : MonoBehaviour
     bool eyesSet, shrieked;
     float wWalk, wSwing, wGrab, wStagger, wKneel, wFall;
     float vWalk, vSwing, vGrab, vStagger, vKneel, vFall;
+    float wCrawl, vCrawl;
+    ZombieGore gore;
     ZombieRagdoll ragdoll;
     Vector3 moveVel, hitDir, hitPos;
     bool hitHead;
@@ -59,6 +61,8 @@ public class ZombieBody : MonoBehaviour
         target.Died += OnDied;
         target.KnockedDown += OnKnockedDown;
         ragdoll = new ZombieRagdoll(rig); // built now, in the rest pose, so joint limits are neutral
+        gore = gameObject.AddComponent<ZombieGore>();
+        gore.Init(target, rig, ragdoll);
 
         // per-zombie eye materials so the telegraph colour can light up the eyes
         var eyeRends = new System.Collections.Generic.List<Material>();
@@ -115,7 +119,7 @@ public class ZombieBody : MonoBehaviour
         glow.enabled = false;
     }
 
-    static CharacterController PlayerCollider()
+    public static CharacterController PlayerCollider()
     {
         if (!playerCC)
         {
@@ -179,6 +183,7 @@ public class ZombieBody : MonoBehaviour
         {
             if (!target.IsAlive) return; // physics owns the body now
             ragdoll.Deactivate();         // respawned
+            gore.Regrow();
             springsReady = false;
             lastPos = transform.position;
         }
@@ -371,6 +376,40 @@ public class ZombieBody : MonoBehaviour
             System.Array.Copy(P, Q, N);
             FallPose(down ? stateT : 999f, target.knockdownTime, a);
             Blend(P, Q, wFall);
+        }
+
+        // lost a leg: belly-crawl, hauling itself along hand over hand, head craned up at you
+        bool crawl = target.Crawling;
+        W(ref wCrawl, ref vCrawl, crawl, 5f, 4f, dt);
+        if (wCrawl > 0f)
+        {
+            System.Array.Copy(P, Q, N);
+            float ph = phase, sp = Mathf.Sin(ph), mv = wWalk;
+            Q[HipsX] = 80f; Q[HipsY] = 0.2f; Q[HipsF] = -0.35f; Q[HipsZ] = sp * 5f * mv; Q[HipsYaw] = sp * 6f * mv;
+            Q[SpX] = -12f; Q[SpY] = -sp * 6f * mv; Q[SpZ] = sp * 4f * mv;
+            Q[NkX] = -28f; Q[NkZ] = 0f; Q[HdX] = -20f + Nz(0.7f, 40) * 6f; Q[HdY] = P[HdY] * 0.5f; Q[HdZ] = 0f;
+            Q[Jaw] = 25f + Mathf.Abs(sp) * 10f;
+            // arms reach forward to the ground and pull, alternating
+            Q[ShAX] = -125f + sp * 30f * mv; Q[ShAY] = 0f; Q[ShAZ] = 20f; Q[ElA] = -20f - Mathf.Max(0f, -sp) * 50f * mv;
+            Q[ShBX] = -125f - sp * 30f * mv; Q[ShBY] = 0f; Q[ShBZ] = -20f; Q[ElB] = -20f - Mathf.Max(0f, sp) * 50f * mv;
+            // legs (what's left of them) drag behind
+            Q[HpAX] = 8f + sp * 6f * mv; Q[HpAZ] = 6f; Q[KnA] = 20f + Mathf.Max(0f, sp) * 25f * mv; Q[AnA] = 35f;
+            Q[HpBX] = 8f - sp * 6f * mv; Q[HpBZ] = -6f; Q[KnB] = 20f + Mathf.Max(0f, -sp) * 25f * mv; Q[AnB] = 35f;
+            Q[Curl] = 40f;
+
+            // attack: rear up on one arm and claw down with the other
+            bool cw = st == RE4Target.State.Windup, cr = st == RE4Target.State.Recover;
+            if (cw || cr)
+            {
+                float k1 = cw ? Ease(target.WindupProgress) : 1f, k2 = cr ? Ease(stateT / 0.12f) : 0f;
+                float Mix(float idle, float raise, float strike) => Mathf.Lerp(Mathf.Lerp(idle, raise, k1), strike, k2);
+                Q[SpX] = Mix(Q[SpX], -35f, -5f); Q[HipsY] = Mix(Q[HipsY], 0.26f, 0.2f);
+                Q[ShAX] = Mix(Q[ShAX], -195f, -125f); Q[ElA] = Mix(Q[ElA], -40f, -5f);
+                Q[ShBX] = Mix(Q[ShBX], -55f, -90f); Q[ElB] = Mix(Q[ElB], -10f, -20f);
+                Q[NkX] = Mix(Q[NkX], -35f, -20f); Q[Jaw] = Mix(Q[Jaw], 35f, 40f); Q[Curl] = Mix(40f, 20f, 50f);
+            }
+            if (st == RE4Target.State.Stagger) { Q[HdX] -= 25f; Q[SpX] -= 10f; Q[Jaw] = 35f; } // head snaps back
+            Blend(P, Q, wCrawl);
         }
 
         // body-shot / knife flinch (additive)
