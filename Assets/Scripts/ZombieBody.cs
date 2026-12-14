@@ -29,7 +29,7 @@ public class ZombieBody : MonoBehaviour
 
     RE4Target.State lastState;
     float t, phase, stateT, flinch, nextGroan;
-    float wRun, vRun;
+    float wRun, vRun, wFly, vFly;
     bool eyesSet, shrieked;
     float wWalk, wSwing, wGrab, wStagger, wKneel, wLimp;
     float vWalk, vSwing, vGrab, vStagger, vKneel, vLimp;
@@ -55,6 +55,7 @@ public class ZombieBody : MonoBehaviour
         t = timeOffset;
         seed = timeOffset * 13.7f;
         target.Damaged += OnDamaged;
+        target.Noticed += OnNoticed;
 
         // the telegraph colour lights up the eyes through a property block (no per-zombie materials to leak)
         if (mpb == null) mpb = new MaterialPropertyBlock();
@@ -98,7 +99,7 @@ public class ZombieBody : MonoBehaviour
         seed = timeOffset * 13.7f;
         lastState = RE4Target.State.Active;
         stateT = flinch = phase = pendingDt = 0f;
-        wRun = vRun = wWalk = wSwing = wGrab = wStagger = wKneel = wLimp = 0f;
+        wRun = vRun = wFly = vFly = wWalk = wSwing = wGrab = wStagger = wKneel = wLimp = 0f;
         vWalk = vSwing = vGrab = vStagger = vKneel = vLimp = 0f;
         System.Array.Clear(O, 0, N);
         System.Array.Clear(Vel, 0, N);
@@ -147,7 +148,9 @@ public class ZombieBody : MonoBehaviour
         return true;
     }
 
-    void OnDestroy() { if (target) target.Damaged -= OnDamaged; }
+    void OnDestroy() { if (target) { target.Damaged -= OnDamaged; target.Noticed -= OnNoticed; } }
+
+    void OnNoticed() { if (!target.sprinter) Groan(1.1f); } // sprinters shriek instead
 
     void OnDamaged(bool head, Vector3 dir)
     {
@@ -211,8 +214,9 @@ public class ZombieBody : MonoBehaviour
         lastYaw = yaw;
         accel = Mathf.Lerp(accel, dt > 0f ? (speed - lastSpeed) / dt : 0f, 1f - Mathf.Exp(-8f * dt));
         lastSpeed = speed;
-        bool walking = st == RE4Target.State.Active && speed > 0.15f && speed < 2.5f;
-        bool running = st == RE4Target.State.Active && speed >= 2.5f;
+        bool flying = target.IsFlying;
+        bool walking = !flying && st == RE4Target.State.Active && speed > 0.15f && speed < 2.5f;
+        bool running = !flying && st == RE4Target.State.Active && speed >= 2.5f;
         if (walking) phase += dt * (2.2f + speed * 3.2f);
         else if (running) phase += dt * (5f + speed * 1.4f);
 
@@ -223,7 +227,7 @@ public class ZombieBody : MonoBehaviour
             for (int i = 0; i < eyeEmis.Length; i++)
                 eyeEmis[i] = target.sprinter ? new Color(1f, 0.1f, 0.05f) * 2.5f : eyeBase[i]; // sprinters: red eyes
         }
-        if (target.sprinter && target.Aggro && !shrieked) { shrieked = true; Groan(2.1f); } // shriek
+        if ((target.sprinter || target.flier) && target.Aggro && !shrieked) { shrieked = true; Groan(2.1f); } // shriek
 
         if (target.IsAlive && Time.time > nextGroan)
         {
@@ -271,6 +275,21 @@ public class ZombieBody : MonoBehaviour
             Q[NkZ] += sp * 5f; Q[NkX] += Mathf.Cos(2f * ph) * 3f; Q[HdX] -= Mathf.Cos(2f * ph) * 4f;
             Q[Jaw] += Mathf.Abs(sp) * 6f;
             Blend(P, Q, wWalk);
+        }
+
+        // flight: legs dangle, arms reach down for you
+        W(ref wFly, ref vFly, flying, 4f, 3f, dt);
+        if (wFly > 0f)
+        {
+            System.Array.Copy(P, Q, N);
+            float sw = Mathf.Sin(a * 3f);
+            Q[HipsY] = 0.975f; Q[SpX] = 18f + Mathf.Sin(a * 9f) * 3f;
+            Q[HpAX] = 10f + sw * 8f; Q[KnA] = 25f + sw * 6f; Q[AnA] = 30f;
+            Q[HpBX] = 4f - sw * 8f; Q[KnB] = 35f - sw * 6f; Q[AnB] = 30f;
+            Q[ShAX] = -60f + sw * 10f; Q[ShBX] = -60f - sw * 10f; Q[ShAZ] = 12f; Q[ShBZ] = -12f;
+            Q[ElA] = -20f; Q[ElB] = -20f; Q[Curl] = 35f;
+            Q[NkX] = -6f; Q[HdX] = 18f; Q[Jaw] = 20f + Mathf.Abs(sw) * 10f;
+            Blend(P, Q, wFly);
         }
 
         // sprint: hard forward lean, long strides, arms flailing out ahead, mouth wide
@@ -393,21 +412,28 @@ public class ZombieBody : MonoBehaviour
         Telegraph();
     }
 
+    static bool Ok(float x) => Mathf.Abs(x) < 1e6f; // false for NaN / Infinity
+
     void Spring(float dt)
     {
-        if (!springsReady) { System.Array.Copy(P, O, N); springsReady = true; return; }
+        if (!springsReady) { System.Array.Copy(P, O, N); System.Array.Clear(Vel, 0, N); springsReady = true; return; }
         // attacks and hit reactions need to read crisply: stiffen the springs while they play
         float boost = 1f + 1.6f * Mathf.Max(Mathf.Max(wSwing, wGrab), wStagger);
-        int steps = Mathf.Clamp(Mathf.CeilToInt(dt * 120f), 1, 12); // h stays <= 1/120 s even on LOD frames
+        int steps = Mathf.Clamp(Mathf.CeilToInt(dt * 120f), 1, 12); // h stays <= 1/120 s even on LOD frames (dt is clamped to 0.1 by Update)
         float h = dt / steps;
         for (int s = 0; s < steps; s++)
             for (int i = 0; i < N; i++)
             {
+                // implicit Euler: stable for any stiffness / step size (explicit Euler blew up to NaN)
                 float w = Hz[i] * boost * 2f * Mathf.PI;
-                float acc = w * w * (P[i] - O[i]) - 2f * Zeta[i] * w * Vel[i];
-                Vel[i] += acc * h;
+                Vel[i] = (Vel[i] + h * w * w * (P[i] - O[i])) / (1f + 2f * Zeta[i] * w * h + w * w * h * h);
                 O[i] += Vel[i] * h;
             }
+        // never let a bad target pose poison the springs permanently
+        for (int i = 0; i < N; i++)
+            if (!Ok(O[i]) || !Ok(Vel[i])) { springsReady = false; break; }
+        if (!springsReady)
+            for (int i = 0; i < N; i++) { O[i] = Ok(P[i]) ? P[i] : 0f; Vel[i] = 0f; }
     }
 
     void Apply(float a)
