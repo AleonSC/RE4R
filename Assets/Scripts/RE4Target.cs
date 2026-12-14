@@ -116,6 +116,11 @@ public class RE4Target : MonoBehaviour
     public event System.Action<bool, Vector3> Damaged;
     /// <summary>Raised once when this enemy dies.</summary>
     public event System.Action<RE4Target> Died;
+    /// <summary>Raised when a kick/blast knocks it off its feet (after it has been shoved back).</summary>
+    public event System.Action KnockedDown;
+    /// <summary>The hit that landed last: damage, and whether it was a kick/point-blank blast.</summary>
+    public int LastDamage { get; private set; }
+    public bool LastHitKnockdown { get; private set; }
 
     State state = State.Active;
     float stateUntil, nextAttack;
@@ -190,6 +195,7 @@ public class RE4Target : MonoBehaviour
         var t = root.AddComponent<RE4Target>();
         t.chasePlayer = true;
         t.maxHealth = 8;
+        t.knockdownTime = 3f; // long enough for the fall, a writhe on the ground and the climb back up
         t.customBody = true;
         t.visual = new GameObject("Visual").transform;
         t.visual.SetParent(root.transform, false);
@@ -261,6 +267,7 @@ public class RE4Target : MonoBehaviour
         hp -= damage;
         flash = 1f;
         Notice();
+        LastDamage = damage; LastHitKnockdown = false;
         Damaged?.Invoke(head, dir);
         if (hp <= 0) { Die(); return; }
         if (state == State.Knockdown) return;
@@ -303,13 +310,15 @@ public class RE4Target : MonoBehaviour
         hp -= damage;
         flash = 1f;
         Notice();
+        LastDamage = damage; LastHitKnockdown = true;
         Damaged?.Invoke(false, dir);
+        if (hp <= 0) { Die(); return; } // a ragdoll gets launched instead of shoved
         transform.position += flat * 1.2f;
         transform.rotation = Quaternion.LookRotation(-flat); // fall away from the player
-        if (hp <= 0) { Die(); return; }
         state = State.Knockdown;
         stateUntil = Time.time + knockdownTime;
         vulnerable = false;
+        KnockedDown?.Invoke();
     }
 
     /// <summary>Shotgun-style stagger: ignores windup super armor and leaves the enemy open for a kick.</summary>
@@ -754,7 +763,9 @@ public class RE4Target : MonoBehaviour
 
         fall = Mathf.MoveTowards(fall, fallTarget, dt / (fallTarget > fall ? 0.45f : 0.6f));
         tilt = Mathf.Lerp(tilt, tiltTarget, 1f - Mathf.Exp(-12f * dt));
-        visual.localRotation = Quaternion.Euler(-85f * fall - tilt, 0f, sway);
+        // Custom bodies animate their own fall (ZombieBody) and ragdoll on death: leave the visual alone.
+        if (!customBody) visual.localRotation = Quaternion.Euler(-85f * fall - tilt, 0f, sway);
+        else if (state != State.Dead) visual.localRotation = Quaternion.Euler(-tilt, 0f, sway);
 
         flash = Mathf.MoveTowards(flash, 0f, dt * 6f);
         Tint = tint;
