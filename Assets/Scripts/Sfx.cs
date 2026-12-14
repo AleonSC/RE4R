@@ -40,7 +40,7 @@ public static class Sfx
         // Rocket: launch is loud (backblast), the motor roar is a 3D loop on the rocket.
         // measured: rocket blast -4 (loudest sound in the game), mine -7, launch -7.5, motor -24, load -28, tinnitus -30
         public const float RocketLaunch = -1f, RocketMotor = -8f, RocketBlast = -0.3f, Tinnitus = -24f;
-        public const float GrenadePin = -12f, GrenadeBounce = -8f;
+        public const float GrenadePin = -12f, GrenadeBounce = -8f, FlashBang = -1.5f;
     }
 
     // ------------------------------------------------------------------ variant banks
@@ -629,6 +629,21 @@ public static class Sfx
         }
         return Finish("RocketMotor", Loop(d, len, 0.15f), Level.RocketMotor, 1.5f);
     }
+
+    /// <summary>Flash grenade: a very sharp, bright bang with no deep boom, ringing off the walls.</summary>
+    public static Bank FlashBang() => new Bank(2, v =>
+    {
+        var r = new System.Random(1200 + v);
+        var d = New(2.2f);
+        Noise(d, r, 0f, 900f, 1.2f, 1500f, 16000f, 0.0001f);       // crack
+        Noise(d, r, 0f, 40f, 0.6f, 600f, 9000f, 0.001f);            // short blast
+        Thump(d, 0f, 260f, 120f, 40f, 30f, 0.5f);                   // a little body, far less than a frag
+        Metal(d, r, 0.002f, Range(r, 1800f, 2200f), 12f, 0.06f, 3); // canister ring
+        Reverb(d, 1.8f, 0.3f, 6000f, 0.01f);
+        Echo(d, Range(r, 0.2f, 0.26f), 0.25f, 4000f);
+        Echo(d, Range(r, 0.5f, 0.6f), 0.12f, 2500f);
+        return Finish("FlashBang" + v, d, Level.FlashBang, 2.5f);
+    });
 
     /// <summary>Grenade drawn: pin pulled (ring scrape, click), spoon held.</summary>
     public static Bank GrenadePin() => new Bank(2, v =>
