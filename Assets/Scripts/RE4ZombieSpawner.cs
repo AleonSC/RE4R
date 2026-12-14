@@ -80,6 +80,7 @@ public class RE4ZombieSpawner : MonoBehaviour
             if (hit.collider.GetComponent<TargetHitbox>()) continue;
 
             Vector3 feet = hit.point;
+            if (RE4CityBlock.Built && !RE4CityBlock.InsideWalls(feet, 1f)) continue; // never outside the walls
             if (Physics.CheckCapsule(feet + Vector3.up * 0.5f, feet + Vector3.up * 1.6f, 0.4f, ~(1 << 2),
                                      QueryTriggerInteraction.Ignore))
                 continue; // something in the way (or another zombie)

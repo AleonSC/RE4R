@@ -506,7 +506,8 @@ public class RE4Parkour : MonoBehaviour
         if (State == Move.Grappling || Time.time < hookReadyAt || player.IsAiming) return;
         Transform cam = player.Cam.transform;
         if (Physics.Raycast(cam.position, cam.forward, out var h, hookRange, Mask, QueryTriggerInteraction.Ignore)
-            && !IsEnemy(h.collider) && h.point.y > transform.position.y + hookMinHeight)
+            && !IsEnemy(h.collider) && !h.collider.GetComponent<NoGrapple>()
+            && h.point.y > transform.position.y + hookMinHeight)
         {
             HookTargetValid = true;
             hookTarget = h.point;

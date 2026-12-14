@@ -9,9 +9,20 @@ using UnityEngine;
 /// </summary>
 public static class RE4CityBlock
 {
-    /// <summary>World position of the block's north-west corner.</summary>
-    public static readonly Vector3 Origin = new Vector3(40f, 0f, 45f);
+    /// <summary>World position of the block's north-west corner (block is centred on the world origin).</summary>
+    public static readonly Vector3 Origin = new Vector3(-62.5f, 0f, 45f);
     public const float Width = 125f, Depth = 90f;
+    /// <summary>The boundary walls stand this far out from the block, past the surrounding streets.</summary>
+    public const float StreetMargin = 8f, WallHeight = 50f, WallThickness = 2f;
+
+    public static bool Built { get; private set; }
+    /// <summary>South-west corner (Canal Road / Mill Lane), facing north.</summary>
+    public static Vector3 PlayerSpawn => P(3f, 86f, 0.1f);
+
+    /// <summary>True if a world point is on the playable side of the boundary walls.</summary>
+    public static bool InsideWalls(Vector3 p, float inset = 0.5f) =>
+        p.x > Origin.x - StreetMargin + inset && p.x < Origin.x + Width + StreetMargin - inset &&
+        p.z < Origin.z + StreetMargin - inset && p.z > Origin.z - Depth - StreetMargin + inset;
 
     /// <summary>True if a world point is inside the block's footprint (plus a margin).</summary>
     public static bool Contains(Vector3 p, float margin = 5f) =>
@@ -60,7 +71,33 @@ public static class RE4CityBlock
         BuildMarketHall();
         BuildShops();
         BuildConstructionSite();
+        BuildBoundaryWalls();
         SpawnEnemies();
+        Built = true;
+    }
+
+    // ------------------------------------------------------------------ Boundary walls
+
+    /// <summary>
+    /// 50 m walls just outside the streets. Too tall to climb or grapple over from any roof,
+    /// and marked NoGrapple so the hook won't attach to them at all.
+    /// </summary>
+    static void BuildBoundaryWalls()
+    {
+        var concrete = Prims.Lit(new Color(0.46f, 0.45f, 0.43f));
+        float m = StreetMargin, t = WallThickness, h = WallHeight;
+        var walls = new[]
+        {
+            Box(-m - t, -m - t, t, Depth + 2f * (m + t), h, concrete),         // west
+            Box(Width + m, -m - t, t, Depth + 2f * (m + t), h, concrete),      // east
+            Box(-m, -m - t, Width + 2f * m, t, h, concrete),                   // north
+            Box(-m, Depth + m, Width + 2f * m, t, h, concrete),                // south
+        };
+        foreach (var w in walls)
+        {
+            w.name = "BoundaryWall";
+            w.AddComponent<NoGrapple>();
+        }
     }
 
     // ------------------------------------------------------------------ A: clock tower (24 m)

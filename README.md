@@ -58,7 +58,8 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 - Top-right shows wave, zombies alive / max, and kills. All numbers are tunable on the spawner.
 
 ## City block: "Block 01 — Market Quarter"
-Built from the level design mockup, 40 m east of spawn (turn right and walk). 125 × 90 m.
+Built from the level design mockup, 125 × 90 m. This is the whole map: you spawn at its south-west corner (Canal Road / Mill Lane) facing north.
+- **Walls:** 50 m concrete walls ring the outer streets. Too tall to climb and the grappling hook won't attach to them, so you can't leave. Zombies never spawn outside them.
 - **Combat route (beats 1–4):** zombies on Mill Lane (west street) → zombie ambush in the plaza (fountain + barricades for cover) → market hall interior through the west arches (stalls as cover) → service yard crates. Enemies only wake when you get within 14 m, so each beat triggers in turn.
 - **Up top (beats 5–7):** climb the fire-escape stack in the 4 m wall-run alley to the tenement roofs (12 m, 3 m gaps), then grapple the clock tower lip (24 m) for a sniper perch over the plaza.
 - **Shortcut:** from Canal Road climb dumpster → crate → shop roofs, grapple the market hall lantern (G3), then the B2 water tower (G2).
@@ -67,15 +68,15 @@ Built from the level design mockup, 40 m east of spawn (turn right and walk). 12
 - Enemies slide around walls instead of walking through them.
 
 ## Parkour (Dying Light 2 style)
-Course is behind the spawn (quick turn: S + Shift).
+Use the city's roofs, alleys, fire escapes and containers.
 - **Jump** (Space) with coyote time and input buffering; sprint-jumps carry momentum, air control is low.
 - **Climb / mantle:** jump at a ledge up to ~2.3 m above your feet. Holding Space in the air grabs ledges as they come into reach.
-- **Vault:** sprint + Space at a low, thin wall (orange) to hop over without losing speed.
+- **Vault:** sprint + Space at a low, thin wall to hop over without losing speed.
 - **Wall climb boost:** hold Space + forward into a tall wall while airborne for one extra kick upward.
-- **Wall run:** be airborne at speed next to a wall while holding forward. **Space** to wall-jump off (chain between the parallel walls).
+- **Wall run:** be airborne at speed next to a wall while holding forward. **Space** to wall-jump off (chain across the 3–4 m alleys).
 - **Slide:** C/Ctrl while sprinting. Space during a slide to slide-jump.
-- **Landing:** falls over ~9 m/s are a hard landing (slowdown); over ~14 m/s also hurt. Press **C just before landing** for a **safety roll** that cancels both — try it off the 8 m tower.
-- **Grappling hook (hold E):** a green marker appears when the crosshair is on a surface within 28 m that's above you. The rope reels you in, then you swing; steer with WASD. Let go of E to fly off with your momentum, or press Space to jump off with a boost. Three steel swing frames line the course; rooftops work too.
+- **Landing:** falls over ~9 m/s are a hard landing (slowdown); over ~14 m/s also hurt. Press **C just before landing** for a **safety roll** that cancels both — try it off a 12 m tenement roof.
+- **Grappling hook (hold E):** a green marker appears when the crosshair is on a surface within 28 m that's above you. The rope reels you in, then you swing; steer with WASD. Let go of E to fly off with your momentum, or press Space to jump off with a boost. Rooftops, the water tower, the lantern and the crane all work; the boundary walls don't.
 - Enemies can't hit you on a rooftop.
 
 ## Knife & parry
