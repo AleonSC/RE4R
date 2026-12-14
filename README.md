@@ -109,6 +109,7 @@ Defaults listed; every key except Esc can be rebound.
 - Top-right shows wave, zombies alive / max, and kills. All numbers are tunable on the spawner.
 - **Ammo drops**: any enemy has a 40% chance to drop an ammo box for a random gun you carry (colour-coded: brass pistol, red shotgun, green sniper, blue TMP, grey bolts, olive rocket — rockets are 5× rarer than the rest). Walk over it to pick it up; it blinks then vanishes after 60 s. Code: `RE4AmmoBox` (hooks `RE4Target.AnyDied`).
 - **Health drops**: separately, a 20% chance of a first-aid kit (white, red cross) that heals 20–35 HP. It stays on the ground while you're at full health.
+- **Grenade drops**: separately, a 12% chance of 1 hand grenade (25% of the time 2), lying on the ground as the real grenade model.
 
 ## City block: "Block 01 — Market Quarter"
 Built from the level design mockup, 125 × 90 m. This is the whole map: you spawn at its south-west corner (Canal Road / Mill Lane) facing north.
