@@ -73,6 +73,7 @@ public class RE4AmmoBox : MonoBehaviour
             case RE4Gun.Kind.TMP: return Random.Range(20, 41);
             case RE4Gun.Kind.BoltThrower: return Random.Range(2, 5);
             case RE4Gun.Kind.RocketLauncher: return 1;
+            case RE4Gun.Kind.Grenade: return 1;
         }
         return 5;
     }
@@ -86,6 +87,7 @@ public class RE4AmmoBox : MonoBehaviour
             case RE4Gun.Kind.Sniper: return new Color(0.25f, 0.45f, 0.25f);  // green
             case RE4Gun.Kind.TMP: return new Color(0.2f, 0.35f, 0.7f);       // blue
             case RE4Gun.Kind.RocketLauncher: return new Color(0.35f, 0.38f, 0.2f); // olive
+            case RE4Gun.Kind.Grenade: return new Color(0.55f, 0.4f, 0.15f);        // khaki
             default: return new Color(0.5f, 0.5f, 0.5f);                     // bolts: grey
         }
     }
