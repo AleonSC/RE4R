@@ -163,7 +163,7 @@ Use the city's roofs, alleys, fire escapes and containers.
 - **Wall run:** hold **Shift** + forward and jump at a wall (at an angle, not head-on). **Space** to wall-jump off (chain across the 3–4 m alleys while still holding Shift).
 - **Slide:** C/Ctrl while sprinting. Space during a slide to slide-jump.
 - **Landing:** falls over ~9 m/s are a hard landing (slowdown); over ~14 m/s also hurt. Press **C just before landing** for a **safety roll** that cancels both — try it off a 12 m tenement roof.
-- **Grappling hook (hold E):** a green marker appears when the crosshair is on a surface within 28 m that's above you. The rope reels you in, then you swing; steer with WASD. Let go of E to fly off with your momentum, or press Space to jump off with a boost. Rooftops, the water tower, the lantern and the crane all work; the boundary walls don't. Hook a street lamp anywhere on its pole to zip up and stand on its cap.
+- **Grappling hook (hold E):** a green marker appears when the crosshair is on a surface within 28 m that's above you. The rope reels you in, then you swing; steer with WASD. Let go of E to fly off with your momentum, or press Space to jump off with a boost. Rooftops, the water tower, the lantern and the crane all work; the boundary walls don't. Hook a street lamp anywhere on its pole to zip up and stand on its cap, or hook its arm / lamp head to swing out over the road.
 - Enemies can't hit you on a rooftop.
 
 ## Knife & parry
