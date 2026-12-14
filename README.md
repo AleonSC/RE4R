@@ -15,9 +15,9 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 | Shift | Sprint |
 | S + Shift | 180° quick turn |
 | RMB (hold) | Aim (slow walk, zoom, laser) |
-| LMB | Fire (only while aiming) |
+| LMB | Fire (only while aiming; hold for the TMP) |
 | R | Reload |
-| 1 / 2 / 3 / 4 / mouse wheel | Switch pistol / shotgun / sniper / knife (wheel zooms while scoped) |
+| 1 / 2 / 3 / 5 / 4 / mouse wheel | Switch pistol / shotgun / sniper / TMP / knife (wheel zooms while scoped) |
 | LMB (knife equipped) | Knife slash (tap up to 3× for a combo) |
 | V (hold) | Knife guard / parry (works with any weapon) |
 | Space | Jump / climb / vault (parkour) |
@@ -64,6 +64,12 @@ Defaults listed; every key except Esc can be rebound.
 - Bolt action (~1.4 s between shots), 5 rounds, 2.6 s reload.
 - Slow scope sway; the spread ring shrinks to nothing when you hold steady.
 - Headshot kills a zombie outright, body shot staggers. The bullet **pierces up to 3 enemies** in a line.
+
+## TMP (machine pistol)
+- **Key 5.** Full auto: hold fire while aiming, ~13 rounds/s, 30-round mag, 120 reserve, 1.8 s reload.
+- Weak bullets (0.5 body / 1.5 head, a bit less past 20 m), banked per enemy so two body hits = 1 HP. A walker takes about a second of sustained body fire.
+- Spread blooms with every shot; fire in short bursts to keep the reticle tight. Light recoil that climbs over a long burst. No laser.
+- Headshots still stagger, every limb hit can still shoot a limb off.
 
 ## Dash (RE3R-style)
 - **Q** bursts ~2.6 m in your movement direction (backwards with no input). Can't aim mid-dash; 0.6 s cooldown.

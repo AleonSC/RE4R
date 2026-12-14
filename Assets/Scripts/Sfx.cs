@@ -18,7 +18,7 @@ public static class Sfx
         // Measured short-term loudness at the source after these peaks (dB, 400 ms RMS):
         // sniper -5, shotgun -7, pistol -12 | kick -20, parry -18..-20, groan -16, shriek -12 (both 3D, quieter with distance)
         // flesh -22, pump/bolt -24 | magazine/shell -27..-33, swish -29, dry fire -33, flashlight -38
-        public const float Shotgun = -0.5f, Sniper = -0.5f, Pistol = -1f;
+        public const float Shotgun = -0.5f, Sniper = -0.5f, Pistol = -1f, Tmp = -3f;
         public const float Parry = -6f, Kick = -9f, Flesh = -7f, Groan = -7f, Shriek = -9f;
         public const float Action = -5f;   // pump, bolt
         public const float Reload = -10f;  // magazine, shells
@@ -297,6 +297,20 @@ public static class Sfx
         Echo(d, Range(r, 0.5f, 0.6f), 0.07f, 1400f);
         Brass(d, r, Range(r, 0.55f, 0.7f), 0.025f);
         return Finish("PistolShot" + v, d, Level.Pistol, 2.2f);
+    });
+
+    // TMP: lighter and shorter than the pistol (it fires ~13/s), short tail so a burst stays crisp.
+    public static Bank TmpShot() => new Bank(5, v =>
+    {
+        var r = new System.Random(150 + v); float tune = Range(r, 0.95f, 1.05f);
+        var d = New(0.7f);
+        Noise(d, r, 0f, 1400f, 1.0f, 2200f, 15000f, 0.0002f);   // muzzle crack
+        Noise(d, r, 0f, 70f, 0.5f, 250f, 4200f * tune, 0.0008f);  // blast body
+        Thump(d, 0f, 190f * tune, 75f * tune, 55f, 40f, 0.6f);    // punch
+        Clack(d, r, 0.03f, 2600f * tune, 0.08f);                   // bolt cycling
+        Reverb(d, 0.6f, 0.14f, 3500f);
+        Echo(d, Range(r, 0.18f, 0.24f), 0.1f, 2400f);
+        return Finish("TmpShot" + v, d, Level.Tmp, 2.0f);
     });
 
     public static Bank ShotgunShot() => new Bank(4, v =>
