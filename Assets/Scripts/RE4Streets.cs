@@ -61,7 +61,7 @@ public static class RE4Streets
     }
 
     /// <summary>Alpha-tested material (Standard shader cutout mode) for worn road paint.</summary>
-    static Material Cutout(Texture tex, Color c)
+    internal static Material Cutout(Texture tex, Color c)
     {
         var m = Textured(tex, c, 0.25f);
         m.SetFloat("_Mode", 1f);
