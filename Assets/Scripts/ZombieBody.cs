@@ -30,7 +30,7 @@ public class ZombieBody : MonoBehaviour
 
     RE4Target.State lastState;
     float t, phase, stateT, flinch, nextGroan;
-    float wRun, vRun, wFly, vFly;
+    float wRun, vRun, wFly, vFly, wDive, vDive, flapPh;
     bool eyesSet, shrieked;
     float wWalk, wSwing, wGrab, wStagger, wKneel, wFall;
     float vWalk, vSwing, vGrab, vStagger, vKneel, vFall;
@@ -113,7 +113,7 @@ public class ZombieBody : MonoBehaviour
         seed = timeOffset * 13.7f;
         lastState = RE4Target.State.Active;
         stateT = flinch = phase = pendingDt = 0f;
-        wRun = vRun = wFly = vFly = wWalk = wSwing = wGrab = wStagger = wKneel = wFall = 0f;
+        wRun = vRun = wFly = vFly = wDive = vDive = wWalk = wSwing = wGrab = wStagger = wKneel = wFall = 0f;
         vWalk = vSwing = vGrab = vStagger = vKneel = vFall = 0f;
         System.Array.Clear(O, 0, N);
         System.Array.Clear(Vel, 0, N);
@@ -351,18 +351,37 @@ public class ZombieBody : MonoBehaviour
             Blend(P, Q, wWalk);
         }
 
-        // flight: legs dangle, arms reach down for you
+        // flight: legs dangle, arms spread wide as wings and beat slowly; a hard fast beat for the windup,
+        // swept back for the dive (ZombieWings stretches the membrane over whatever the arms do)
         W(ref wFly, ref vFly, flying, 4f, 3f, dt);
+        bool flyWindup = flying && st == RE4Target.State.Windup;
+        W(ref wDive, ref vDive, target.IsDiving, 5f, 2.5f, dt);
+        flapPh += dt * (flyWindup ? 10f : 5.5f);
         if (wFly > 0f)
         {
             System.Array.Copy(P, Q, N);
             float sw = Mathf.Sin(a * 3f);
-            Q[HipsY] = 0.975f; Q[SpX] = 18f + Mathf.Sin(a * 9f) * 3f;
+            float fl = Mathf.Sin(flapPh), up = Mathf.Max(0f, fl);
+            float amp = flyWindup ? 48f : 34f, lift = flyWindup ? 12f : 0f;
+            Q[HipsY] = 0.975f; Q[SpX] = 14f - fl * 4f;
             Q[HpAX] = 10f + sw * 8f; Q[KnA] = 25f + sw * 6f; Q[AnA] = 30f;
             Q[HpBX] = 4f - sw * 8f; Q[KnB] = 35f - sw * 6f; Q[AnB] = 30f;
-            Q[ShAX] = -60f + sw * 10f; Q[ShBX] = -60f - sw * 10f; Q[ShAZ] = 12f; Q[ShBZ] = -12f;
-            Q[ElA] = -20f; Q[ElB] = -20f; Q[Curl] = 35f;
-            Q[NkX] = -6f; Q[HdX] = 18f; Q[Jaw] = 20f + Mathf.Abs(sw) * 10f;
+            // arms out to the sides (Z), a little forward (Y), elbows folding on the upstroke
+            Q[ShAZ] = 82f + lift + fl * amp; Q[ShBZ] = -Q[ShAZ];
+            Q[ShAY] = -12f + fl * 6f; Q[ShBY] = -Q[ShAY];
+            Q[ShAX] = -8f - fl * 6f; Q[ShBX] = Q[ShAX];
+            Q[ElA] = -28f - up * 22f; Q[ElB] = Q[ElA];
+            Q[HaA] = 4f + up * 10f; Q[HaB] = Q[HaA];
+            Q[Curl] = 45f;
+            Q[NkX] = -6f; Q[HdX] = 14f - fl * 4f; Q[Jaw] = 20f + Mathf.Abs(sw) * 10f + (flyWindup ? 15f : 0f);
+            if (wDive > 0f)
+            {   // stoop: wings swept back, head down
+                float kd = wDive;
+                Q[ShAZ] = Mathf.Lerp(Q[ShAZ], 62f, kd); Q[ShBZ] = -Q[ShAZ];
+                Q[ShAY] = Mathf.Lerp(Q[ShAY], 50f, kd); Q[ShBY] = -Q[ShAY];
+                Q[ElA] = Mathf.Lerp(Q[ElA], -15f, kd); Q[ElB] = Q[ElA];
+                Q[HdX] = Mathf.Lerp(Q[HdX], -10f, kd); Q[Jaw] = Mathf.Lerp(Q[Jaw], 38f, kd);
+            }
             Blend(P, Q, wFly);
         }
 
@@ -383,8 +402,9 @@ public class ZombieBody : MonoBehaviour
         }
 
         // overhead swing: arms rear back during the windup (parry cue), slam down on the strike
-        bool swingWindup = st == RE4Target.State.Windup && !target.IsGrabAttack;
-        bool swingRecover = st == RE4Target.State.Recover && !target.IsGrabAttack;
+        bool wingsUp = target.flier && (flying || target.IsDiving); // fliers telegraph with their wings instead
+        bool swingWindup = st == RE4Target.State.Windup && !target.IsGrabAttack && !wingsUp;
+        bool swingRecover = st == RE4Target.State.Recover && !target.IsGrabAttack && !wingsUp;
         W(ref wSwing, ref vSwing, swingWindup || swingRecover, 6f, 3f, dt);
         if (wSwing > 0f)
         {

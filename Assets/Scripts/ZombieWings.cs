@@ -1,63 +1,179 @@
 using UnityEngine;
 
 /// <summary>
-/// Leathery bat wings for flier zombies (RE4Target.flier). Built from primitives on the zombie's visual root,
-/// no colliders (shoot the body). Flap while flying, beat hard during the dive windup, sweep back in the dive,
-/// and fold down when grounded, falling or dead.
+/// Bat wings grown out of a flier zombie's arms (RE4Target.flier). Three long finger bones sprout from each hand,
+/// and a leathery membrane is stretched every frame between the arm, the fingers and the flank, so the wing
+/// moves with the arm animation (ZombieBody flaps the arms). Fingers fan open in flight, half-fold in the dive
+/// and tuck back along the forearm when grounded or dead. No colliders: shoot the body.
 /// </summary>
+[DefaultExecutionOrder(100)] // after ZombieBody has posed the bones
 public class ZombieWings : MonoBehaviour
 {
-    RE4Target target;
-    readonly Transform[] pivots = new Transform[2];
-    readonly float[] sides = { -1f, 1f };
-    float phase, fold = 1f, sweep;
-    static Material boneMat, skinMat;
+    // membrane vertices, per wing
+    const int S = 0, E = 1, Wr = 2, K1 = 3, F1 = 4, K2 = 5, F2 = 6, K3 = 7, F3 = 8, M12 = 9, M23 = 10, M3B = 11, B = 12, R = 13, NV = 14;
+    static readonly int[] Tris =
+    {
+        Wr, K1, K2,  K1, F1, M12,  K1, M12, K2,  K2, M12, F2,
+        Wr, K2, K3,  K2, F2, M23,  K2, M23, K3,  K3, M23, F3,
+        Wr, K3, M3B, K3, F3, M3B,  Wr, M3B, B,   Wr, B, E,
+        E, B, R,     E, R, S,
+    };
+    // Flat layout of a spread right wing (x out, y forward): used for UVs and to keep every triangle's winding consistent.
+    static readonly Vector2[] Layout =
+    {
+        new Vector2(0.1f, 0f), new Vector2(0.45f, 0.1f), new Vector2(0.75f, 0.05f), new Vector2(0.95f, 0f), new Vector2(1.35f, -0.15f),
+        new Vector2(0.9f, -0.12f), new Vector2(1.15f, -0.55f), new Vector2(0.8f, -0.2f), new Vector2(0.85f, -0.8f),
+        new Vector2(1.15f, -0.3f), new Vector2(0.95f, -0.6f), new Vector2(0.55f, -0.65f), new Vector2(0.12f, -0.6f), new Vector2(0.12f, -0.25f),
+    };
+    static readonly float[] FingerLen = { 0.62f, 0.56f, 0.48f };
+    static readonly float[] SpreadAng = { 18f, 52f, 92f };   // degrees from the hand's axis toward its back (-Z)
+    static readonly float[] FoldAng = { 158f, 164f, 170f };  // tucked back along the forearm
+    static readonly float[] Sides = { 1f, -1f };             // A (right, +x) then B
 
-    public void Init(RE4Target owner)
+    RE4Target target;
+    ZombieRig rig;
+    readonly Transform[,] knuckle = new Transform[2, 3], mid = new Transform[2, 3], tip = new Transform[2, 3];
+    Mesh mesh;
+    MeshRenderer rend;
+    Vector3[] verts;
+    readonly Vector3[] p = new Vector3[NV];
+    float spread, sweep, deadT;
+    static Material membraneMat, fingerMat;
+
+    public void Init(RE4Target owner, ZombieRig bones)
     {
         target = owner;
-        if (!boneMat) boneMat = Prims.Lit(new Color(0.2f, 0.15f, 0.13f));
-        if (!skinMat) skinMat = Prims.Lit(new Color(0.33f, 0.13f, 0.12f));
-
-        for (int i = 0; i < 2; i++)
+        rig = bones;
+        if (!membraneMat)
         {
-            float side = sides[i];
-            var p = new GameObject(side < 0f ? "WingL" : "WingR").transform;
-            var vis = owner.transform.Find("Visual");
-            p.SetParent(vis ? vis : owner.transform, false);
-            p.localPosition = new Vector3(side * 0.12f, 1.42f, -0.16f);
-            pivots[i] = p;
-
-            // Leading-edge bone (two segments) and a membrane trailing behind it
-            Prims.Make(PrimitiveType.Cube, p, new Vector3(side * 0.4f, 0f, 0f), new Vector3(0.8f, 0.05f, 0.05f), boneMat, false);
-            Prims.Make(PrimitiveType.Cube, p, new Vector3(side * 1.05f, 0f, -0.12f), new Vector3(0.55f, 0.04f, 0.04f), boneMat, false,
-                       Quaternion.Euler(0f, side * 25f, 0f));
-            Prims.Make(PrimitiveType.Cube, p, new Vector3(side * 0.45f, 0f, -0.32f), new Vector3(0.85f, 0.015f, 0.6f), skinMat, false);
-            Prims.Make(PrimitiveType.Cube, p, new Vector3(side * 1f, 0f, -0.36f), new Vector3(0.45f, 0.015f, 0.45f), skinMat, false,
-                       Quaternion.Euler(0f, side * 25f, 0f));
+            var skin = ZombieBuilder.SkinMaterial;
+            membraneMat = new Material(skin) { color = skin.color * new Color(0.55f, 0.36f, 0.34f, 1f) };
+            fingerMat = new Material(skin) { color = skin.color * new Color(0.72f, 0.6f, 0.56f, 1f) };
         }
+
+        // finger bones: two tapering segments each, a hooked claw at the wrist
+        for (int w = 0; w < 2; w++)
+        {
+            float s = Sides[w];
+            var hand = w == 0 ? rig.handA : rig.handB;
+            for (int i = 0; i < 3; i++)
+            {
+                float L = FingerLen[i], l1 = L * 0.55f, l2 = L * 0.45f;
+                var k = new GameObject("WingFinger").transform;
+                k.SetParent(hand, false);
+                k.localPosition = new Vector3(s * (0.012f - i * 0.012f), -0.06f, -0.01f);
+                Prims.Make(PrimitiveType.Capsule, k, new Vector3(0f, -l1 * 0.5f, 0f), new Vector3(0.024f, l1 * 0.5f, 0.024f), fingerMat, false);
+                var m = new GameObject("WingJoint").transform;
+                m.SetParent(k, false);
+                m.localPosition = new Vector3(0f, -l1, 0f);
+                Prims.Make(PrimitiveType.Capsule, m, new Vector3(0f, -l2 * 0.5f, 0f), new Vector3(0.015f, l2 * 0.5f, 0.015f), fingerMat, false);
+                var t = new GameObject("WingTip").transform;
+                t.SetParent(m, false);
+                t.localPosition = new Vector3(0f, -l2, 0f);
+                knuckle[w, i] = k; mid[w, i] = m; tip[w, i] = t;
+            }
+            Prims.Make(PrimitiveType.Capsule, hand, new Vector3(s * 0.035f, -0.03f, 0.03f), new Vector3(0.018f, 0.04f, 0.018f), fingerMat, false,
+                       Quaternion.Euler(-50f, 0f, s * 35f)); // thumb claw
+        }
+
+        // membrane: one mesh for both wings, each triangle twice (front and back faces)
+        var go = new GameObject("WingMembrane");
+        go.transform.SetParent(transform, false);
+        rend = go.AddComponent<MeshRenderer>();
+        rend.sharedMaterial = membraneMat;
+        mesh = new Mesh { name = "WingMembrane" };
+        mesh.MarkDynamic();
+        go.AddComponent<MeshFilter>().sharedMesh = mesh;
+
+        verts = new Vector3[NV * 4];
+        var uv = new Vector2[NV * 4];
+        var tri = new int[Tris.Length * 4];
+        int n = 0;
+        for (int w = 0; w < 2; w++)
+        {
+            for (int face = 0; face < 2; face++)
+            {
+                int vb = (w * 2 + face) * NV;
+                for (int v = 0; v < NV; v++) uv[vb + v] = Layout[v] * 0.6f + new Vector2(0.15f, 0.55f);
+                for (int t = 0; t < Tris.Length; t += 3)
+                {
+                    int a = Tris[t], b = Tris[t + 1], c = Tris[t + 2];
+                    Vector2 la = Layout[a], lb = Layout[b], lc = Layout[c];
+                    float area = (lb.x - la.x) * (lc.y - la.y) - (lc.x - la.x) * (lb.y - la.y);
+                    bool flip = (area < 0f) ^ (Sides[w] < 0f) ^ (face == 1);
+                    tri[n++] = vb + a; tri[n++] = vb + (flip ? c : b); tri[n++] = vb + (flip ? b : c);
+                }
+            }
+        }
+        mesh.vertices = verts;
+        mesh.uv = uv;
+        mesh.triangles = tri;
+        mesh.bounds = new Bounds(new Vector3(0f, 1.3f, 0f), Vector3.one * 5f);
     }
 
-    void Update()
+    void LateUpdate()
     {
         if (!target) return;
         float dt = Time.deltaTime;
+        if (target.IsAlive) deadT = 0f;
+        else if ((deadT += dt) > 5f) return; // the corpse has settled
+
         var st = target.CurrentState;
-        bool windup = st == RE4Target.State.Windup;
-        bool flying = target.IsFlying || windup;
+        bool open = target.IsAlive && (target.IsFlying || target.IsDiving || (st == RE4Target.State.Windup && target.flier));
+        spread = Mathf.MoveTowards(spread, open ? 1f : 0f, dt * 2.2f);
+        sweep = Mathf.MoveTowards(sweep, target.IsDiving ? 1f : 0f, dt * 3f);
+        float sp = Mathf.SmoothStep(0f, 1f, spread) * (1f - 0.45f * sweep);
+        float flex = Mathf.Sin(Time.time * 6.5f + 1.2f); // a little trailing ripple in the fingers
 
-        fold = Mathf.MoveTowards(fold, flying ? 0f : 1f, dt * 2.5f);
-        sweep = Mathf.MoveTowards(sweep, target.IsDiving ? 1f : 0f, dt * 4f);
-        phase += dt * (windup ? 16f : 9f);
-
-        float flap = Mathf.Sin(phase) * (windup ? 55f : 40f) + 10f;
-        for (int i = 0; i < 2; i++)
+        for (int w = 0; w < 2; w++)
         {
-            float side = sides[i];
-            // +Z rotation lifts the right wing (+x) and drops the left: mirror by side.
-            var spread = Quaternion.Euler(0f, side * 60f * sweep, side * flap * (1f - sweep));
-            var folded = Quaternion.Euler(0f, side * 80f, side * -30f);
-            pivots[i].localRotation = Quaternion.Slerp(spread, folded, fold);
+            float s = Sides[w];
+            for (int i = 0; i < 3; i++)
+            {
+                float a = Mathf.Lerp(FoldAng[i], SpreadAng[i], sp);
+                knuckle[w, i].localRotation = Quaternion.Euler(a, 0f, s * (i - 1) * 3f * (1f - sp));
+                mid[w, i].localRotation = Quaternion.Euler(sp * (6f + i * 4f + flex * 4f), 0f, 0f);
+            }
         }
+
+        if (!rend.isVisible && Time.frameCount % 6 != 0) return;
+
+        var root = transform;
+        for (int w = 0; w < 2; w++)
+        {
+            float s = Sides[w];
+            Transform sh = w == 0 ? rig.shA : rig.shB, el = w == 0 ? rig.elA : rig.elB, hand = w == 0 ? rig.handA : rig.handB;
+            Transform hip = w == 0 ? rig.hipA : rig.hipB;
+            p[S] = sh.position;
+            p[E] = el.position;
+            p[Wr] = hand.position;
+            p[K1] = mid[w, 0].position; p[F1] = tip[w, 0].position;
+            p[K2] = mid[w, 1].position; p[F2] = tip[w, 1].position;
+            p[K3] = mid[w, 2].position; p[F3] = tip[w, 2].position;
+            p[R] = rig.spine.TransformPoint(new Vector3(s * 0.15f, 0.4f, -0.05f));
+            Vector3 waist = rig.spine.TransformPoint(new Vector3(s * 0.15f, 0.08f, -0.06f));
+            Vector3 thigh = hip.TransformPoint(new Vector3(s * 0.03f, -0.24f, -0.04f));
+            p[B] = Vector3.Lerp(Vector3.Lerp(waist, p[R], 0.5f), thigh, sp); // tucked up the flank when folded
+            // scalloped trailing edge between the finger tips
+            float scal = 0.1f + 0.12f * sp;
+            p[M12] = Scallop(p[F1], p[F2], p[Wr], scal);
+            p[M23] = Scallop(p[F2], p[F3], p[Wr], scal);
+            p[M3B] = Scallop(p[F3], p[B], p[E], scal);
+
+            for (int face = 0; face < 2; face++)
+            {
+                int vb = (w * 2 + face) * NV;
+                for (int v = 0; v < NV; v++) verts[vb + v] = root.InverseTransformPoint(p[v]);
+            }
+        }
+        mesh.vertices = verts;
+        mesh.RecalculateNormals();
+        mesh.RecalculateBounds();
+    }
+
+    static Vector3 Scallop(Vector3 a, Vector3 b, Vector3 toward, float k)
+    {
+        Vector3 m = (a + b) * 0.5f;
+        return m + (toward - m) * k;
     }
 }

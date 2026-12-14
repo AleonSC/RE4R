@@ -213,7 +213,7 @@ public class RE4Target : MonoBehaviour
         t.visual.SetParent(root.transform, false);
         float timeOffset = t.SetupZombie(variant, sprinter);
         var rig = ZombieBuilder.Build(t.visual, t, variant);
-        if (flier) root.AddComponent<ZombieWings>().Init(t);
+        if (flier) root.AddComponent<ZombieWings>().Init(t, rig);
         t.body = root.AddComponent<ZombieBody>();
         t.body.Init(t, rig, timeOffset);
         return t;
@@ -248,8 +248,11 @@ public class RE4Target : MonoBehaviour
         {
             maxHealth = 6;
             attackDamage = 25;
-            windupTime = 0.9f;
-            attackCooldown = 3.5f;
+            windupTime = 1.3f;     // long, readable telegraph
+            attackCooldown = 7f;   // dives are rare
+            flySpeed = 3.8f;
+            diveSpeed = 9.5f;
+            maxDiveTime = 3f;
             turnRate = 240f;
             grabChance = 0f;
             orbitDir = rnd.NextDouble() < 0.5 ? 1f : -1f;
