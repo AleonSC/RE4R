@@ -17,9 +17,9 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 | RMB (hold) | Aim (slow walk, zoom, laser) |
 | LMB | Fire (only while aiming) |
 | R | Reload |
-| 1 / 2 / 3 / mouse wheel | Switch pistol / shotgun / sniper (wheel zooms while scoped) |
-| LMB (not aiming) | Knife slash (tap up to 3× for a combo) |
-| V (hold) | Knife guard / parry |
+| 1 / 2 / 3 / 4 / mouse wheel | Switch pistol / shotgun / sniper / knife (wheel zooms while scoped) |
+| LMB (knife equipped) | Knife slash (tap up to 3× for a combo) |
+| V (hold) | Knife guard / parry (works with any weapon) |
 | Space | Jump / climb / vault (parkour) |
 | E (hold) | Grappling hook |
 | F | Melee kick (when prompted) |

@@ -780,13 +780,13 @@ public class RE4Gun : MonoBehaviour
             GUI.Label(new Rect(16, 12, 1000, 120), player.InputLocked ? HelpText() : "Click to capture mouse", smallStyle);
     }
 
-    static string HelpText()
+    public static string HelpText()
     {
         string L(GameAction a) => KeyBindings.Label(a);
         string move = L(GameAction.MoveForward) + L(GameAction.MoveLeft) + L(GameAction.MoveBack) + L(GameAction.MoveRight);
         return $"{move} move · {L(GameAction.Sprint)} sprint · {L(GameAction.MoveBack)}+{L(GameAction.Sprint)} quick turn · {L(GameAction.Reload)} reload · " +
-               $"{L(GameAction.Weapon1)}/{L(GameAction.Weapon2)}/{L(GameAction.Weapon3)} or wheel switch weapon · {L(GameAction.Crouch)} crouch (tap = dodge) · {L(GameAction.Dash)} dash · Esc pause / controls\n" +
-               $"{L(GameAction.Aim)} aim + {L(GameAction.Fire)} fire · {L(GameAction.Fire)} (not aiming) knife slash · {L(GameAction.Guard)} guard/parry (tap right before a hit = perfect) · {L(GameAction.Melee)} melee kick\n" +
+               $"{L(GameAction.Weapon1)}/{L(GameAction.Weapon2)}/{L(GameAction.Weapon3)}/{L(GameAction.Weapon4)} or wheel switch weapon ({L(GameAction.Weapon4)} = knife) · {L(GameAction.Crouch)} crouch (tap = dodge) · {L(GameAction.Dash)} dash · Esc pause / controls\n" +
+               $"Gun: {L(GameAction.Aim)} aim + {L(GameAction.Fire)} fire · Knife: {L(GameAction.Fire)} slash · {L(GameAction.Guard)} guard/parry (any weapon; tap right before a hit = perfect) · {L(GameAction.Melee)} melee kick\n" +
                $"PARKOUR: {L(GameAction.Jump)} jump / climb / vault · hold {L(GameAction.Jump)} in air to grab ledges · run along a wall to wall-run, {L(GameAction.Jump)} to wall-jump · " +
                $"{L(GameAction.Crouch)} while sprinting = slide · {L(GameAction.Crouch)} before landing = safety roll · hold {L(GameAction.Grapple)} = grappling hook (green marker = in range)";
     }
