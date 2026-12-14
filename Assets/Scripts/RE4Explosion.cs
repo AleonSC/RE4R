@@ -1,0 +1,109 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+/// <summary>
+/// Shared blast for the mine bolt and the rocket: damages and knocks down enemies, throws ragdolls and
+/// loose props, hurts the player if they're too close, draws zombies in, plays the boom and a fireball.
+/// </summary>
+public static class RE4Explosion
+{
+    public struct Settings
+    {
+        public float radius;          // everything inside takes damage
+        public float knockdownRadius; // inside this: knocked down; outside: staggered
+        public float maxDamage, minDamage;
+        public int selfDamage;        // player damage at the centre, halving towards selfRadius
+        public float selfRadius;
+        public float force;           // impulse on rigidbodies
+        public float noise;           // zombies within this hear it
+        public float fxScale;         // fireball / light size
+    }
+
+    static readonly Collider[] cols = new Collider[192];
+    static readonly HashSet<Rigidbody> bodies = new HashSet<Rigidbody>();
+    static readonly List<RE4Target> targets = new List<RE4Target>();
+    static Sfx.Bank boom;
+    static Material fireMat;
+
+    public static void Detonate(Vector3 c, Settings s, Transform player)
+    {
+        // Enemies: knocked down up close, staggered further out. Copy: deaths can change the list.
+        targets.Clear();
+        targets.AddRange(RE4Target.All);
+        foreach (var t in targets)
+        {
+            if (!t || !t.IsAlive) continue;
+            Vector3 to = t.transform.position + Vector3.up * 0.9f - c;
+            float d = to.magnitude;
+            if (d > s.radius) continue;
+            int dmg = Mathf.RoundToInt(Mathf.Lerp(s.maxDamage, s.minDamage, d / s.radius));
+            Vector3 flat = to; flat.y = 0f;
+            if (flat.sqrMagnitude < 0.01f) flat = Vector3.forward;
+            flat.Normalize();
+            if (d <= s.knockdownRadius) t.Knockdown(flat, dmg);
+            else { t.TakeHit(dmg, false, flat, RE4Target.HitType.Bullet); t.HeavyStagger(flat); }
+        }
+
+        // Ragdolls, gibs and loose props get thrown.
+        bodies.Clear();
+        int n = Physics.OverlapSphereNonAlloc(c, s.radius, cols, ~0, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < n; i++)
+        {
+            var rb = cols[i].attachedRigidbody;
+            if (rb && !rb.isKinematic && bodies.Add(rb))
+                rb.AddExplosionForce(s.force, c, s.radius, 0.6f, ForceMode.Impulse);
+        }
+
+        // The player, if they're standing in it.
+        if (player && s.selfDamage > 0)
+        {
+            float pd = Vector3.Distance(player.position + Vector3.up * 0.9f, c);
+            if (pd < s.selfRadius && player.TryGetComponent<RE4Player>(out var pl))
+            {
+                pl.TakeDamage(Mathf.RoundToInt(s.selfDamage * (1f - pd / s.selfRadius * 0.5f)));
+                Vector3 push = player.position - c; push.y = 0f;
+                pl.Push(push.normalized * (4f + s.fxScale * 2f));
+            }
+        }
+
+        RE4Target.MakeNoise(c, s.noise);
+        if (boom == null) boom = Sfx.Explosion();
+        Sfx.PlayAt(boom.Next(), c, 1f, 4f + s.fxScale * 2f);
+        SpawnFx(c, s.fxScale);
+    }
+
+    static void SpawnFx(Vector3 c, float scale)
+    {
+        if (!fireMat) fireMat = Prims.Unlit(new Color(1f, 0.6f, 0.2f, 0.85f));
+        var fx = new GameObject("Explosion");
+        fx.transform.position = c;
+        var ball = Prims.Make(PrimitiveType.Sphere, fx.transform, Vector3.zero, Vector3.one * 0.5f, fireMat, false);
+        ball.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        var light = fx.AddComponent<Light>();
+        light.type = LightType.Point;
+        light.color = new Color(1f, 0.6f, 0.25f);
+        light.range = 14f * scale;
+        light.intensity = 8f;
+        var f = fx.AddComponent<Fireball>();
+        f.ball = ball.transform;
+        f.size = 3.2f * scale;
+        f.life = 0.2f + 0.08f * scale;
+    }
+
+    /// <summary>Fireball that swells and fades.</summary>
+    class Fireball : MonoBehaviour
+    {
+        public Transform ball;
+        public float size = 3.2f, life = 0.25f;
+        float t;
+        Light l;
+        void Start() { l = GetComponent<Light>(); }
+        void Update()
+        {
+            t += Time.deltaTime / life;
+            if (t >= 1f) { Destroy(gameObject); return; }
+            ball.localScale = Vector3.one * Mathf.Lerp(0.5f, size, Mathf.Sqrt(t));
+            if (l) l.intensity = 8f * (1f - t);
+        }
+    }
+}

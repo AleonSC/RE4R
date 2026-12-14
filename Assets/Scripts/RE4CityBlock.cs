@@ -290,7 +290,7 @@ public static class RE4CityBlock
 
         // Rooftop clutter: AC unit, vent, and a water tank on the taller ones
         Box(x + w * 0.25f, s + d * 0.3f, 2f, 1.5f, 1.2f, unit, h);
-        Box(x + w * 0.65f, s + d * 0.6f, 1f, 1f, 0.8f, dark, h);
+        RoofVent(x + w * 0.65f, s + d * 0.6f, h);
         if (h >= 12f) Box(x + w * 0.5f, s + d * 0.2f, 2.5f, 2.5f, 2.5f, water, h + 0.6f);
         // Parapet on the street edge
         switch (face)
@@ -310,10 +310,10 @@ public static class RE4CityBlock
             float along = 1.5f * (steps - 1 - i) + 1f;
             switch (face)
             {
-                case Side.North: Box(x + along, s - 1.5f, 1.5f, 1.5f, sh, steel); break;
-                case Side.South: Box(x + along, s + d, 1.5f, 1.5f, sh, steel); break;
-                case Side.West: Box(x - 1.5f, s + along, 1.5f, 1.5f, sh, steel); break;
-                case Side.East: Box(x + w, s + along, 1.5f, 1.5f, sh, steel); break;
+                case Side.North: FireEscapeStep(x + along, s - 1.5f, sh, 0f, -1f, 1f, 0f); break;
+                case Side.South: FireEscapeStep(x + along, s + d, sh, 0f, 1f, 1f, 0f); break;
+                case Side.West: FireEscapeStep(x - 1.5f, s + along, sh, -1f, 0f, 0f, 1f); break;
+                case Side.East: FireEscapeStep(x + w, s + along, sh, 1f, 0f, 0f, 1f); break;
             }
         }
     }
@@ -523,7 +523,96 @@ public static class RE4CityBlock
 
         // Fire-escape stack in the wall-run alley: 2.2 m steps up to the B3 roof
         for (int i = 0; i < 5; i++)
-            Box(95.5f, 26f - i * 1.5f, 1.5f, 1.5f, 2.2f * (i + 1), steel);
+            FireEscapeStep(95.5f, 26f - i * 1.5f, 2.2f * (i + 1), 1f, 0f, 0f, 1f);
+    }
+
+    /// <summary>
+    /// 1 m rooftop vent at (x, s) on a roof at height y. Same 0.8 m collider as before (hidden, still works as
+    /// cover); drawn as a louvred steel housing on a curb with an overhanging cap and a small exhaust stack.
+    /// </summary>
+    static void RoofVent(float x, float s, float y)
+    {
+        Box(x, s, 1f, 1f, 0.8f, dark, y).GetComponent<Renderer>().enabled = false;
+
+        Box(x - 0.05f, s - 0.05f, 1.1f, 1.1f, 0.12f, unit, y, false);                 // curb
+        Box(x + 0.05f, s + 0.05f, 0.9f, 0.9f, 0.6f, dark, y + 0.12f, false);          // housing
+        for (int k = 0; k < 4; k++)                                                   // louvres, all four sides
+        {
+            float ly = y + 0.2f + k * 0.12f;
+            Box(x + 0.1f, s + 0.01f, 0.8f, 0.06f, 0.04f, steel, ly, false);
+            Box(x + 0.1f, s + 0.93f, 0.8f, 0.06f, 0.04f, steel, ly, false);
+            Box(x + 0.01f, s + 0.1f, 0.06f, 0.8f, 0.04f, steel, ly, false);
+            Box(x + 0.93f, s + 0.1f, 0.06f, 0.8f, 0.04f, steel, ly, false);
+        }
+        Box(x - 0.05f, s - 0.05f, 1.1f, 1.1f, 0.06f, steel, y + 0.72f, false);       // cap
+        Box(x + 0.25f, s + 0.25f, 0.5f, 0.5f, 0.02f, unit, y + 0.78f, false);         // cap ridge
+
+        // Exhaust stack with a rain hat
+        var pipe = P(x + 0.75f, s + 0.75f, y + 1.05f);
+        Prims.Make(PrimitiveType.Cylinder, null, pipe, new Vector3(0.14f, 0.25f, 0.14f), steel, false).name = "CityBlock";
+        Prims.Make(PrimitiveType.Cylinder, null, pipe + Vector3.up * 0.3f, new Vector3(0.28f, 0.02f, 0.28f), steel, false).name = "CityBlock";
+    }
+
+    /// <summary>
+    /// One 1.5 m fire-escape step at (x, s) whose landing is at height <paramref name="h"/>.
+    /// Collision is just the landing (a 0.25 m slab, bottom ~1.95 m up on the first step) so you can walk
+    /// underneath; RE4Parkour's ledge check reaches 2.1 m so the slab edge is still climbable. What you see
+    /// is a steel frame: slatted landing, corner posts, a railing on the street side and a ladder on the side facing the next step down. (ox, os) points away from the wall; (lx, ls) toward the lower step.
+    /// </summary>
+    static void FireEscapeStep(float x, float s, float h, float ox, float os, float lx, float ls)
+    {
+        const float W = 1.5f, half = W * 0.5f;
+        Box(x, s, W, W, 0.25f, steel, h - 0.25f).GetComponent<Renderer>().enabled = false;
+
+        float cx = x + half, cs = s + half;
+        // Box from a centre point in (x, s)
+        void C(float px, float ps, float sx, float ss, float hh, float y) =>
+            Box(px - sx * 0.5f, ps - ss * 0.5f, sx, ss, hh, steel, y, false);
+
+        // Landing: perimeter frame + slats running out from the wall (gaps show daylight through)
+        float ly = h - 0.08f;
+        C(cx, s + 0.04f, W, 0.08f, 0.08f, ly);
+        C(cx, s + W - 0.04f, W, 0.08f, 0.08f, ly);
+        C(x + 0.04f, cs, 0.08f, W, 0.08f, ly);
+        C(x + W - 0.04f, cs, 0.08f, W, 0.08f, ly);
+        for (int k = 1; k < 8; k++)
+        {
+            float t = -half + k * W / 8f;
+            if (ox != 0f) C(cx, cs + t, W, 0.09f, 0.04f, h - 0.04f);
+            else C(cx + t, cs, 0.09f, W, 0.04f, h - 0.04f);
+        }
+        // Underside cross-beams
+        if (ox != 0f) { C(cx, cs, W, 0.06f, 0.15f, h - 0.23f); }
+        else { C(cx, cs, 0.06f, W, 0.15f, h - 0.23f); }
+
+        // Corner posts down to the ground
+        foreach (var (px, ps) in new[] { (x + 0.04f, s + 0.04f), (x + W - 0.04f, s + 0.04f), (x + 0.04f, s + W - 0.04f), (x + W - 0.04f, s + W - 0.04f) })
+            C(px, ps, 0.08f, 0.08f, h, 0f);
+        // Horizontal ties between landings, every 2.2 m
+        for (float y = 2.2f; y < h - 0.5f; y += 2.2f)
+        {
+            C(cx + ox * (half - 0.04f), cs + os * (half - 0.04f), ox != 0f ? 0.06f : W, os != 0f ? 0.06f : W, 0.06f, y);
+            C(cx + lx * (half - 0.04f), cs + ls * (half - 0.04f), lx != 0f ? 0.06f : W, ls != 0f ? 0.06f : W, 0.06f, y);
+        }
+
+        // Railing on the street side: posts, mid rail, top rail
+        float rx = cx + ox * (half - 0.03f), rs = cs + os * (half - 0.03f);
+        float rw = ox != 0f ? 0.05f : W, rd = os != 0f ? 0.05f : W;
+        C(rx, rs, rw, rd, 0.05f, h + 0.95f);
+        C(rx, rs, rw, rd, 0.04f, h + 0.5f);
+        for (int k = 0; k <= 3; k++)
+        {
+            float t = -half + 0.03f + k * (W - 0.06f) / 3f;
+            C(rx + os * t, rs + ox * t, 0.04f, 0.04f, 1f, h);
+        }
+
+        // Ladder on the face toward the lower step, from the lower landing (or ground) up to this one
+        float y0 = Mathf.Max(0f, h - 2.2f);
+        float fx = cx + lx * (half + 0.03f), fs = cs + ls * (half + 0.03f);
+        for (int side = -1; side <= 1; side += 2)
+            C(fx + ls * side * 0.25f, fs + lx * side * 0.25f, 0.04f, 0.04f, h + 0.9f - y0, y0);
+        for (float y = y0 + 0.3f; y < h; y += 0.3f)
+            C(fx, fs, ls != 0f ? 0.54f : 0.03f, lx != 0f ? 0.54f : 0.03f, 0.03f, y);
     }
 
     /// <summary>Decorative window grid on a north or south facade (no colliders).</summary>
