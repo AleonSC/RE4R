@@ -12,7 +12,7 @@ public enum GameAction
     MoveForward, MoveBack, MoveLeft, MoveRight,
     Sprint, Jump, Crouch, Dash,
     Aim, Fire, Reload, Guard, Melee, Grapple,
-    Weapon1, Weapon2, Weapon3, Weapon4, Weapon5, Weapon6, Weapon7, Weapon8,
+    Weapon1, Weapon2, Weapon3, Weapon4, Weapon5, Weapon6, Weapon7, Weapon8, Weapon9,
     Flashlight,
 }
 
@@ -52,6 +52,7 @@ public static class KeyBindings
         { GameAction.Weapon6,     new[] { KeyCode.Alpha6, KeyCode.None } },
         { GameAction.Weapon7,     new[] { KeyCode.Alpha7, KeyCode.None } },
         { GameAction.Weapon8,     new[] { KeyCode.Alpha8, KeyCode.None } },
+        { GameAction.Weapon9,     new[] { KeyCode.Alpha9, KeyCode.None } },
         { GameAction.Flashlight,  new[] { KeyCode.T, KeyCode.None } },
     };
 

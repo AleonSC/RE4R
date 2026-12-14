@@ -17,7 +17,7 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 | RMB (hold) | Aim (slow walk, zoom, laser) |
 | LMB | Fire (only while aiming; hold for the TMP) |
 | R | Reload (bolt thrower, loaded: swap bolt / mine bolt) |
-| 1 / 2 / 3 / 5 / 6 / 7 / 8 / 4 / mouse wheel | Switch pistol / shotgun / sniper / TMP / bolt thrower / rocket launcher / grenade / knife (wheel zooms while scoped) |
+| 1 / 2 / 3 / 5 / 6 / 7 / 8 / 9 / 4 / mouse wheel | Switch pistol / shotgun / sniper / TMP / bolt thrower / rocket launcher / grenade / flash grenade / knife (wheel zooms while scoped) |
 | LMB (knife equipped) | Knife slash (tap up to 3× for a combo) |
 | V (hold) | Knife guard / parry (works with any weapon) |
 | Space | Jump / climb / vault (parkour) |
@@ -94,6 +94,15 @@ Defaults listed; every key except Esc can be rebound.
 - It bounces and rolls (with clunks), and goes off **2.5 s after the throw**, not on impact; the fuse cap flickers faster near the end. The next one is drawn automatically (pin pull, 0.7 s).
 - Blast: 15 damage at the centre falling to 4 at 5.5 m, **knockdown within 3.5 m**, stagger further out, corpses thrown, heard 70 m away. Up to 45 damage to you within 4 m.
 - Code: `RE4Gun` (`Kind.Grenade`, arc preview) and `RE4Grenade` (physics, fuse).
+
+
+## Flash grenade
+- **Key 9.** 1 in hand, 3 on the belt. Thrown exactly like the hand grenade (arc preview, bounces, 2.5 s fuse). Grey canister with a pale band.
+- **No damage.** Every zombie within 12 m that has a clear line to the flash is **stunned for 2.5–4.5 s** (longer the closer) and left open for a kick, even mid-windup. Fliers drop out of the sky.
+- **Don't look at it**: within 15 m with a clear line, your screen whites out, up to ~3.5 s when you're close and facing it, much less if it's behind you. Your ears ring up close.
+- Quieter than a frag (zombies within 40 m come to look).
+- Drops: loose flash grenades share the grenade drop (about 1 in 3 when you carry both).
+- Code: `RE4Grenade` (`flash` variant, white-out), `RE4Target.Blind`, `RE4Gun` (`Kind.FlashGrenade`).
 
 ## Dash (RE3R-style)
 - **Q** bursts ~2.6 m in your movement direction (backwards with no input). Can't aim mid-dash; 0.6 s cooldown.

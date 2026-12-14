@@ -11,6 +11,10 @@ using PhysMatCombine = UnityEngine.PhysicMaterialCombine;
 /// A thrown hand grenade (<see cref="RE4Gun.Kind.Grenade"/>). A small rigidbody that bounces and rolls,
 /// then goes off when its fuse runs out (it does not explode on impact). Uses the shared
 /// <see cref="RE4Explosion"/> blast: smaller than a rocket, bigger than a mine bolt.
+///
+/// Flash variant (<see cref="RE4Gun.Kind.FlashGrenade"/>): no damage. Every zombie within
+/// <see cref="FlashRadius"/> with a clear line to the flash is stunned for a few seconds and left open for a
+/// kick (fliers drop out of the sky). If you're looking at it, your screen whites out too.
 /// </summary>
 public class RE4Grenade : MonoBehaviour
 {
@@ -23,11 +27,16 @@ public class RE4Grenade : MonoBehaviour
         selfDamage = 45, selfRadius = 4f, force = 22f, noise = 70f, fxScale = 1.2f, // <= 1.2: regular boom, not the rocket's
     };
 
-    static Material bodyMat, metalMat, fuseMat;
-    static Sfx.Bank bounceSfx;
+    public const float FlashRadius = 12f, FlashStunMax = 4.5f, FlashStunMin = 2.5f;
+    public const float FlashPlayerRange = 15f;
+    static readonly RE4Explosion.Settings FlashEars = new RE4Explosion.Settings { radius = 8f };
+
+    static Material bodyMat, metalMat, fuseMat, flashBodyMat, flashBandMat;
+    static Sfx.Bank bounceSfx, flashBangSfx;
     static PhysMat bouncy;
 
     Transform player;
+    bool flash;
     float explodeAt, nextBounceSound;
     Renderer fuseLight;
 
@@ -38,17 +47,18 @@ public class RE4Grenade : MonoBehaviour
         return d.normalized * ThrowSpeed;
     }
 
-    public static RE4Grenade Throw(RE4Gun gun, Vector3 from, Vector3 velocity)
+    public static RE4Grenade Throw(RE4Gun gun, Vector3 from, Vector3 velocity, bool flash = false)
     {
         EnsureAssets();
-        var go = new GameObject("Grenade");
+        var go = new GameObject(flash ? "FlashGrenade" : "Grenade");
         go.layer = 2; // ignored by gun raycasts and the aim ray
         go.transform.position = from;
         var g = go.AddComponent<RE4Grenade>();
         var pl = gun ? gun.GetComponentInParent<RE4Player>() : null;
         g.player = pl ? pl.transform : null;
+        g.flash = flash;
         g.explodeAt = Time.time + Fuse;
-        BuildMesh(go.transform, out g.fuseLight);
+        BuildMesh(go.transform, out g.fuseLight, true, flash);
 
         var col = go.AddComponent<SphereCollider>();
         col.radius = 0.055f;
@@ -81,7 +91,10 @@ public class RE4Grenade : MonoBehaviour
         bodyMat = Prims.Lit(new Color(0.24f, 0.28f, 0.17f));
         metalMat = Prims.Lit(new Color(0.35f, 0.35f, 0.37f));
         fuseMat = Prims.Unlit(new Color(1f, 0.3f, 0.1f));
+        flashBodyMat = Prims.Lit(new Color(0.6f, 0.62f, 0.64f));
+        flashBandMat = Prims.Lit(new Color(0.85f, 0.85f, 0.8f));
         bounceSfx = Sfx.GrenadeBounce();
+        flashBangSfx = Sfx.FlashBang();
         bouncy = new PhysMat("Grenade")
         {
             bounciness = 0.35f, dynamicFriction = 0.6f, staticFriction = 0.6f,
@@ -90,18 +103,21 @@ public class RE4Grenade : MonoBehaviour
     }
 
     /// <summary>The grenade model (also held in the hand). Centred on its body. fuse: a small glowing
-    /// fuse cap (only on a live, thrown grenade).</summary>
-    public static Transform BuildMesh(Transform parent, out Renderer fuse, bool live = true)
+    /// fuse cap (only on a live, thrown grenade). flash: grey canister with a pale band instead of the olive egg.</summary>
+    public static Transform BuildMesh(Transform parent, out Renderer fuse, bool live = true, bool flash = false)
     {
         EnsureAssets();
         var root = new GameObject("GrenadeMesh").transform;
         root.SetParent(parent, false);
         var parts = new System.Collections.Generic.List<GameObject>
         {
-            Prims.Make(PrimitiveType.Sphere, root, Vector3.zero, new Vector3(0.06f, 0.075f, 0.06f), bodyMat, false),             // body
+            flash ? Prims.Make(PrimitiveType.Cylinder, root, Vector3.zero, new Vector3(0.05f, 0.04f, 0.05f), flashBodyMat, false)   // canister
+                  : Prims.Make(PrimitiveType.Sphere, root, Vector3.zero, new Vector3(0.06f, 0.075f, 0.06f), bodyMat, false),       // body
             Prims.Make(PrimitiveType.Cylinder, root, new Vector3(0f, 0.045f, 0f), new Vector3(0.026f, 0.012f, 0.026f), metalMat, false), // fuse head
             Prims.Make(PrimitiveType.Cube, root, new Vector3(0.016f, 0.02f, 0f), new Vector3(0.008f, 0.06f, 0.014f), metalMat, false, Quaternion.Euler(0f, 0f, -12f)), // spoon
         };
+        if (flash)
+            parts.Add(Prims.Make(PrimitiveType.Cylinder, root, new Vector3(0f, 0.012f, 0f), new Vector3(0.052f, 0.008f, 0.052f), flashBandMat, false)); // band
         fuse = null;
         if (live)
         {
@@ -129,8 +145,102 @@ public class RE4Grenade : MonoBehaviour
         if (fuseLight) fuseLight.enabled = Mathf.Repeat(Time.time, left < 0.8f ? 0.08f : 0.25f) < (left < 0.8f ? 0.04f : 0.15f);
         if (left <= 0f)
         {
-            RE4Explosion.Detonate(transform.position + Vector3.up * 0.1f, Blast, player);
+            if (flash) Flash(transform.position + Vector3.up * 0.1f);
+            else RE4Explosion.Detonate(transform.position + Vector3.up * 0.1f, Blast, player);
             Destroy(gameObject);
+        }
+    }
+
+    const int IgnoreRaycastMask = ~(1 << 2);
+
+    /// <summary>Nothing solid between the flash and this point (a zombie's own body doesn't count).</summary>
+    static bool ClearLine(Vector3 from, Vector3 to, RE4Target self)
+    {
+        Vector3 d = to - from;
+        if (!Physics.Raycast(from, d, out RaycastHit h, d.magnitude, IgnoreRaycastMask, QueryTriggerInteraction.Ignore)) return true;
+        return self && h.collider.TryGetComponent<TargetHitbox>(out var box) && box.owner == self;
+    }
+
+    void Flash(Vector3 c)
+    {
+        // Zombies that can see it: stunned, longer the closer they are.
+        foreach (var t in new System.Collections.Generic.List<RE4Target>(RE4Target.All))
+        {
+            if (!t || !t.IsAlive) continue;
+            Vector3 eyes = t.transform.position + Vector3.up * 1.6f;
+            float d = Vector3.Distance(eyes, c);
+            if (d > FlashRadius || !ClearLine(c, eyes, t)) continue;
+            t.Blind(Mathf.Lerp(FlashStunMax, FlashStunMin, d / FlashRadius));
+        }
+
+        // You: whited out if you're looking at it (less if it's off to the side), ears ring up close.
+        if (player)
+        {
+            var pl = player.GetComponent<RE4Player>();
+            var cam = pl && pl.Cam ? pl.Cam.transform : null;
+            Vector3 eye = cam ? cam.position : player.position + Vector3.up * 1.6f;
+            float d = Vector3.Distance(eye, c);
+            if (d < FlashPlayerRange && ClearLine(c, eye, null))
+            {
+                float facing = cam ? Vector3.Dot(cam.forward, (c - eye).normalized) : 1f; // 1 = looking right at it
+                float amount = (1f - d / FlashPlayerRange) * Mathf.Lerp(0.15f, 1f, Mathf.InverseLerp(-0.3f, 0.9f, facing));
+                FlashHud.Show(amount);
+            }
+            RE4Explosion.RingEars(d, FlashEars);
+        }
+
+        RE4Target.MakeNoise(c, 40f);
+        Sfx.PlayAt(flashBangSfx.Next(), c, 1f, 5f);
+
+        var fx = new GameObject("FlashBurst");
+        fx.transform.position = c;
+        var l = fx.AddComponent<Light>();
+        l.type = LightType.Point;
+        l.color = new Color(0.95f, 0.97f, 1f);
+        l.range = 25f;
+        l.intensity = 14f;
+        Destroy(fx, 0.08f);
+    }
+
+    /// <summary>Full-screen white-out that fades. Drawn on top of the HUD.</summary>
+    class FlashHud : MonoBehaviour
+    {
+        static FlashHud inst;
+        float strength, fadeTime = 1f, started;
+
+        public static void Show(float amount)
+        {
+            if (amount <= 0.02f) return;
+            if (!inst)
+            {
+                var go = new GameObject("FlashHud");
+                DontDestroyOnLoad(go);
+                inst = go.AddComponent<FlashHud>();
+            }
+            // A stronger flash replaces a weaker one; it lasts 0.5–3.5 s depending on how hard it hit.
+            float now = inst.Current();
+            if (amount < now) return;
+            inst.strength = Mathf.Clamp01(amount);
+            inst.fadeTime = 0.5f + 3f * inst.strength;
+            inst.started = Time.time;
+        }
+
+        float Current()
+        {
+            float t = (Time.time - started) / fadeTime;
+            if (t >= 1f) return 0f;
+            float hold = 0.25f; // full white for the first quarter, then fade
+            return strength * (t < hold ? 1f : 1f - (t - hold) / (1f - hold));
+        }
+
+        void OnGUI()
+        {
+            float a = Current();
+            if (a <= 0f) return;
+            GUI.depth = -1000;
+            GUI.color = new Color(1f, 1f, 1f, a);
+            GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
+            GUI.color = Color.white;
         }
     }
 

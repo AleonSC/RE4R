@@ -413,6 +413,15 @@ public class RE4Target : MonoBehaviour
         KnockedDown?.Invoke();
     }
 
+    /// <summary>Flash grenade: stunned and open for a kick for the given time, even mid-windup.
+    /// Like any stagger, a flier caught in it falls out of the air.</summary>
+    public void Blind(float seconds)
+    {
+        if (!IsAlive || state == State.Knockdown) return;
+        Stagger(seconds, true);
+        flash = 1f;
+    }
+
     /// <summary>Shotgun-style stagger: ignores windup super armor and leaves the enemy open for a kick.</summary>
     public void HeavyStagger(Vector3 dir)
     {
