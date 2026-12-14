@@ -67,7 +67,7 @@ public class RE4Footsteps : MonoBehaviour
 
         // Grabbing a ledge / vaulting: hands and clothes
         if (move != lastMove && (move == RE4Parkour.Move.Climbing || move == RE4Parkour.Move.Vaulting
-                                 || move == RE4Parkour.Move.Hanging))
+                                 || move == RE4Parkour.Move.Hanging || move == RE4Parkour.Move.WallClimbing))
             src.PlayOneShot(scuff.Next(), 1f);
         lastMove = move;
 

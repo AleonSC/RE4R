@@ -5,7 +5,10 @@ using UnityEngine;
 /// - Jump (Space) with coyote time + input buffer, sprint-jump momentum, low air control.
 /// - Climb / mantle: jump at (or hold Space in the air against) a ledge up to ~2.3 m above your feet.
 /// - Vault: sprint + jump at a low, thin obstacle to hop over it without losing speed.
-/// - Wall climb boost: hold Space + forward into a tall wall while airborne for one extra kick upward.
+///   Vault launch: press Space during (or just after) a vault to fling yourself forward, hard and fast.
+/// - Vertical wall run: jump at a tall wall head-on holding Space + forward to run up it (once per airtime),
+///   then mantle the top or grab the highest handhold in reach. Shift makes it win over grabbing a low hold.
+///   Shift + Space while hanging: pull up and run up the wall to the next hold / ledge above.
 /// - Free climb (Assassin's Creed style): hold Space + forward in the air, or fall pushing forward, against a wall
 ///   with handholds (anything sticking out ~5 cm+: sills, lintels, trim bands, crate lips, wall tops) to grab one.
 ///   While hanging: W climbs to the next hold up (or mantles onto the top), S climbs down, A/D shimmies along.
@@ -50,8 +53,21 @@ public class RE4Parkour : MonoBehaviour
     public float vaultMinSpeed = 2.5f;
     public float vaultTime = 0.45f;
 
-    [Header("Wall Climb Boost")]
-    public float wallClimbBoost = 6f;
+    [Header("Vault Launch")]
+    public float vaultLaunchSpeed = 13f;
+    public float vaultLaunchUp = 5f;
+    [Tooltip("Press Space this long after a vault ends and it still launches.")]
+    public float vaultLaunchWindow = 0.2f;
+    [Tooltip("How fast the launch speed bleeds off in the air (1/s).")]
+    public float vaultLaunchDrag = 0.5f;
+
+    [Header("Vertical Wall Run")]
+    public float wallClimbSpeed = 7.5f;
+    public float wallClimbTime = 0.7f;
+    [Tooltip("Upward speed at the end of the run, as a fraction of the start.")]
+    public float wallClimbEndFraction = 0.3f;
+    [Tooltip("The shorter run from hanging (Shift + Space).")]
+    public float hangClimbSpeed = 8f, hangClimbTime = 0.45f;
 
     [Header("Free Climb")]
     [Tooltip("How far a lip must stick out from the face above it to count as a handhold.")]
@@ -134,7 +150,7 @@ public class RE4Parkour : MonoBehaviour
     public float rollBufferTime = 0.4f;
     public float rollTime = 0.55f;
 
-    public enum Move { None, Climbing, Vaulting, WallRunning, Sliding, Rolling, Grappling, Gliding, Hanging }
+    public enum Move { None, Climbing, Vaulting, WallRunning, Sliding, Rolling, Grappling, Gliding, Hanging, WallClimbing }
     public enum Control { Normal, NoGravity, Override }
 
     public Move State { get; private set; }
@@ -185,6 +201,15 @@ public class RE4Parkour : MonoBehaviour
     Vector3 runVel;
     float runSpeed, wallRunStart, lastWallJump = -10f, wallSide, wallLostAt, wallRunEndedAt = -10f;
     bool jumpedThisAir;
+
+    // Vertical wall run
+    Vector3 vrNormal;
+    float vrStart, vrDur, vrSpeed, vrMinHoldY, vrLostAt, autoGrabUntil = -10f;
+
+    // Vault launch
+    Vector3 launchVel;
+    float launchStart, vaultEndedAt = -10f;
+    bool launching;
 
     // Slide / roll
     Vector3 slideDir, rollDir;
@@ -276,6 +301,8 @@ public class RE4Parkour : MonoBehaviour
         if (grounded && !prevGrounded && State != Move.Climbing && State != Move.Vaulting) OnLand(-vy, ref planarVel);
         prevGrounded = grounded;
 
+        if (launching) TickLaunch(grounded, ref planarVel, dt);
+
         // Grappling hook: fire at whatever the crosshair is on
         UpdateHookTarget();
         if (input && GameInput.GrapplePressed && HookTargetValid && !player.ActionLocked
@@ -299,9 +326,18 @@ public class RE4Parkour : MonoBehaviour
                 return TickGlide(move, jumpBuffered, grounded, ref planarVel, ref vy, dt);
             case Move.Hanging:
                 return TickHang(move, jumpBuffered, ref planarVel, ref vy, dt);
+            case Move.WallClimbing:
+                return TickWallClimb(move, jumpBuffered, grounded, ref planarVel, ref vy, dt);
         }
 
         if (!input || player.ActionLocked) return Control.Normal;
+
+        // Space right after a vault: launch off it.
+        if (jumpBuffered && now - vaultEndedAt <= vaultLaunchWindow)
+        {
+            VaultLaunch(ref planarVel, ref vy);
+            return Control.Normal;
+        }
 
         // Jump pressed at a ledge/obstacle → vault or climb instead of jumping.
         if (jumpBuffered && TryClimbOrVault(planarVel)) { jumpPressedAt = -10f; return Control.Override; }
@@ -331,15 +367,16 @@ public class RE4Parkour : MonoBehaviour
 
             if (TryStartWallRun(move, planarVel, ref vy)) return Control.NoGravity;
 
+            // Holding Space + forward head-on into a tall wall → run up it (once per airtime). With Shift held
+            // this wins over grabbing a low handhold; without, holds come first.
+            bool wantClimb = jumpHeld && !wallClimbUsed && move.y > 0.5f && vy > -3f;
+            if (wantClimb && GameInput.Sprint && TryStartWallClimb(ref vy)) return Control.NoGravity;
+
             // Pushing forward into a wall (holding Space, or already falling) → grab a handhold on it.
             if (move.y > 0.1f && (jumpHeld || vy < 0f) && TryGrabHold()) return Control.Override;
+            if (now < autoGrabUntil && vy < 0f && TryGrabHold(-vrNormal, float.MinValue)) return Control.Override;
 
-            // Kick off a tall wall for extra height (once per airtime)
-            if (jumpHeld && !wallClimbUsed && move.y > 0.5f && vy < 4f && WallAhead(0.7f, out _))
-            {
-                vy = wallClimbBoost;
-                wallClimbUsed = true;
-            }
+            if (wantClimb && TryStartWallClimb(ref vy)) return Control.NoGravity;
         }
         return Control.Normal;
     }
@@ -347,13 +384,6 @@ public class RE4Parkour : MonoBehaviour
     // ------------------------------------------------------------------ climb / vault
 
     static bool IsEnemy(Collider c) => c.GetComponent<TargetHitbox>() != null;
-
-    bool WallAhead(float distance, out RaycastHit hit)
-    {
-        return Physics.Raycast(transform.position + Vector3.up * 1.2f, transform.forward, out hit, distance, Mask,
-                               QueryTriggerInteraction.Ignore)
-               && Mathf.Abs(hit.normal.y) < 0.3f && !IsEnemy(hit.collider);
-    }
 
     bool FindLedge(out Vector3 wallPoint, out Vector3 inward, out float topY) =>
         FindLedge(transform.forward, out wallPoint, out inward, out topY);
@@ -420,9 +450,11 @@ public class RE4Parkour : MonoBehaviour
         return false; // too deep to vault over
     }
 
-    bool TryClimbOrVault(Vector3 planarVel)
+    bool TryClimbOrVault(Vector3 planarVel) => TryClimbOrVault(planarVel, transform.forward);
+
+    bool TryClimbOrVault(Vector3 planarVel, Vector3 fwd)
     {
-        if (!FindLedge(out Vector3 wallPoint, out Vector3 inward, out float topY)) return false;
+        if (!FindLedge(fwd, out Vector3 wallPoint, out Vector3 inward, out float topY)) return false;
         float h = topY - transform.position.y;
         if (h < minClimbHeight || h > maxClimbHeight) return false;
 
@@ -489,8 +521,16 @@ public class RE4Parkour : MonoBehaviour
         planarVel = exitVel;
         vy = 0f;
 
+        // Space pressed during the vault: launch once we're over the top.
+        if (State == Move.Vaulting && jumpPressedAt > moveStart && p >= 0.5f && player.InputLocked)
+        {
+            VaultLaunch(ref planarVel, ref vy);
+            return Control.Normal;
+        }
+
         if (p >= 1f)
         {
+            if (State == Move.Vaulting) vaultEndedAt = Time.time;
             State = Move.None;
             climbDrop = false;
             cc.enabled = true;
@@ -578,13 +618,14 @@ public class RE4Parkour : MonoBehaviour
     }
 
     /// <summary>Grab a handhold on the wall in front of us (from the air or the glider).</summary>
-    bool TryGrabHold()
+    bool TryGrabHold() => TryGrabHold(Flat(transform.forward), float.MinValue);
+
+    bool TryGrabHold(Vector3 fwd, float minY)
     {
         if (Time.time < regrabAt) return false;
-        Vector3 fwd = Flat(transform.forward);
         if (!FindWallAhead(fwd, out var wall)) return false;
         float feetY = transform.position.y;
-        if (!FindHold(wall.point, Flat(-wall.normal), feetY + grabMinHeight, feetY + grabMaxHeight,
+        if (!FindHold(wall.point, Flat(-wall.normal), Mathf.Max(feetY + grabMinHeight, minY), feetY + grabMaxHeight,
                       out Vector3 hold, out Vector3 inw)
             || !HangPose(hold, inw, out Vector3 pos))
             return false;
@@ -732,8 +773,15 @@ public class RE4Parkour : MonoBehaviour
         if (jumpBuffered)
         {
             jumpPressedAt = -10f;
-            // Looking away from the wall (or holding S): jump off it.
             float facing = Vector3.Dot(look, holdInward);
+            // Shift + Space: pull up (onto the top if there is one) and run up the wall to the next hold.
+            if (GameInput.Sprint && facing >= -0.25f && move.y >= -0.5f)
+            {
+                if (TryMantleFromHang(0f)) return Control.Override;
+                StartHangWallClimb(ref planarVel, ref vy);
+                return Control.NoGravity;
+            }
+            // Looking away from the wall (or holding S): jump off it.
             if (facing < -0.25f || move.y < -0.5f)
             {
                 Vector3 dir = facing < -0.25f ? look : -holdInward;
@@ -947,6 +995,158 @@ public class RE4Parkour : MonoBehaviour
         float stick = Mathf.Clamp((dist - (cc.radius + 0.22f)) * 8f, -2.5f, 4f);
         planarVel = runVel - wallNormal * stick;
         return Control.NoGravity;
+    }
+
+    // ------------------------------------------------------------------ vertical wall run
+
+    /// <summary>From the air: a tall wall straight ahead (the mantle covers short ones).</summary>
+    bool TryStartWallClimb(ref float vy)
+    {
+        Vector3 fwd = Flat(transform.forward);
+        if (!FindWallAhead(fwd, out var wall) || !WallRunnable(wall) || Vector3.Angle(-Flat(wall.normal), fwd) > 35f)
+            return false;
+        Vector3 n = Flat(wall.normal);
+        if (!Physics.Raycast(transform.position + Vector3.up * 2.4f, -n, cc.radius + 0.9f, Mask,
+                             QueryTriggerInteraction.Ignore))
+            return false; // not tall enough to be worth running up
+        BeginWallClimb(n, wallClimbSpeed, wallClimbTime, float.MinValue);
+        vy = Mathf.Max(vy, wallClimbSpeed);
+        return true;
+    }
+
+    /// <summary>From hanging: pull up off the hold and do a shorter run to the next one above it.</summary>
+    void StartHangWallClimb(ref Vector3 planarVel, ref float vy)
+    {
+        hopping = false;
+        cc.enabled = true;
+        prevGrounded = false;
+        lastGrounded = -10f;
+        regrabAt = 0f;
+        BeginWallClimb(-holdInward, hangClimbSpeed, hangClimbTime, holdPoint.y + 0.3f);
+        planarVel = Vector3.zero;
+        vy = hangClimbSpeed;
+    }
+
+    void BeginWallClimb(Vector3 normal, float speed, float dur, float minHoldY)
+    {
+        vrNormal = normal;
+        vrSpeed = speed;
+        vrDur = dur;
+        vrMinHoldY = minHoldY;
+        vrStart = Time.time;
+        vrLostAt = -1f;
+        wallClimbUsed = true;
+        launching = false;
+        State = Move.WallClimbing;
+    }
+
+    Control TickWallClimb(Vector2 move, bool jumpBuffered, bool grounded, ref Vector3 planarVel, ref float vy, float dt)
+    {
+        float now = Time.time, t = now - vrStart, p = Mathf.Clamp01(t / vrDur);
+        Vector3 fwd = -vrNormal;
+
+        if (!player.InputLocked)
+        {
+            State = Move.None;
+            return Control.Normal;
+        }
+
+        // Space: kick off the wall, toward where you look if that's away from it.
+        if (jumpBuffered && t > 0.08f)
+        {
+            jumpPressedAt = -10f;
+            Vector3 look = Flat(player.Cam.transform.forward);
+            Vector3 dir = Vector3.Dot(look, vrNormal) > 0.2f ? look : vrNormal;
+            State = Move.None;
+            planarVel = dir * wallEjectSpeed;
+            vy = wallEjectUp;
+            lastWallJump = now;
+            jumpedThisAir = true;
+            regrabAt = now + 0.35f;
+            ShowPopup("WALL JUMP");
+            return Control.Normal;
+        }
+
+        // Top of the wall in reach: mantle it.
+        if (TryClimbOrVault(Vector3.zero, fwd)) return Control.Override;
+
+        float probe = cc.radius + 0.9f;
+        bool touching = (Physics.Raycast(transform.position + Vector3.up * 1f, fwd, out var h, probe, Mask,
+                                         QueryTriggerInteraction.Ignore)
+                         || Physics.Raycast(transform.position + Vector3.up * 0.3f, fwd, out h, probe, Mask,
+                                            QueryTriggerInteraction.Ignore))
+                        && WallRunnable(h);
+        if (touching) vrLostAt = -1f;
+        else if (vrLostAt < 0f) vrLostAt = now;
+        bool lost = vrLostAt > 0f && now - vrLostAt > wallRunGrace;
+        bool bonked = (cc.collisionFlags & CollisionFlags.Above) != 0;
+
+        if (lost || bonked || p >= 1f || move.y < -0.5f || (grounded && t > 0.15f))
+        {
+            State = Move.None;
+            // Grab the highest hold in reach (above the one we came from).
+            if (TryGrabHold(fwd, vrMinHoldY)) return Control.Override;
+            planarVel = vrNormal * 0.5f;
+            vy = Mathf.Min(vy, 1.5f);
+            if (vrMinHoldY > float.MinValue) autoGrabUntil = now + 1f; // from a hang: catch the hold again on the way down
+            return Control.Normal;
+        }
+
+        if (touching && Vector3.Dot(h.normal, vrNormal) > 0.7f)
+            vrNormal = Vector3.Slerp(vrNormal, Flat(h.normal), 1f - Mathf.Exp(-15f * dt)).normalized;
+
+        // Fast at first, slowing as the legs give out. Hold a small gap off the face so trim doesn't snag.
+        vy = vrSpeed * Mathf.Lerp(1f, wallClimbEndFraction, p);
+        float dist = touching ? h.distance : cc.radius + 0.5f;
+        float stick = Mathf.Clamp((dist - (cc.radius + 0.2f)) * 8f, -2f, 3f);
+        // From a hang: don't tuck in under the hold we started on until we're past it.
+        if (vrMinHoldY > float.MinValue && transform.position.y < vrMinHoldY) stick = Mathf.Min(stick, 0f);
+        Vector3 right = Vector3.Cross(Vector3.up, fwd);
+        planarVel = fwd * stick + right * (move.x * 1f);
+        return Control.NoGravity;
+    }
+
+    // ------------------------------------------------------------------ vault launch
+
+    void VaultLaunch(ref Vector3 planarVel, ref float vy)
+    {
+        Vector3 dir = Flat(exitVel);
+        Vector3 look = Flat(transform.forward);
+        if (dir == Vector3.zero) dir = look;
+        else if (Vector3.Dot(look, dir) > 0.3f) dir = Vector3.Slerp(dir, look, 0.5f).normalized;
+
+        float hs = new Vector3(exitVel.x, 0f, exitVel.z).magnitude;
+        State = Move.None;
+        climbDrop = false;
+        cc.enabled = true;
+        prevGrounded = false;
+        lastGrounded = -10f;
+        jumpPressedAt = -10f;
+        vaultEndedAt = -10f;
+        jumpedThisAir = true; // can chain into a wall run
+        launchVel = dir * Mathf.Max(vaultLaunchSpeed, hs * 1.3f);
+        planarVel = launchVel;
+        vy = vaultLaunchUp;
+        launching = true;
+        launchStart = Time.time;
+        ShowPopup("VAULT LAUNCH");
+    }
+
+    /// <summary>Keep the launch speed through the air (normal air control would bleed it off at once).</summary>
+    void TickLaunch(bool grounded, ref Vector3 planarVel, float dt)
+    {
+        float t = Time.time - launchStart;
+        if (State != Move.None || (grounded && t > 0.15f) || (t > 0.1f && (cc.collisionFlags & CollisionFlags.Sides) != 0))
+        {
+            launching = false;
+            return;
+        }
+        // A little steering toward where you look.
+        Vector3 look = Flat(transform.forward);
+        float speed = launchVel.magnitude * Mathf.Exp(-vaultLaunchDrag * dt);
+        Vector3 dir = Vector3.RotateTowards(launchVel.normalized, look, 0.6f * dt, 0f);
+        launchVel = dir * speed;
+        planarVel = launchVel;
     }
 
     // ------------------------------------------------------------------ slide / roll / landing
@@ -1457,6 +1657,13 @@ public class RE4Parkour : MonoBehaviour
                 eye = -Mathf.Sin(p * Mathf.PI) * 0.3f;
                 break;
             }
+            case Move.WallClimbing:
+            {
+                float p = Mathf.Clamp01((Time.time - vrStart) / vrDur);
+                pitch = -10f * Mathf.Sin(Mathf.Min(p * 2f, 1f) * Mathf.PI * 0.5f); // look up the wall
+                eye = Mathf.Sin(p * Mathf.PI * 6f) * 0.04f;                         // footfalls
+                break;
+            }
             case Move.WallRunning:
                 roll = 13f * wallSide * Mathf.SmoothStep(0f, 1f, (Time.time - wallRunStart) / 0.25f);
                 break;
@@ -1489,6 +1696,13 @@ public class RE4Parkour : MonoBehaviour
                 eye = -Mathf.Sin(p * Mathf.PI) * 0.6f;
                 break;
             }
+        }
+
+        if (launching)
+        {
+            float lp = Mathf.Clamp01((Time.time - launchStart) / 0.4f);
+            pitch += Mathf.Sin(lp * Mathf.PI) * 6f; // tuck forward into the leap
+            eye -= Mathf.Sin(lp * Mathf.PI) * 0.12f;
         }
 
         landDip = Mathf.MoveTowards(landDip, 0f, dt * 3f);
@@ -1528,8 +1742,8 @@ public class RE4Parkour : MonoBehaviour
             if (hintStyle == null)
                 hintStyle = new GUIStyle(GUI.skin.label) { fontSize = 14, alignment = TextAnchor.MiddleCenter };
             GUI.color = new Color(1f, 1f, 1f, 0.75f);
-            GUI.Label(new Rect(cx - 300f, Screen.height - 110f, 600f, 24f),
-                      "W/S climb   A/D shimmy   Space leap (look away to jump off)   Crouch let go", hintStyle);
+            GUI.Label(new Rect(cx - 400f, Screen.height - 110f, 800f, 24f),
+                      "W/S climb   A/D shimmy   Space leap (look away to jump off)   Shift+Space wall run up   Crouch let go", hintStyle);
             GUI.color = Color.white;
         }
 
@@ -1547,6 +1761,7 @@ public class RE4Parkour : MonoBehaviour
         if (cc) cc.enabled = true;
         State = Move.None;
         hopping = false;
+        launching = false;
         hookAttached = false;
         if (rope) rope.enabled = false;
         if (hookHead) hookHead.gameObject.SetActive(false);
