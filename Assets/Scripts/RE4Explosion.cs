@@ -77,7 +77,7 @@ public static class RE4Explosion
     }
 
     /// <summary>Caught close to a blast: your ears ring for a few seconds (louder the closer it was).</summary>
-    static void RingEars(float dist, Settings s)
+    public static void RingEars(float dist, Settings s)
     {
         float range = s.radius * 1.3f;
         if (dist > range) return;

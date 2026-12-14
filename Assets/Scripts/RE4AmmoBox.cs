@@ -47,13 +47,17 @@ public class RE4AmmoBox : MonoBehaviour
         }
         if (Random.value < HealthDropChance)
             SpawnHealth(t.transform.position, Random.Range(HealMin, HealMax + 1));
-        if (Random.value < GrenadeDropChance && HasGun(RE4Gun.Kind.Grenade))
-            SpawnGrenades(t.transform.position, Random.value < 0.25f ? 2 : 1);
+        if (Random.value < GrenadeDropChance)
+        {
+            bool frag = HasGun(RE4Gun.Kind.Grenade), flash = HasGun(RE4Gun.Kind.FlashGrenade);
+            if (frag || flash)
+                SpawnGrenades(t.transform.position, Random.value < 0.25f ? 2 : 1, flash && (!frag || Random.value < 1f / 3f));
+        }
     }
 
     /// <summary>Relative odds of each gun's ammo when a box drops (rockets are rare; grenades have their own drop).</summary>
     static float WeightFor(RE4Gun.Kind k) =>
-        k == RE4Gun.Kind.RocketLauncher ? RocketWeight : k == RE4Gun.Kind.Grenade ? 0f : 1f;
+        k == RE4Gun.Kind.RocketLauncher ? RocketWeight : k == RE4Gun.Kind.Grenade || k == RE4Gun.Kind.FlashGrenade ? 0f : 1f;
     public const float RocketWeight = 0.2f;
 
     static bool HasGun(RE4Gun.Kind k)
@@ -97,6 +101,7 @@ public class RE4AmmoBox : MonoBehaviour
             case RE4Gun.Kind.BoltThrower: return Random.Range(2, 5);
             case RE4Gun.Kind.RocketLauncher: return 1;
             case RE4Gun.Kind.Grenade: return 1;
+            case RE4Gun.Kind.FlashGrenade: return 1;
         }
         return 5;
     }
@@ -111,6 +116,7 @@ public class RE4AmmoBox : MonoBehaviour
             case RE4Gun.Kind.TMP: return new Color(0.2f, 0.35f, 0.7f);       // blue
             case RE4Gun.Kind.RocketLauncher: return new Color(0.35f, 0.38f, 0.2f); // olive
             case RE4Gun.Kind.Grenade: return new Color(0.55f, 0.4f, 0.15f);        // khaki
+            case RE4Gun.Kind.FlashGrenade: return new Color(0.75f, 0.77f, 0.8f);   // pale grey
             default: return new Color(0.5f, 0.5f, 0.5f);                     // bolts: grey
         }
     }
@@ -166,14 +172,15 @@ public class RE4AmmoBox : MonoBehaviour
     }
 
     /// <summary>Loose grenades (the real model) instead of a box.</summary>
-    public static RE4AmmoBox SpawnGrenades(Vector3 at, int count)
+    public static RE4AmmoBox SpawnGrenades(Vector3 at, int count, bool flash = false)
     {
-        var box = MakeBox(at, "GrenadeDrop", new Color(0.55f, 0.4f, 0.15f));
-        box.kind = RE4Gun.Kind.Grenade;
+        var kind = flash ? RE4Gun.Kind.FlashGrenade : RE4Gun.Kind.Grenade;
+        var box = MakeBox(at, flash ? "FlashGrenadeDrop" : "GrenadeDrop", ColorFor(kind));
+        box.kind = kind;
         box.amount = count;
         for (int i = 0; i < count; i++)
         {
-            var g = RE4Grenade.BuildMesh(box.visual, out _, live: false);
+            var g = RE4Grenade.BuildMesh(box.visual, out _, live: false, flash: flash);
             g.localScale = Vector3.one * 1.6f; // a bit bigger than in the hand, so it reads on the ground
             g.localPosition = new Vector3(count > 1 ? (i - 0.5f) * 0.14f : 0f, 0.12f, 0f);
             g.localRotation = Quaternion.Euler(0f, i * 40f, 0f);
@@ -248,7 +255,9 @@ public class RE4AmmoBox : MonoBehaviour
 
         if (!pickupClip) pickupClip = Sfx.MagIn(1.2f).Next();
         Sfx.PlayAt(pickupClip, transform.position, 0.8f);
-        ShowNotice(kind == RE4Gun.Kind.Grenade ? $"+{added} grenade{(added > 1 ? "s" : "")}" : $"+{added} {gun.displayName} ammo");
+        ShowNotice(kind == RE4Gun.Kind.Grenade ? $"+{added} grenade{(added > 1 ? "s" : "")}"
+                 : kind == RE4Gun.Kind.FlashGrenade ? $"+{added} flash grenade{(added > 1 ? "s" : "")}"
+                 : $"+{added} {gun.displayName} ammo");
         Destroy(gameObject);
     }
 
