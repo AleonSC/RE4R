@@ -4,20 +4,32 @@ using UnityEngine;
 /// <summary>
 /// Endless zombie spawner. Keeps a horde coming at the player forever:
 /// zombies appear on open ground 18–32 m away, preferably behind or beside you, and head straight for you.
-/// The cap and spawn rate ramp up over time. Spawned bodies are cleared a few seconds after death.
+/// The max alive is set by the "Max zombies" slider in the pause menu (1–500, saved); spawn rate ramps up over time. Spawned bodies are cleared a few seconds after death.
 /// Shows alive / kills / wave in the top-right corner.
 /// </summary>
 public class RE4ZombieSpawner : MonoBehaviour
 {
-    [Header("Horde size")]
-    public int startMaxAlive = 6;
-    public int maxAliveCap = 24;
-    [Tooltip("Seconds between each +1 to the max alive (a 'wave').")]
+    public const int MaxZombiesLimit = 500, DefaultMaxZombies = 24;
+    const string MaxZombiesKey = "RE4R.MaxZombies";
+    static int maxZombies = -1;
+
+    /// <summary>How many spawned zombies may be alive at once. Set from the pause menu; saved to PlayerPrefs.</summary>
+    public static int MaxZombies
+    {
+        get { if (maxZombies < 0) maxZombies = Mathf.Clamp(PlayerPrefs.GetInt(MaxZombiesKey, DefaultMaxZombies), 1, MaxZombiesLimit); return maxZombies; }
+        set { maxZombies = Mathf.Clamp(value, 1, MaxZombiesLimit); PlayerPrefs.SetInt(MaxZombiesKey, maxZombies); }
+    }
+
+    [Header("Waves")]
+    [Tooltip("Seconds per wave (spawn rate and sprinter chance rise each wave).")]
     public float waveLength = 30f;
     [Tooltip("Sprinters start showing up on this wave...")]
     public int sprinterFromWave = 2;
     [Tooltip("...at this chance per spawn, rising each wave up to sprinterChanceMax.")]
     public float sprinterChance = 0.1f, sprinterChancePerWave = 0.05f, sprinterChanceMax = 0.35f;
+    [Tooltip("Fliers start showing up on this wave, at this chance per spawn, rising each wave up to flierChanceMax.")]
+    public int flierFromWave = 3;
+    public float flierChance = 0.08f, flierChancePerWave = 0.04f, flierChanceMax = 0.25f;
 
     [Header("Spawn rate (seconds between spawns)")]
     public float startInterval = 3f;
@@ -50,8 +62,10 @@ public class RE4ZombieSpawner : MonoBehaviour
         nextSpawn = Time.time + 2f;
     }
 
-    int MaxAlive => Mathf.Min(maxAliveCap, startMaxAlive + Wave - 1);
-    float Interval => Mathf.Max(minInterval, startInterval * Mathf.Pow(0.9f, Wave - 1));
+    int MaxAlive => MaxZombies;
+    // Bigger hordes fill up proportionally faster, so 500 doesn't take ten minutes to reach.
+    float Interval => Mathf.Max(minInterval, startInterval * Mathf.Pow(0.9f, Wave - 1))
+                      * Mathf.Min(1f, (float)DefaultMaxZombies / MaxAlive);
 
     void Update()
     {
@@ -102,9 +116,11 @@ public class RE4ZombieSpawner : MonoBehaviour
         toPlayer.y = 0f;
         float yaw = Quaternion.LookRotation(toPlayer.sqrMagnitude > 0.01f ? toPlayer : Vector3.forward).eulerAngles.y;
 
-        bool sprinter = Wave >= sprinterFromWave &&
+        bool flier = Wave >= flierFromWave &&
+            Random.value < Mathf.Min(flierChanceMax, flierChance + flierChancePerWave * (Wave - flierFromWave));
+        bool sprinter = !flier && Wave >= sprinterFromWave &&
             Random.value < Mathf.Min(sprinterChanceMax, sprinterChance + sprinterChancePerWave * (Wave - sprinterFromWave));
-        var z = RE4Target.CreateZombie(pos, yaw, variant++, sprinter);
+        var z = RE4Target.CreateZombie(pos, yaw, variant++, sprinter, flier);
         z.aggroRange = maxDistance + 30f;
         z.huntsPlayer = true; // they know where you are
         z.respawnOnDeath = false;

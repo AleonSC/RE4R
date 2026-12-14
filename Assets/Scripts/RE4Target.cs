@@ -35,6 +35,19 @@ public class RE4Target : MonoBehaviour
     public bool Aggro => Mind == Awareness.Alert;
     /// <summary>Raised when it first spots the player.</summary>
     public event System.Action Noticed;
+
+    [Header("Flier")]
+    [Tooltip("Flier: circles overhead, then telegraphs (orange) and dive-bombs. Parry it, or dodge so it slams into the ground; " +
+             "any stagger in the air drops it.")]
+    public bool flier = false;
+    public float flyHeight = 5.5f, orbitRadius = 8f, flySpeed = 6f;
+    public float diveSpeed = 14f, diveTurn = 1.4f, maxDiveTime = 2.2f, crashStagger = 2.4f;
+    /// <summary>Airborne under its own power (not falling, perched or grounded).</summary>
+    public bool IsFlying { get; private set; }
+    public bool IsDiving => diving;
+    float orbitAngle, orbitDir = 1f, nextOrbitFlip, airVy, groundY;
+    bool diving, diveHit;
+    Vector3 diveDir;
     public float moveSpeed = 0.9f;
     public float aggroRange = 35f;
     public float stopDistance = 1.5f;
@@ -112,7 +125,7 @@ public class RE4Target : MonoBehaviour
     int hp;
     Vector3 spawnPos;
     Quaternion spawnRot;
-    Transform visual;
+    internal Transform visual; // ZombieWings attaches to it
     bool customBody; // renderers are coloured by the body, not here
     readonly List<Transform> arms = new List<Transform>();
     Renderer[] rends;
@@ -170,7 +183,7 @@ public class RE4Target : MonoBehaviour
     }
 
     /// <summary>Villager AI wearing the procedurally built zombie body (see ZombieBuilder / ZombieBody).</summary>
-    public static RE4Target CreateZombie(Vector3 pos, float yaw, int variant, bool sprinter = false)
+    public static RE4Target CreateZombie(Vector3 pos, float yaw, int variant, bool sprinter = false, bool flier = false)
     {
         var root = new GameObject("Zombie");
         root.transform.SetPositionAndRotation(pos, Quaternion.Euler(0f, yaw, 0f));
@@ -194,7 +207,20 @@ public class RE4Target : MonoBehaviour
             t.grabChance = 0.15f;
             t.visual.localScale = Vector3.Scale(t.visual.localScale, new Vector3(0.9f, 1.03f, 0.9f)); // gaunt
         }
+        if (flier)
+        {
+            t.flier = true;
+            t.maxHealth = 6;
+            t.attackDamage = 25;
+            t.windupTime = 0.9f;
+            t.attackCooldown = 3.5f;
+            t.turnRate = 240f;
+            t.grabChance = 0f;
+            t.orbitDir = rnd.NextDouble() < 0.5 ? 1f : -1f;
+            t.flyHeight += (float)rnd.NextDouble() * 2f;
+        }
         var rig = ZombieBuilder.Build(t.visual, t, variant);
+        if (flier) root.AddComponent<ZombieWings>().Init(t);
         root.AddComponent<ZombieBody>().Init(t, rig, (float)rnd.NextDouble() * 50f);
         return t;
     }
@@ -296,6 +322,7 @@ public class RE4Target : MonoBehaviour
 
     void Stagger(float time, bool open)
     {
+        diving = false;
         state = State.Stagger;
         stateUntil = Time.time + time;
         vulnerable = open;
@@ -305,6 +332,7 @@ public class RE4Target : MonoBehaviour
     void Die()
     {
         state = State.Dead;
+        diving = false;
         stateUntil = Time.time + respawnDelay;
         vulnerable = false;
         foreach (var c in hitboxes) c.enabled = false;
@@ -502,7 +530,7 @@ public class RE4Target : MonoBehaviour
         // keep a little personal space so a crowd spreads out
         foreach (var t in All)
         {
-            if (t == this || !t.IsAlive) continue;
+            if (t == this || !t.IsAlive || t.IsFlying) continue;
             Vector3 d = pos - t.transform.position; d.y = 0f;
             float m = d.magnitude;
             if (m < 0.9f && m > 1e-3f) dir += d / m * (0.9f - m) * 2.5f;
@@ -572,6 +600,7 @@ public class RE4Target : MonoBehaviour
 
     void Strike(Vector3 toPlayer, float dist)
     {
+        if (flier) { StartDive(); return; }
         state = State.Recover;
         stateUntil = Time.time + recoverTime;
         nextAttack = Time.time + attackCooldown;
@@ -608,9 +637,12 @@ public class RE4Target : MonoBehaviour
         float armTarget = 0f, fallTarget = 0f, tiltTarget = 0f, sway = 0f;
         Color tint = Color.clear;
 
+        if (flier) groundY = GroundY();
+
         switch (state)
         {
             case State.Active:
+                if (flier) { FlyActive(now, dt, toP, dist); break; }
                 if (chasePlayer && player)
                 {
                     ZombieNav.Tick(player.transform.position);
@@ -665,6 +697,7 @@ public class RE4Target : MonoBehaviour
             }
 
             case State.Recover:
+                if (flier) { FlyRecover(now, dt, ref tiltTarget); break; }
                 if (now >= stateUntil) state = State.Active;
                 break;
 
@@ -700,6 +733,21 @@ public class RE4Target : MonoBehaviour
                 break;
         }
 
+        // Fliers drop out of the sky when staggered, kicked or killed.
+        if (flier)
+        {
+            bool falls = state == State.Stagger || state == State.Knockdown || state == State.Dead;
+            Vector3 pos = transform.position;
+            if (falls && pos.y > groundY + 0.01f)
+            {
+                airVy -= 20f * dt;
+                pos.y = Mathf.Max(groundY, pos.y + airVy * dt);
+                transform.position = pos;
+            }
+            else airVy = 0f;
+            IsFlying = !falls && pos.y > groundY + 0.3f;
+        }
+
         // ---- visuals ----
         if (state != State.Windup) armAngle = Mathf.Lerp(armAngle, armTarget, 1f - Mathf.Exp(-8f * dt));
         foreach (var a in arms) a.localRotation = Quaternion.Euler(armAngle, 0f, 0f);
@@ -715,5 +763,122 @@ public class RE4Target : MonoBehaviour
             Color c = Color.Lerp(baseColors[i], tint, tint.a);
             rends[i].material.color = Color.Lerp(c, Color.white, flash);
         }
+    }
+    // ------------------------------------------------------------------ Flier AI
+
+    Vector3 PlayerChest => player.transform.position + Vector3.up * 1.2f;
+    Vector3 Body => transform.position + Vector3.up * 1f;
+
+    /// <summary>Highest non-enemy surface below us (ground or a roof).</summary>
+    float GroundY()
+    {
+        float best = float.NegativeInfinity;
+        foreach (var h in Physics.RaycastAll(transform.position + Vector3.up * 0.5f, Vector3.down, 120f, ~(1 << 2),
+                                             QueryTriggerInteraction.Ignore))
+            if (!h.collider.GetComponent<TargetHitbox>() && h.point.y > best) best = h.point.y;
+        return float.IsNegativeInfinity(best) ? 0f : best;
+    }
+
+    bool FlyBlocked(Vector3 dir, float distance)
+    {
+        foreach (var h in Physics.RaycastAll(Body, dir, distance, ~(1 << 2), QueryTriggerInteraction.Ignore))
+            if (!h.collider.GetComponent<TargetHitbox>()) return true;
+        return false;
+    }
+
+    bool CanSeePlayer()
+    {
+        Vector3 d = PlayerChest - Body;
+        return !FlyBlocked(d.normalized, d.magnitude - 0.5f);
+    }
+
+    void FlyTowards(Vector3 goal, float maxStep, float now)
+    {
+        Vector3 d = goal - transform.position;
+        float len = d.magnitude;
+        if (len < 0.01f) return;
+        Vector3 dir = d / len;
+        float step = Mathf.Min(maxStep, len);
+        if (FlyBlocked(dir, step + 0.6f))
+        {
+            // Something in the way: circle the other way and gain height.
+            if (now >= nextOrbitFlip) { orbitDir = -orbitDir; nextOrbitFlip = now + 1.5f; }
+            if (!FlyBlocked(Vector3.up, step + 1.5f)) transform.position += Vector3.up * step;
+            return;
+        }
+        transform.position += dir * step;
+    }
+
+    void FlyActive(float now, float dt, Vector3 toP, float dist)
+    {
+        Vector3 goal = spawnPos; // perched until it notices you
+        if (chasePlayer && player && (Aggro || dist < aggroRange))
+        {
+            if (!Aggro) orbitAngle = Mathf.Atan2(-toP.z, -toP.x); // start circling from where we are
+            Notice(); // also groans nearby walkers over
+            orbitAngle += orbitDir * flySpeed / orbitRadius * dt;
+            Vector3 pp = player.transform.position;
+            goal = pp + new Vector3(Mathf.Cos(orbitAngle), 0f, Mathf.Sin(orbitAngle)) * orbitRadius;
+            goal.y = pp.y + flyHeight + Mathf.Sin(now * 2f + spawnPos.x) * 0.4f;
+            Turn(toP, turnRate);
+
+            if (canAttack && now >= nextAttack && dist < 20f && CanSeePlayer())
+            {
+                state = State.Windup; // hover, screech, glow orange
+                isGrab = false;
+                currentWindup = windupTime;
+                stateUntil = now + currentWindup;
+            }
+        }
+        FlyTowards(goal, flySpeed * dt, now);
+    }
+
+    void StartDive()
+    {
+        state = State.Recover;
+        diving = true;
+        diveHit = false;
+        stateUntil = Time.time + maxDiveTime;
+        nextAttack = Time.time + maxDiveTime + attackCooldown;
+        diveDir = player ? (PlayerChest - Body).normalized : transform.forward;
+    }
+
+    void FlyRecover(float now, float dt, ref float tiltTarget)
+    {
+        if (!diving)
+        {
+            if (player) FlyTowards(new Vector3(transform.position.x, player.transform.position.y + flyHeight, transform.position.z),
+                                   flySpeed * 0.6f * dt, now);
+            if (now >= stateUntil) state = State.Active;
+            return;
+        }
+
+        tiltTarget = -45f; // nose down
+        Vector3 aim = player ? PlayerChest - Body : diveDir;
+        // Limited homing until it passes you: a late sidestep or dash makes it miss.
+        if (!diveHit && Vector3.Dot(aim, diveDir) > 0f)
+            diveDir = Vector3.RotateTowards(diveDir, aim.normalized, diveTurn * dt, 0f);
+        Vector3 flat = new Vector3(diveDir.x, 0f, diveDir.z);
+        if (flat.sqrMagnitude > 1e-4f) transform.rotation = Quaternion.LookRotation(flat);
+
+        if (!diveHit && player && aim.magnitude < 1.5f)
+        {
+            diveHit = true;
+            var r = player.ReceiveAttack(this, attackDamage, blockable: true, dodgeable: true);
+            if (state != State.Recover) return; // parried: OnParried staggered us and we fall
+            if (r == RE4Player.AttackResult.Hit) { diving = false; stateUntil = now + recoverTime; return; } // pull up
+        }
+
+        float step = diveSpeed * dt;
+        if (transform.position.y + diveDir.y * step <= groundY + 0.05f || FlyBlocked(diveDir, step + 0.5f))
+        {
+            // Slammed into the ground (or a wall): stunned, open for a kick.
+            transform.position = new Vector3(transform.position.x, groundY, transform.position.z);
+            Stagger(crashStagger, true);
+            flash = 0.8f;
+            return;
+        }
+        transform.position += diveDir * step;
+        if (now >= stateUntil) { diving = false; state = State.Active; }
     }
 }
