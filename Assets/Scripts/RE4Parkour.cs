@@ -15,6 +15,9 @@ using UnityEngine;
 ///     E again or Space cancels.
 ///   * Anything else (beams, undersides): hold E to swing. Steer with WASD, let go of E to fly off with your
 ///     momentum, Space to jump off with a boost.
+/// - Paraglider: press Space in the air (2.5 m+ off the ground) to open it. Look to steer, W to dive faster,
+///   S to slow down, A/D to drift. Updraft vents (<see cref="RE4Updraft"/>) carry you up. Space or crouch
+///   stows it; it also stows on landing or hitting a wall. Push forward into a ledge to grab it.
 /// RE4Player calls <see cref="Tick"/> once per frame from its movement step.
 /// </summary>
 [RequireComponent(typeof(RE4Player))]
@@ -81,6 +84,21 @@ public class RE4Parkour : MonoBehaviour
     public float hookZipAccel = 70f;
     public float hookCooldown = 0.8f;
 
+    [Header("Paraglider")]
+    public float glideMinHeight = 2.5f;
+    public float glideSpeed = 9f;
+    [Tooltip("Extra speed holding W (dive) / speed lost holding S.")]
+    public float glideDiveExtra = 4f, glideSlowExtra = 3f;
+    public float glideStrafe = 2.5f;
+    public float glideSink = 2.2f;
+    [Tooltip("Extra sink rate holding W.")]
+    public float glideDiveSink = 3f;
+    public float glideAccel = 8f;
+    [Tooltip("How fast the heading swings round to where you look (deg/s).")]
+    public float glideTurnRate = 120f;
+    [Tooltip("How hard opening the glider brakes a fall (m/s²).")]
+    public float glideOpenBrake = 30f;
+
     [Header("Landing")]
     public float hardLandingSpeed = 9f;
     public float fallDamageSpeed = 14f;
@@ -88,7 +106,7 @@ public class RE4Parkour : MonoBehaviour
     public float rollBufferTime = 0.4f;
     public float rollTime = 0.55f;
 
-    public enum Move { None, Climbing, Vaulting, WallRunning, Sliding, Rolling, Grappling }
+    public enum Move { None, Climbing, Vaulting, WallRunning, Sliding, Rolling, Grappling, Gliding }
     public enum Control { Normal, NoGravity, Override }
 
     public Move State { get; private set; }
@@ -127,6 +145,13 @@ public class RE4Parkour : MonoBehaviour
     LineRenderer rope;
     Transform hookHead;
 
+    // Paraglider
+    Vector3 glideDir;
+    float glideStart, glideBank;
+    Transform glider;
+    LineRenderer[] gliderLines;
+    Transform[] gliderTips;
+
     float landDip;
     string popup;
     float popupUntil;
@@ -148,6 +173,8 @@ public class RE4Parkour : MonoBehaviour
                               Prims.Lit(new Color(0.4f, 0.4f, 0.42f)), false).transform;
         hookHead.name = "GrappleHook";
         hookHead.gameObject.SetActive(false);
+
+        BuildGlider();
     }
 
     // ------------------------------------------------------------------ main step
@@ -157,6 +184,7 @@ public class RE4Parkour : MonoBehaviour
         Control c = TickInner(move, ref planarVel, ref vy, dt);
         UpdateCameraFx(dt);
         UpdateRope();
+        UpdateGlider();
         return c;
     }
 
@@ -194,6 +222,8 @@ public class RE4Parkour : MonoBehaviour
                 return TickRoll(ref planarVel);
             case Move.Grappling:
                 return TickGrapple(move, jumpBuffered, grounded, ref planarVel, ref vy, dt);
+            case Move.Gliding:
+                return TickGlide(move, jumpBuffered, grounded, ref planarVel, ref vy, dt);
         }
 
         if (!input || player.ActionLocked) return Control.Normal;
@@ -216,6 +246,13 @@ public class RE4Parkour : MonoBehaviour
 
         if (!grounded)
         {
+            if (jumpBuffered && now - lastGrounded > 0.25f && CanDeployGlider())
+            {
+                jumpPressedAt = -10f;
+                StartGlide(planarVel);
+                return Control.NoGravity;
+            }
+
             if (TryStartWallRun(move, planarVel, ref vy)) return Control.NoGravity;
 
             // Kick off a tall wall for extra height (once per airtime)
@@ -760,6 +797,128 @@ public class RE4Parkour : MonoBehaviour
         if ((end - start).sqrMagnitude > 1e-4f) hookHead.rotation = Quaternion.LookRotation(end - start);
     }
 
+    // ------------------------------------------------------------------ paraglider
+
+    bool CanDeployGlider() =>
+        !Physics.Raycast(transform.position + Vector3.up * 0.1f, Vector3.down, glideMinHeight + 0.1f, Mask,
+                         QueryTriggerInteraction.Ignore);
+
+    void StartGlide(Vector3 planarVel)
+    {
+        State = Move.Gliding;
+        glideStart = Time.time;
+        Vector3 hv = new Vector3(planarVel.x, 0f, planarVel.z);
+        glideDir = hv.sqrMagnitude > 1f ? hv.normalized : transform.forward;
+        glideBank = 0f;
+    }
+
+    void StowGlider()
+    {
+        State = Move.None;
+    }
+
+    Control TickGlide(Vector2 move, bool jumpBuffered, bool grounded, ref Vector3 planarVel, ref float vy, float dt)
+    {
+        float t = Time.time - glideStart;
+        bool input = player.InputLocked;
+        if (grounded || !input) { StowGlider(); return Control.Normal; }
+        if (GameInput.CrouchPressed || (jumpBuffered && t > 0.2f))
+        {
+            jumpPressedAt = -10f;
+            StowGlider();
+            return Control.Normal;
+        }
+
+        // Fly into a ledge while pushing forward: grab it.
+        if (move.y > 0.1f && TryClimbOrVault(planarVel)) return Control.Override;
+
+        // Real velocity from last frame (walls / ceilings take their share), not the air-damped one.
+        Vector3 vel = t > 0.05f ? cc.velocity : planarVel + Vector3.up * vy;
+        Vector3 hv = new Vector3(vel.x, 0f, vel.z);
+        if (t > 0.3f && (cc.collisionFlags & CollisionFlags.Sides) != 0 && hv.magnitude < 2f)
+        {
+            StowGlider(); // slammed into a wall
+            return Control.Normal;
+        }
+
+        // Heading swings round to where you look.
+        Vector3 fwd = transform.forward;
+        glideBank = Vector3.SignedAngle(glideDir, fwd, Vector3.up);
+        glideDir = Vector3.RotateTowards(glideDir, fwd, glideTurnRate * Mathf.Deg2Rad * dt, 0f);
+        glideDir.y = 0f;
+        glideDir.Normalize();
+
+        float speed = glideSpeed + (move.y > 0f ? move.y * glideDiveExtra : move.y * glideSlowExtra);
+        Vector3 want = glideDir * speed + transform.right * (move.x * glideStrafe);
+        planarVel = Vector3.MoveTowards(hv, want, glideAccel * dt);
+
+        float lift = RE4Updraft.LiftAt(transform.position + Vector3.up);
+        float targetVy = lift > 0f ? lift : -(glideSink + Mathf.Max(0f, move.y) * glideDiveSink);
+        float rate = vel.y < targetVy - 2f ? glideOpenBrake : lift > 0f ? 12f : 6f;
+        vy = Mathf.MoveTowards(vel.y, targetVy, rate * dt);
+        return Control.NoGravity;
+    }
+
+    void BuildGlider()
+    {
+        glider = new GameObject("Paraglider").transform;
+        glider.SetParent(transform, false);
+        glider.localPosition = new Vector3(0f, 3.4f, 0.5f);
+
+        var cloth = Prims.Lit(new Color(0.85f, 0.42f, 0.1f));
+        var trim = Prims.Lit(new Color(0.15f, 0.15f, 0.17f));
+        const int segs = 7;
+        const float R = 3.2f, step = 13f;
+        for (int i = 0; i < segs; i++)
+        {
+            float a = (i - (segs - 1) * 0.5f) * step;
+            float rad = a * Mathf.Deg2Rad;
+            var pos = new Vector3(Mathf.Sin(rad) * R, Mathf.Cos(rad) * R - R, 0f);
+            Prims.Make(PrimitiveType.Cube, glider, pos, new Vector3(0.74f, 0.06f, 1.5f), i % 2 == 0 ? cloth : trim,
+                       false, Quaternion.Euler(0f, 0f, -a)).name = "Cell";
+        }
+
+        // Lines from the wingtips down to the harness
+        float tipA = (segs - 1) * 0.5f * step * Mathf.Deg2Rad;
+        gliderTips = new Transform[2];
+        gliderLines = new LineRenderer[2];
+        var lineMat = Prims.Unlit(new Color(0.1f, 0.1f, 0.1f));
+        for (int k = 0; k < 2; k++)
+        {
+            float side = k == 0 ? -1f : 1f;
+            gliderTips[k] = new GameObject("Tip").transform;
+            gliderTips[k].SetParent(glider, false);
+            gliderTips[k].localPosition = new Vector3(Mathf.Sin(tipA) * R * side, Mathf.Cos(tipA) * R - R, 0f);
+            var lr = new GameObject("GliderLine").AddComponent<LineRenderer>();
+            lr.sharedMaterial = lineMat;
+            lr.positionCount = 2;
+            lr.startWidth = lr.endWidth = 0.015f;
+            lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            gliderLines[k] = lr;
+        }
+        glider.gameObject.SetActive(false);
+        foreach (var lr in gliderLines) lr.enabled = false;
+    }
+
+    void UpdateGlider()
+    {
+        bool show = State == Move.Gliding;
+        if (glider.gameObject.activeSelf != show) glider.gameObject.SetActive(show);
+        foreach (var lr in gliderLines) lr.enabled = show;
+        if (!show) return;
+
+        // Pop open, bank with the turn
+        float open = Mathf.SmoothStep(0.2f, 1f, Mathf.Clamp01((Time.time - glideStart) / 0.3f));
+        glider.localScale = Vector3.one * open;
+        glider.localRotation = Quaternion.Euler(0f, 0f, Mathf.Clamp(-glideBank * 0.3f, -15f, 15f));
+        for (int k = 0; k < 2; k++)
+        {
+            float side = k == 0 ? -1f : 1f;
+            gliderLines[k].SetPosition(0, gliderTips[k].position);
+            gliderLines[k].SetPosition(1, transform.position + Vector3.up * 1.4f + transform.right * (0.25f * side));
+        }
+    }
+
     // ------------------------------------------------------------------ camera
 
     void UpdateCameraFx(float dt)
@@ -790,6 +949,9 @@ public class RE4Parkour : MonoBehaviour
                     roll = Mathf.Clamp(-Vector3.Dot(swingVel, transform.right) * 1.2f, -14f, 14f); // bank into the swing
                     pitch = 0f;
                 }
+                break;
+            case Move.Gliding:
+                roll = Mathf.Clamp(-glideBank * 0.4f, -12f, 12f) - (player.InputLocked ? GameInput.Move.x * 4f : 0f);
                 break;
             case Move.Sliding:
                 roll = 4f;
@@ -852,5 +1014,7 @@ public class RE4Parkour : MonoBehaviour
         hookAttached = false;
         if (rope) rope.enabled = false;
         if (hookHead) hookHead.gameObject.SetActive(false);
+        if (glider) glider.gameObject.SetActive(false);
+        if (gliderLines != null) foreach (var lr in gliderLines) if (lr) lr.enabled = false;
     }
 }

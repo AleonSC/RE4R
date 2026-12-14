@@ -65,6 +65,7 @@ Built from the level design mockup, 40 m east of spawn (turn right and walk). 12
 - **Shortcut:** from Canal Road climb dumpster → crate → shop roofs, grapple the market hall lantern (G3), then the B2 water tower (G2).
 - **Construction site:** container stairs (2.2 / 4.4 / 6.6 m) and a crane jib (G4) to swing from.
 - Grapple: aim at a ledge (yellow marker) and tap **E** to zip up and mantle over it. Aim at a beam / underside (green marker) and hold **E** to swing; release to fly off, **Space** to jump off.
+- Paraglider: in the air (2.5 m+ up), press **Space** to open it. Look to steer, **W** dive, **S** slow, **A/D** drift. Updraft vents (faint rising rings) lift you: one at the clock tower's foot, one by the swing frames. **Space** / crouch stows it; push forward into a ledge to grab it.
 - Enemies slide around walls instead of walking through them.
 
 ## Parkour (Dying Light 2 style)
