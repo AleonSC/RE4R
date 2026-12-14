@@ -120,7 +120,7 @@ public class RE4Gun : MonoBehaviour
     int zoomLevel;
     static Texture2D scopeTex;
 
-    float spread, aimBlend, drawBlend, nextFire, reloadStart, kick, smoothedTurn, lastShot = -10f;
+    float spread, aimBlend, drawBlend, wallBlend, nextFire, reloadStart, kick, smoothedTurn, lastShot = -10f;
     Vector3 aimPoint, aimDir, swayPos;
     bool aimHit;
     static readonly Queue<GameObject> decals = new Queue<GameObject>();
@@ -236,9 +236,9 @@ public class RE4Gun : MonoBehaviour
 
     void BuildPistolModel()
     {
-        lowPos = new Vector3(0.20f, -0.34f, 0.40f);
-        lowRot = Quaternion.Euler(40f, -15f, 6f);
-        aimPos = new Vector3(0.10f, -0.13f, 0.36f);
+        lowPos = new Vector3(0.18f, -0.23f, 0.40f);
+        lowRot = Quaternion.Euler(30f, -15f, 6f);
+        aimPos = new Vector3(0.10f, -0.12f, 0.36f);
         model = NewModelRoot("PistolModel");
 
         var metal = Prims.Lit(new Color(0.13f, 0.13f, 0.14f));
@@ -265,9 +265,9 @@ public class RE4Gun : MonoBehaviour
 
     void BuildShotgunModel()
     {
-        lowPos = new Vector3(0.22f, -0.3f, 0.3f);
-        lowRot = Quaternion.Euler(30f, -25f, 10f);
-        aimPos = new Vector3(0.13f, -0.17f, 0.22f);
+        lowPos = new Vector3(0.2f, -0.2f, 0.32f);
+        lowRot = Quaternion.Euler(22f, -22f, 10f);
+        aimPos = new Vector3(0.12f, -0.13f, 0.26f);
         model = NewModelRoot("ShotgunModel");
 
         var metal = Prims.Lit(new Color(0.12f, 0.12f, 0.13f));
@@ -294,8 +294,8 @@ public class RE4Gun : MonoBehaviour
 
     void BuildSniperModel()
     {
-        lowPos = new Vector3(0.22f, -0.3f, 0.3f);
-        lowRot = Quaternion.Euler(30f, -25f, 10f);
+        lowPos = new Vector3(0.2f, -0.2f, 0.32f);
+        lowRot = Quaternion.Euler(22f, -22f, 10f);
         aimPos = new Vector3(0f, -0.09f, 0.12f); // scope comes up to the eye
         model = NewModelRoot("SniperModel");
 
@@ -649,6 +649,13 @@ public class RE4Gun : MonoBehaviour
             }
         }
 
+        // Wall tuck: pull back and dip instead of clipping through walls
+        float reach = aimPos.z + (muzzle ? muzzle.localPosition.z : 0.4f) + 0.05f;
+        wallBlend = Mathf.Lerp(wallBlend, Viewmodel.WallAmount(cam, reach), 1f - Mathf.Exp(-12f * dt));
+        float w = Mathf.SmoothStep(0f, 1f, wallBlend);
+        pos += new Vector3(0.03f, -0.06f, -0.18f) * w;
+        rot = Quaternion.Slerp(rot, rot * Quaternion.Euler(35f, -35f, 0f), w);
+
         // Shot kick
         kick = Mathf.Lerp(kick, 0f, 1f - Mathf.Exp(-(kind == Kind.Shotgun ? 9f : 14f) * dt));
         pos += new Vector3(0f, 0.012f, -0.05f) * (kick * modelKick);
@@ -664,8 +671,7 @@ public class RE4Gun : MonoBehaviour
             pos += new Vector3(0f, 0f, -0.015f * slide);
         }
 
-        model.localPosition = pos;
-        model.localRotation = rot;
+        Viewmodel.Apply(model, pos, rot, player.Cam);
         model.gameObject.SetActive(!IsScoped); // looking through the scope
     }
 

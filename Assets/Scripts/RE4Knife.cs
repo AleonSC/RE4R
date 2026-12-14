@@ -272,8 +272,7 @@ public class RE4Knife : MonoBehaviour
             rot *= Quaternion.Euler(-25f * parryFx, 0f, 0f);
         }
 
-        knife.localPosition = pos;
-        knife.localRotation = rot;
+        Viewmodel.Apply(knife, pos, rot, player.Cam);
         knife.gameObject.SetActive(slashing || equipBlend > 0.01f || guardBlend > 0.01f || parryFx > 0.01f);
     }
 
