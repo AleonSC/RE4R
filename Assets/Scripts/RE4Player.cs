@@ -85,6 +85,8 @@ public class RE4Player : MonoBehaviour
     [System.NonSerialized] public float AimMoveMultiplier = 1f;
     [System.NonSerialized] public Vector2 ViewSway;
     public RE4Knife Knife { get; private set; }
+    public RE4Parkour Parkour { get; private set; }
+    public bool IsGrounded => cc.enabled && cc.isGrounded;
 
     CharacterController cc;
     float yaw, pitch, vy;
@@ -135,10 +137,12 @@ public class RE4Player : MonoBehaviour
     void Start()
     {
         Knife = GetComponentInChildren<RE4Knife>();
+        Parkour = GetComponent<RE4Parkour>();
+        if (!GetComponent<RE4PauseMenu>()) gameObject.AddComponent<RE4PauseMenu>();
         LockCursor(true);
     }
 
-    static void LockCursor(bool locked)
+    public static void LockCursor(bool locked)
     {
         Cursor.lockState = locked ? CursorLockMode.Locked : CursorLockMode.None;
         Cursor.visible = !locked;
@@ -157,8 +161,8 @@ public class RE4Player : MonoBehaviour
         float dt = Time.deltaTime;
 
         JustLockedCursor = false;
-        if (GameInput.EscapePressed) LockCursor(false);
-        else if (!InputLocked && GameInput.FirePressed) { LockCursor(true); JustLockedCursor = true; }
+        // Esc opens the pause menu (RE4PauseMenu). If the mouse got freed some other way, a click recaptures it.
+        if (!RE4PauseMenu.IsPaused && !InputLocked && GameInput.ClickPressed) { LockCursor(true); JustLockedCursor = true; }
         DamageFlash = Mathf.MoveTowards(DamageFlash, 0f, dt * 2f);
 
         Vector2 move = InputLocked && !ActionLocked ? GameInput.Move : Vector2.zero;
@@ -175,10 +179,16 @@ public class RE4Player : MonoBehaviour
         bool canCrouch = InputLocked && !ActionLocked && qtLeft <= 0f;
         if (canCrouch && GameInput.CrouchPressed)
         {
-            dodgeUntil = Time.time + dodgeTime;
-            dodgeSide = move.x != 0f ? Mathf.Sign(move.x) : (Random.value < 0.5f ? -1f : 1f);
+            if (Parkour && !IsGrounded) Parkour.BufferRoll();                          // safety roll on landing
+            else if (Parkour && IsSprinting && Parkour.TryStartSlide(planarVel)) { }   // slide
+            else
+            {
+                dodgeUntil = Time.time + dodgeTime;
+                dodgeSide = move.x != 0f ? Mathf.Sign(move.x) : (Random.value < 0.5f ? -1f : 1f);
+            }
         }
-        IsCrouching = (canCrouch && GameInput.Crouch) || IsDodging;
+        bool parkourBusy = Parkour && Parkour.BlocksAim;
+        IsCrouching = (canCrouch && GameInput.Crouch && !parkourBusy) || IsDodging || (Parkour && Parkour.LowStance);
 
         // Dash: quick burst in the input direction (backwards with no input).
         if (InputLocked && !ActionLocked && qtLeft <= 0f && !IsDashing && Time.time >= dashStart + dashTime + dashCooldown
@@ -192,7 +202,7 @@ public class RE4Player : MonoBehaviour
         }
         if (IsDashing) IsCrouching = false;
 
-        IsAiming = InputLocked && GameInput.Aim && qtLeft <= 0f && !AimBlocked && !ActionLocked && !IsDashing;
+        IsAiming = InputLocked && GameInput.Aim && qtLeft <= 0f && !AimBlocked && !ActionLocked && !IsDashing && !parkourBusy;
         IsSprinting = !IsAiming && !AimBlocked && !IsCrouching && qtLeft <= 0f && GameInput.Sprint && move.y > 0.1f;
 
         if (qtLeft > 0f)
@@ -229,10 +239,13 @@ public class RE4Player : MonoBehaviour
             float dp = (Time.time - dashStart) / dashTime;
             roll += Mathf.Sin(dp * Mathf.PI) * 8f * -dashRollSide;
         }
-        CamPivot.localRotation = Quaternion.Euler(pitch - kickPitch + ViewSway.y, kickYaw + ViewSway.x, roll);
+        if (Parkour) roll += Parkour.CameraRoll;
+        float pitchFx = Parkour ? Parkour.CameraPitch : 0f;
+        CamPivot.localRotation = Quaternion.Euler(pitch - kickPitch + ViewSway.y + pitchFx, kickYaw + ViewSway.x, roll);
 
         float eye = IsDodging ? dodgeEyeHeight : (IsCrouching ? crouchEyeHeight : eyeHeight);
         if (IsDashing) eye -= Mathf.Sin((Time.time - dashStart) / dashTime * Mathf.PI) * 0.15f;
+        if (Parkour) eye += Parkour.EyeOffset;
         Vector3 pivotPos = CamPivot.localPosition;
         pivotPos.y = Mathf.Lerp(pivotPos.y, eye, 1f - Mathf.Exp(-18f * dt));
         CamPivot.localPosition = pivotPos;
@@ -248,7 +261,8 @@ public class RE4Player : MonoBehaviour
         if (IsCrouching) speed *= IsDodging ? 0.3f : crouchSpeedMultiplier;
 
         Vector3 wish = (transform.right * move.x + transform.forward * move.y) * speed;
-        planarVel = Vector3.Lerp(planarVel, wish, 1f - Mathf.Exp(-acceleration * dt));
+        float accel = Parkour && !IsGrounded ? acceleration * Parkour.airControl : acceleration;
+        planarVel = Vector3.Lerp(planarVel, wish, 1f - Mathf.Exp(-accel * dt));
         if (IsDashing)
         {
             // Linear ease-out: v0 = 2D/T so the dash covers exactly dashDistance.
@@ -256,9 +270,16 @@ public class RE4Player : MonoBehaviour
             planarVel = dashDir * (2f * dashDistance / dashTime * (1f - dp));
         }
 
-        if (cc.isGrounded && vy < 0f) vy = -2f;
-        vy += gravity * dt;
-        cc.Move((planarVel + Vector3.up * vy) * dt);
+        var control = Parkour ? Parkour.Tick(move, ref planarVel, ref vy, dt) : RE4Parkour.Control.Normal;
+        if (control != RE4Parkour.Control.Override) // Override: parkour moved us itself (climb / vault)
+        {
+            if (control == RE4Parkour.Control.Normal)
+            {
+                if (cc.isGrounded && vy < 0f) vy = -2f;
+                vy += gravity * dt;
+            }
+            cc.Move((planarVel + Vector3.up * vy) * dt);
+        }
 
         float hs = new Vector3(planarVel.x, 0f, planarVel.z).magnitude;
         MoveFactor = hs / walkSpeed;
@@ -299,12 +320,20 @@ public class RE4Player : MonoBehaviour
         }
         if (blockable && Knife && Knife.TryParry(attacker)) return AttackResult.Parried;
 
-        Health -= damage;
-        DamageFlash = 1f;
-        AddRecoil(6f, Random.Range(-4f, 4f), 0f);
         Vector3 away = transform.position - attacker.transform.position;
         away.y = 0f;
         Push(away.normalized * 4f);
+        TakeDamage(damage);
+        return AttackResult.Hit;
+    }
+
+    /// <summary>Raw damage (enemy hits, fall damage). Respawns at the start on death.</summary>
+    public void TakeDamage(int damage)
+    {
+        if (damage <= 0) return;
+        Health -= damage;
+        DamageFlash = 1f;
+        AddRecoil(6f, Random.Range(-4f, 4f), 0f);
 
         if (Health <= 0)
         {
@@ -313,9 +342,9 @@ public class RE4Player : MonoBehaviour
             transform.position = spawnPos;
             cc.enabled = true;
             planarVel = Vector3.zero;
+            vy = 0f;
             deathMsgUntil = Time.time + 2.5f;
         }
-        return AttackResult.Hit;
     }
 
     void ShowDodgeMsg(string text, Color c)
@@ -358,7 +387,7 @@ public class RE4Player : MonoBehaviour
         {
             if (!t.DodgePromptActive || (t.transform.position - transform.position).sqrMagnitude > 3.5f * 3.5f) continue;
             GUI.color = new Color(1f, 0.25f, 0.2f);
-            GUI.Label(new Rect(cx - 150f, cy + 95f, 300f, 40f), "[C]  DODGE", promptStyle);
+            GUI.Label(new Rect(cx - 150f, cy + 95f, 300f, 40f), $"[{KeyBindings.Label(GameAction.Crouch)}]  DODGE", promptStyle);
             GUI.color = Color.white;
             break;
         }

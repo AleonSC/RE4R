@@ -17,8 +17,11 @@ public static class RE4DemoBootstrap
         foreach (var c in Camera.allCameras) c.gameObject.SetActive(false);
 
         BuildWorld();
+        BuildParkourCourse();
+        RE4CityBlock.Build();
         SpawnPlayer();
         SpawnTargets();
+        new GameObject("ZombieSpawner").AddComponent<RE4ZombieSpawner>(); // endless horde
     }
 
     static void BuildWorld()
@@ -65,6 +68,8 @@ public static class RE4DemoBootstrap
             float dist = 10f + (float)rng.NextDouble() * 60f;
             Vector3 p = new Vector3(Mathf.Cos(ang) * dist, 0f, Mathf.Sin(ang) * dist);
             if (Mathf.Abs(p.x) < 4f && p.z > 0f) continue; // keep the range lane clear
+            if (Mathf.Abs(p.x) < 26f && p.z < -4f && p.z > -60f) continue; // keep the parkour course clear
+            if (RE4CityBlock.Contains(p, 10f)) continue;                     // keep the city block clear
             float s = 1f + (float)rng.NextDouble() * 2f;
             float h = 1f + (float)rng.NextDouble() * 3f;
             Prims.Make(PrimitiveType.Cube, null, p + Vector3.up * h * 0.5f, new Vector3(s, h, s),
@@ -81,6 +86,48 @@ public static class RE4DemoBootstrap
         }
     }
 
+    /// <summary>Parkour course behind the spawn point (look back: S+Shift).</summary>
+    static void BuildParkourCourse()
+    {
+        var concrete = Prims.Lit(new Color(0.55f, 0.55f, 0.52f));
+        var brick = Prims.Lit(new Color(0.5f, 0.32f, 0.26f));
+        var accent = Prims.Lit(new Color(0.85f, 0.6f, 0.15f));
+
+        void Block(Vector3 center, Vector3 size, Material m) =>
+            Prims.Make(PrimitiveType.Cube, null, center, size, m).name = "Parkour";
+        void Box(float x, float z, float w, float h, float d, Material m) =>
+            Block(new Vector3(x, h * 0.5f, z), new Vector3(w, h, d), m);
+
+        // Vault lane: low thin walls (sprint + Space)
+        for (int i = 0; i < 3; i++) Box(0f, -8f - i * 5f, 4f, 1f, 0.4f, accent);
+
+        // Mantle practice: 1.5 m and 2.2 m blocks
+        Box(-6f, -9f, 2f, 1.5f, 2f, concrete);
+        Box(-6f, -14f, 2f, 2.2f, 2f, concrete);
+
+        // Rooftop route: step block → roof A (4 m) → 3 m gap → roof B → wall run → roof C (5 m) → tower (8 m)
+        Box(8f, -11f, 2f, 1.8f, 2f, concrete);
+        Box(8f, -17f, 8f, 4f, 8f, brick);          // A: z -21..-13
+        Box(8f, -28f, 8f, 4f, 8f, brick);          // B: z -32..-24
+        Block(new Vector3(12.4f, 3f, -36f), new Vector3(0.5f, 6f, 9f), concrete); // wall-run wall beside the gap
+        Box(8f, -44f, 8f, 5f, 8f, brick);          // C: z -48..-40
+        Box(8f, -51f, 3f, 8f, 3f, concrete);       // tower: jump off for fall damage / safety roll
+
+        // Parallel walls for chained wall jumps
+        Block(new Vector3(-14f, 2f, -30f), new Vector3(0.5f, 4f, 16f), concrete);
+        Block(new Vector3(-18.5f, 2f, -30f), new Vector3(0.5f, 4f, 16f), concrete);
+        Box(-16.25f, -39.5f, 5f, 3.2f, 3f, brick);  // ledge at the end of the walls
+
+        // Grapple swing frames: tall posts with a crossbar to hook onto
+        var steel = Prims.Lit(new Color(0.3f, 0.32f, 0.36f));
+        foreach (float z in new[] { -28f, -40f, -52f })
+        {
+            Block(new Vector3(-3f, 5f, z), new Vector3(0.4f, 10f, 0.4f), steel);
+            Block(new Vector3(3f, 5f, z), new Vector3(0.4f, 10f, 0.4f), steel);
+            Block(new Vector3(0f, 10f, z), new Vector3(6.4f, 0.4f, 0.4f), steel);
+        }
+    }
+
     static void SpawnPlayer()
     {
         var go = new GameObject("Player");
@@ -91,6 +138,7 @@ public static class RE4DemoBootstrap
         cc.radius = 0.35f;
         cc.center = new Vector3(0f, 0.9f, 0f);
         var player = go.AddComponent<RE4Player>();
+        go.AddComponent<RE4Parkour>();
         RE4Gun.Add(player.Cam.gameObject, RE4Gun.Kind.Pistol);
         RE4Gun.Add(player.Cam.gameObject, RE4Gun.Kind.Shotgun);
         RE4Gun.Add(player.Cam.gameObject, RE4Gun.Kind.Sniper);

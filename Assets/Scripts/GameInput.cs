@@ -5,66 +5,65 @@ using UnityEngine.InputSystem;
 
 /// <summary>
 /// Thin input wrapper so the scripts work with either the legacy Input Manager
-/// or the new Input System package.
-/// Mouse look is in "legacy axis units" (~0.1 per pixel).
+/// or the new Input System package. Buttons go through the rebindable <see cref="KeyBindings"/>.
+/// Mouse look is in "legacy axis units" (~0.1 per pixel), scaled by the menu sensitivity.
 /// </summary>
 public static class GameInput
 {
-#if ENABLE_INPUT_SYSTEM && !ENABLE_LEGACY_INPUT_MANAGER
-    static Keyboard K => Keyboard.current;
-    static Mouse M => Mouse.current;
+    static bool H(GameAction a) => KeyBindings.Held(a);
+    static bool P(GameAction a) => KeyBindings.Pressed(a);
 
     public static Vector2 Move
     {
         get
         {
-            if (K == null) return Vector2.zero;
-            float x = (K.dKey.isPressed ? 1f : 0f) - (K.aKey.isPressed ? 1f : 0f);
-            float y = (K.wKey.isPressed ? 1f : 0f) - (K.sKey.isPressed ? 1f : 0f);
+            float x = (H(GameAction.MoveRight) ? 1f : 0f) - (H(GameAction.MoveLeft) ? 1f : 0f);
+            float y = (H(GameAction.MoveForward) ? 1f : 0f) - (H(GameAction.MoveBack) ? 1f : 0f);
             return Vector2.ClampMagnitude(new Vector2(x, y), 1f);
         }
     }
-    public static Vector2 Look => M == null ? Vector2.zero : M.delta.ReadValue() * 0.1f;
-    public static bool Aim => M != null && M.rightButton.isPressed;
-    public static bool FirePressed => M != null && M.leftButton.wasPressedThisFrame;
-    public static bool ReloadPressed => K != null && K.rKey.wasPressedThisFrame;
-    public static bool Sprint => K != null && K.leftShiftKey.isPressed;
-    public static bool SprintPressed => K != null && K.leftShiftKey.wasPressedThisFrame;
-    public static bool EscapePressed => K != null && K.escapeKey.wasPressedThisFrame;
-    public static bool Guard => K != null && K.spaceKey.isPressed;
-    public static bool MeleePressed => K != null && K.fKey.wasPressedThisFrame;
-    public static bool Crouch => K != null && (K.cKey.isPressed || K.leftCtrlKey.isPressed);
-    /// <summary>0-based slot of a number key pressed this frame, or -1.</summary>
-    public static int WeaponSlotPressed =>
-        K == null ? -1 : K.digit1Key.wasPressedThisFrame ? 0 : K.digit2Key.wasPressedThisFrame ? 1 : K.digit3Key.wasPressedThisFrame ? 2 : -1;
-    public static float Scroll => M == null ? 0f : M.scroll.ReadValue().y;
-    public static bool DashPressed => K != null && K.qKey.wasPressedThisFrame;
-    public static bool CrouchPressed => K != null && (K.cKey.wasPressedThisFrame || K.leftCtrlKey.wasPressedThisFrame);
-#else
-    public static Vector2 Move
+
+    public static Vector2 Look
     {
         get
         {
-            float x = (Input.GetKey(KeyCode.D) ? 1f : 0f) - (Input.GetKey(KeyCode.A) ? 1f : 0f);
-            float y = (Input.GetKey(KeyCode.W) ? 1f : 0f) - (Input.GetKey(KeyCode.S) ? 1f : 0f);
-            return Vector2.ClampMagnitude(new Vector2(x, y), 1f);
+            Vector2 raw = RawLook * KeyBindings.LookScale;
+            if (KeyBindings.InvertY) raw.y = -raw.y;
+            return raw;
         }
     }
-    public static Vector2 Look => new Vector2(Input.GetAxisRaw("Mouse X"), Input.GetAxisRaw("Mouse Y"));
-    public static bool Aim => Input.GetMouseButton(1);
-    public static bool FirePressed => Input.GetMouseButtonDown(0);
-    public static bool ReloadPressed => Input.GetKeyDown(KeyCode.R);
-    public static bool Sprint => Input.GetKey(KeyCode.LeftShift);
-    public static bool SprintPressed => Input.GetKeyDown(KeyCode.LeftShift);
-    public static bool EscapePressed => Input.GetKeyDown(KeyCode.Escape);
-    public static bool Guard => Input.GetKey(KeyCode.Space);
-    public static bool MeleePressed => Input.GetKeyDown(KeyCode.F);
-    public static bool Crouch => Input.GetKey(KeyCode.C) || Input.GetKey(KeyCode.LeftControl);
-    /// <summary>0-based slot of a number key pressed this frame, or -1.</summary>
+
+    public static bool Aim => H(GameAction.Aim);
+    public static bool FirePressed => P(GameAction.Fire);
+    public static bool ReloadPressed => P(GameAction.Reload);
+    public static bool Sprint => H(GameAction.Sprint);
+    public static bool SprintPressed => P(GameAction.Sprint);
+    public static bool Guard => H(GameAction.Guard);
+    public static bool Jump => H(GameAction.Jump);
+    public static bool JumpPressed => P(GameAction.Jump);
+    public static bool Grapple => H(GameAction.Grapple);
+    public static bool GrapplePressed => P(GameAction.Grapple);
+    public static bool MeleePressed => P(GameAction.Melee);
+    public static bool Crouch => H(GameAction.Crouch);
+    public static bool CrouchPressed => P(GameAction.Crouch);
+    public static bool DashPressed => P(GameAction.Dash);
+    /// <summary>0-based slot of a weapon key pressed this frame, or -1.</summary>
     public static int WeaponSlotPressed =>
-        Input.GetKeyDown(KeyCode.Alpha1) ? 0 : Input.GetKeyDown(KeyCode.Alpha2) ? 1 : Input.GetKeyDown(KeyCode.Alpha3) ? 2 : -1;
+        P(GameAction.Weapon1) ? 0 : P(GameAction.Weapon2) ? 1 : P(GameAction.Weapon3) ? 2 : -1;
+
+#if ENABLE_INPUT_SYSTEM && !ENABLE_LEGACY_INPUT_MANAGER
+    static Vector2 RawLook => Mouse.current == null ? Vector2.zero : Mouse.current.delta.ReadValue() * 0.1f;
+    public static float Scroll => Mouse.current == null ? 0f : Mouse.current.scroll.ReadValue().y;
+    /// <summary>Esc is fixed (pause menu), not rebindable.</summary>
+    public static bool EscapePressed => Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame;
+    /// <summary>Raw left click, used to recapture the mouse regardless of bindings.</summary>
+    public static bool ClickPressed => Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame;
+#else
+    static Vector2 RawLook => new Vector2(Input.GetAxisRaw("Mouse X"), Input.GetAxisRaw("Mouse Y"));
     public static float Scroll => Input.mouseScrollDelta.y;
-    public static bool DashPressed => Input.GetKeyDown(KeyCode.Q);
-    public static bool CrouchPressed => Input.GetKeyDown(KeyCode.C) || Input.GetKeyDown(KeyCode.LeftControl);
+    /// <summary>Esc is fixed (pause menu), not rebindable.</summary>
+    public static bool EscapePressed => Input.GetKeyDown(KeyCode.Escape);
+    /// <summary>Raw left click, used to recapture the mouse regardless of bindings.</summary>
+    public static bool ClickPressed => Input.GetMouseButtonDown(0);
 #endif
 }

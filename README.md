@@ -19,11 +19,23 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 | R | Reload |
 | 1 / 2 / 3 / mouse wheel | Switch pistol / shotgun / sniper (wheel zooms while scoped) |
 | LMB (not aiming) | Knife slash (tap up to 3× for a combo) |
-| Space (hold) | Knife guard / parry |
+| V (hold) | Knife guard / parry |
+| Space | Jump / climb / vault (parkour) |
+| E (hold) | Grappling hook |
 | F | Melee kick (when prompted) |
 | C / Ctrl | Crouch (hold) / dodge (tap) |
 | Q | Dash (RE3R-style) |
-| Esc / Click | Release / capture mouse |
+| Esc | Pause menu (rebind keys, mouse sensitivity, invert Y) |
+| Click | Recapture mouse (e.g. after alt-tab) |
+
+Defaults listed; every key except Esc can be rebound.
+
+## Pause menu & keybinds
+- **Esc** pauses (time and audio freeze) and frees the mouse; the game also pauses when the window loses focus.
+- **Controls**: each action has a primary and secondary slot. Click a slot, then press a key or mouse button (Backspace clears, Esc cancels). A key already used elsewhere is moved, with a notice.
+- Look sensitivity slider and invert Y; **Reset to defaults** restores everything.
+- Saved in PlayerPrefs. HUD prompts (`[F] KICK`, the help text) show your current keys.
+- Code: `KeyBindings` (map + save), `GameInput` (reads it), `RE4PauseMenu` (UI, auto-added to the player).
 
 ## RE4R feel
 - Can only shoot while aiming; gun sits at low-ready otherwise.
@@ -51,10 +63,37 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 - **Perfect dodge:** if an attack (any kind, even a grab) lands within 0.2 s of starting the dash, it misses, time slows, and your reticle snaps to full focus for 1.5 s — line up the counter-headshot.
 - A mistimed dash only helps if it carries you out of reach.
 
+## Endless zombies
+`RE4ZombieSpawner` keeps zombies coming forever. They appear on open street-level ground 18–32 m away (behind or beside you when possible) and head straight for you.
+- Starts at 6 alive, one spawn every 3 s. Every 30 s is a new wave: +1 max alive (up to 24) and spawns 10% faster (down to one every 0.8 s).
+- Spawned bodies disappear 6 s after death. The hand-placed zombies still respawn where they started.
+- Top-right shows wave, zombies alive / max, and kills. All numbers are tunable on the spawner.
+
+## City block: "Block 01 — Market Quarter"
+Built from the level design mockup, 40 m east of spawn (turn right and walk). 125 × 90 m.
+- **Combat route (beats 1–4):** zombies on Mill Lane (west street) → zombie ambush in the plaza (fountain + barricades for cover) → market hall interior through the west arches (stalls as cover) → service yard crates. Enemies only wake when you get within 14 m, so each beat triggers in turn.
+- **Up top (beats 5–7):** climb the fire-escape stack in the 4 m wall-run alley to the tenement roofs (12 m, 3 m gaps), then grapple the clock tower lip (24 m) for a sniper perch over the plaza.
+- **Shortcut:** from Canal Road climb dumpster → crate → shop roofs, grapple the market hall lantern (G3), then the B2 water tower (G2).
+- **Construction site:** container stairs (2.2 / 4.4 / 6.6 m) and a crane jib (G4) to swing from.
+- Grapple: aim at a ledge (yellow marker) and tap **E** to zip up and mantle over it. Aim at a beam / underside (green marker) and hold **E** to swing; release to fly off, **Space** to jump off.
+- Enemies slide around walls instead of walking through them.
+
+## Parkour (Dying Light 2 style)
+Course is behind the spawn (quick turn: S + Shift).
+- **Jump** (Space) with coyote time and input buffering; sprint-jumps carry momentum, air control is low.
+- **Climb / mantle:** jump at a ledge up to ~2.3 m above your feet. Holding Space in the air grabs ledges as they come into reach.
+- **Vault:** sprint + Space at a low, thin wall (orange) to hop over without losing speed.
+- **Wall climb boost:** hold Space + forward into a tall wall while airborne for one extra kick upward.
+- **Wall run:** be airborne at speed next to a wall while holding forward. **Space** to wall-jump off (chain between the parallel walls).
+- **Slide:** C/Ctrl while sprinting. Space during a slide to slide-jump.
+- **Landing:** falls over ~9 m/s are a hard landing (slowdown); over ~14 m/s also hurt. Press **C just before landing** for a **safety roll** that cancels both — try it off the 8 m tower.
+- **Grappling hook (hold E):** a green marker appears when the crosshair is on a surface within 28 m that's above you. The rope reels you in, then you swing; steer with WASD. Let go of E to fly off with your momentum, or press Space to jump off with a boost. Three steel swing frames line the course; rooftops work too.
+- Enemies can't hit you on a rooftop.
+
 ## Knife & parry
 - Villagers walk up, raise their arms (glowing orange), then swing. Body shots won't interrupt the windup.
-- Hold **Space** when the swing lands = **parry** (pushes you back, costs knife durability).
-- Press Space within **0.2 s** of the hit (when the glow flares) = **perfect parry**: slow-mo, little durability lost, and the enemy is left wide open.
+- Hold **V** when the swing lands = **parry** (pushes you back, costs knife durability).
+- Press V within **0.2 s** of the hit (when the glow flares) = **perfect parry**: slow-mo, little durability lost, and the enemy is left wide open.
 - Open enemies (after a perfect parry or a headshot) glow yellow and show **[F] KICK**. The kick knocks down everyone in front of you.
 - If the knife hits 0 durability it breaks; in this demo it repairs itself after 10 s.
 ## Crouch dodge

@@ -18,6 +18,8 @@ public class RE4Target : MonoBehaviour
     [Header("Health")]
     public int maxHealth = 6;
     public float respawnDelay = 4f;
+    [Tooltip("Off: the body is removed after respawnDelay instead of coming back (used by the endless spawner).")]
+    public bool respawnOnDeath = true;
 
     [Header("Movement")]
     public bool chasePlayer = false;
@@ -68,6 +70,8 @@ public class RE4Target : MonoBehaviour
     public Color Tint { get; private set; }
     /// <summary>Raised on every hit that lands: (headshot, direction).</summary>
     public event System.Action<bool, Vector3> Damaged;
+    /// <summary>Raised once when this enemy dies.</summary>
+    public event System.Action<RE4Target> Died;
 
     State state = State.Active;
     float stateUntil, nextAttack;
@@ -250,6 +254,7 @@ public class RE4Target : MonoBehaviour
         stateUntil = Time.time + respawnDelay;
         vulnerable = false;
         foreach (var c in hitboxes) c.enabled = false;
+        Died?.Invoke(this);
     }
 
     void Respawn()
@@ -272,6 +277,29 @@ public class RE4Target : MonoBehaviour
         transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(dir), degPerSec * Time.deltaTime);
     }
 
+    /// <summary>Walk forward, sliding around walls instead of through them (no navmesh in the demo).</summary>
+    void StepAround(Vector3 forward, float distance)
+    {
+        foreach (float angle in new[] { 0f, 45f, -45f, 90f, -90f })
+        {
+            Vector3 dir = Quaternion.Euler(0f, angle, 0f) * forward;
+            if (Blocked(dir)) continue;
+            transform.position += dir * (distance * (angle == 0f ? 1f : 0.8f));
+            return;
+        }
+    }
+
+    bool Blocked(Vector3 dir)
+    {
+        var hits = Physics.RaycastAll(transform.position + Vector3.up * 0.6f, dir, 0.7f, ~(1 << 2), QueryTriggerInteraction.Ignore);
+        foreach (var h in hits)
+            if (!h.collider.GetComponent<TargetHitbox>()) return true; // a wall, not an enemy body part
+        return false;
+    }
+
+    /// <summary>Can't hit a player standing on a rooftop.</summary>
+    bool SameLevel() => player && Mathf.Abs(player.transform.position.y - transform.position.y) < 1.2f;
+
     void Strike(Vector3 toPlayer, float dist)
     {
         state = State.Recover;
@@ -281,7 +309,7 @@ public class RE4Target : MonoBehaviour
         {
             armAngle = 0f; // lunge with arms out
             transform.position += transform.forward * 0.5f;
-            if (player && dist <= attackReach + 0.5f && Vector3.Angle(transform.forward, toPlayer) < 60f)
+            if (player && dist <= attackReach + 0.5f && SameLevel() && Vector3.Angle(transform.forward, toPlayer) < 60f)
             {
                 var r = player.ReceiveAttack(this, grabDamage, blockable: false, dodgeable: true);
                 if (r == RE4Player.AttackResult.Dodged) stateUntil = Time.time + whiffRecoverTime; // whiffed, off balance
@@ -290,7 +318,7 @@ public class RE4Target : MonoBehaviour
         else
         {
             armAngle = 35f; // snap the arms down: the swing
-            if (player && dist <= attackReach && Vector3.Angle(transform.forward, toPlayer) < 60f)
+            if (player && dist <= attackReach && SameLevel() && Vector3.Angle(transform.forward, toPlayer) < 60f)
                 player.ReceiveAttack(this, attackDamage); // may call OnParried and change our state
         }
     }
@@ -316,7 +344,7 @@ public class RE4Target : MonoBehaviour
                 if (chasePlayer && player && dist < aggroRange)
                 {
                     Turn(toP, 120f);
-                    if (dist > stopDistance) transform.position += transform.forward * (moveSpeed * dt);
+                    if (dist > stopDistance) StepAround(transform.forward, moveSpeed * dt);
                     sway = Mathf.Sin(now * 3f + spawnPos.x) * 4f;
                     if (canAttack && dist < attackRange && now >= nextAttack && Vector3.Angle(transform.forward, toP) < 30f)
                     {
@@ -378,7 +406,11 @@ public class RE4Target : MonoBehaviour
 
             case State.Dead:
                 fallTarget = 1f;
-                if (now >= stateUntil) Respawn();
+                if (now >= stateUntil)
+                {
+                    if (respawnOnDeath) Respawn();
+                    else Destroy(gameObject);
+                }
                 break;
         }
 
