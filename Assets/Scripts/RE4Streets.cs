@@ -277,7 +277,15 @@ public static class RE4Streets
         var post = Prims.Make(PrimitiveType.Cylinder, null, RE4CityBlock.P(x, s, y0 + h * 0.5f),
                               new Vector3(0.14f, h * 0.5f, 0.14f), lampPost, true);
         post.name = "LampPost";
-        post.AddComponent<NoGrapple>();
+        // Flat cap on top: grapple the pole to zip up and stand on it.
+        var cap = Prims.Make(PrimitiveType.Cylinder, null, RE4CityBlock.P(x, s, y0 + h + 0.03f),
+                             new Vector3(0.6f, 0.04f, 0.6f), lampPost, false);
+        cap.name = "LampPost";
+        var capCol = cap.AddComponent<BoxCollider>();
+        capCol.size = new Vector3(1f, 2f, 1f);   // cylinder mesh bounds (a capsule collider would round it into a ball)
+        Vector3 perchTop = RE4CityBlock.P(x, s, y0 + h + 0.07f);
+        post.AddComponent<RE4Perch>().Top = perchTop;
+        cap.AddComponent<RE4Perch>().Top = perchTop;
         Prims.Make(PrimitiveType.Cylinder, null, RE4CityBlock.P(x, s, y0 + 0.4f),
                    new Vector3(0.26f, 0.4f, 0.26f), lampPost, false).name = "LampPost";   // base
         // Arm + head

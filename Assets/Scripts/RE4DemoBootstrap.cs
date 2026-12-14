@@ -71,6 +71,7 @@ public static class RE4DemoBootstrap
         RE4Gun.Add(player.Cam.gameObject, RE4Gun.Kind.RocketLauncher);
         RE4Gun.Add(player.Cam.gameObject, RE4Gun.Kind.Grenade);
         RE4Gun.Add(player.Cam.gameObject, RE4Gun.Kind.FlashGrenade);
+        RE4Gun.Add(player.Cam.gameObject, RE4Gun.Kind.IncendiaryGrenade);
         player.Cam.gameObject.AddComponent<RE4WeaponSwitcher>();
         player.Cam.gameObject.AddComponent<RE4Knife>();
         player.Cam.gameObject.AddComponent<RE4Flashlight>();

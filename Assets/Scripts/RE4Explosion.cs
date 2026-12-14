@@ -91,10 +91,51 @@ public static class RE4Explosion
             ears.spatialBlend = 0f;
             ears.priority = 10;
         }
+        float amount = (1f - dist / range) * Mathf.Clamp01(s.fxScale);
+        ears.bypassListenerEffects = true; // the ringing is inside your head: not muffled with the rest
         ears.Stop();
         ears.clip = tinnitus;
         ears.volume = Mathf.Lerp(1f, 0.25f, dist / range) * Mathf.Clamp01(s.fxScale);
         ears.Play();
+        Deafness.Hit(amount);
+    }
+
+    /// <summary>
+    /// Temporary hearing loss after a blast close by: everything (except the ringing) goes dull and muffled,
+    /// then hearing comes back over a few seconds. A low-pass filter on the AudioListener filters the whole mix.
+    /// </summary>
+    class Deafness : MonoBehaviour
+    {
+        static Deafness inst;
+        AudioLowPassFilter lpf;
+        float deaf, recover;
+
+        public static void Hit(float amount)
+        {
+            if (amount <= 0.05f) return;
+            if (!inst)
+            {
+#if UNITY_2023_1_OR_NEWER
+                var listener = Object.FindAnyObjectByType<AudioListener>();
+#else
+                var listener = Object.FindObjectOfType<AudioListener>();
+#endif
+                if (!listener) return;
+                inst = listener.gameObject.AddComponent<Deafness>();
+                inst.lpf = listener.gameObject.AddComponent<AudioLowPassFilter>();
+            }
+            inst.deaf = Mathf.Max(inst.deaf, amount);
+            inst.recover = 1f / Mathf.Lerp(1.5f, 6f, amount); // worse hits take longer to come back
+        }
+
+        void Update()
+        {
+            deaf = Mathf.MoveTowards(deaf, 0f, recover * Time.unscaledDeltaTime);
+            float k = deaf * deaf * (3f - 2f * deaf);              // eased: stays dull, then clears
+            lpf.cutoffFrequency = Mathf.Lerp(22000f, 300f, k);
+            lpf.lowpassResonanceQ = 1f;
+            lpf.enabled = deaf > 0f;
+        }
     }
 
     static void SpawnFx(Vector3 c, float scale)

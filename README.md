@@ -17,7 +17,7 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 | RMB (hold) | Aim (slow walk, zoom, laser) |
 | LMB | Fire (only while aiming; hold for the TMP) |
 | R | Reload (bolt thrower, loaded: swap bolt / mine bolt) |
-| 1 / 2 / 3 / 5 / 6 / 7 / 8 / 9 / 4 / mouse wheel | Switch pistol / shotgun / sniper / TMP / bolt thrower / rocket launcher / grenade / flash grenade / knife (wheel zooms while scoped) |
+| 1 / 2 / 3 / 5 / 6 / 7 / 8 / 9 / 0 / 4 / mouse wheel | Switch pistol / shotgun / sniper / TMP / bolt thrower / rocket launcher / grenade / flash grenade / incendiary grenade / knife (wheel zooms while scoped) |
 | LMB (knife equipped) | Knife slash (tap up to 3× for a combo) |
 | V (hold) | Knife guard / parry (works with any weapon) |
 | Space | Jump / climb / vault (parkour) |
@@ -104,6 +104,15 @@ Defaults listed; every key except Esc can be rebound.
 - Drops: loose flash grenades share the grenade drop (about 1 in 3 when you carry both).
 - Code: `RE4Grenade` (`flash` variant, white-out), `RE4Target.Blind`, `RE4Gun` (`Kind.FlashGrenade`).
 
+
+## Incendiary grenade
+- **Key 0.** 1 in hand, 3 on the belt. Thrown like the hand grenade (arc preview), but it **bursts on its first hard impact** (or after 2.5 s in the air). Dark-red canister with an orange band.
+- Leaves a **pool of fire** 3.2 m across for 8 s (flames, light, crackle). If it bursts on a wall, the fire drops to the ground below.
+- Zombies that stand or walk in it **catch fire**: 1 HP and a flinch every 0.5 s, still burning for 3 s after they leave. Fliers overhead are out of reach. Death puts the flames out.
+- **Don't stand in it**: 5 damage every 0.5 s.
+- Drops: loose incendiaries share the grenade drop (frag 2 : flash 1 : incendiary 1, among the kinds you carry).
+- Code: `RE4Fire` (pool + `RE4Fire.Burning`), `RE4Grenade` (`fire` variant), `RE4Gun` (`Kind.IncendiaryGrenade`).
+
 ## Dash (RE3R-style)
 - **Q** bursts ~2.6 m in your movement direction (backwards with no input). Can't aim mid-dash; 0.6 s cooldown.
 - **Perfect dodge:** if an attack (any kind, even a grab) lands within 0.2 s of starting the dash, it misses, time slows, and your reticle snaps to full focus for 1.5 s — line up the counter-headshot.
@@ -145,10 +154,10 @@ Use the city's roofs, alleys, fire escapes and containers.
 - **Wall climb boost:** hold Space + forward into a tall wall while airborne for one extra kick upward.
 - **Free climb (Assassin's Creed style):** jump at a wall holding Space + forward (or fall pushing into it) to grab any handhold: window sills, lintels, AC units, flower boxes, floor bands, cornices, crate lips, wall tops (anything sticking out ~5 cm). While hanging: **W** climb up to the next hold (or mantle onto the top), **S** climb down, **A/D** shimmy (wraps round inside and outside corners, turning the view with the wall), **Space** leap further up (or sideways with A/D), **Space while looking away** jump off the wall, **crouch** let go. Facade ledges are solid from 1.8 m up (street level is unchanged).
 - **Climbing body:** while hanging, mantling or vaulting the weapon is stowed and you see your arms and legs (`RE4ClimbBody`): hands grip the hold and step along it as you shimmy, the lead hand reaches first on a hop, feet brace on the wall (or dangle where there's nothing to brace on), palms push down when you mantle.
-- **Wall run:** be airborne at speed next to a wall while holding forward. **Space** to wall-jump off (chain across the 3–4 m alleys).
+- **Wall run:** hold **Shift** + forward and jump at a wall (at an angle, not head-on). **Space** to wall-jump off (chain across the 3–4 m alleys while still holding Shift).
 - **Slide:** C/Ctrl while sprinting. Space during a slide to slide-jump.
 - **Landing:** falls over ~9 m/s are a hard landing (slowdown); over ~14 m/s also hurt. Press **C just before landing** for a **safety roll** that cancels both — try it off a 12 m tenement roof.
-- **Grappling hook (hold E):** a green marker appears when the crosshair is on a surface within 28 m that's above you. The rope reels you in, then you swing; steer with WASD. Let go of E to fly off with your momentum, or press Space to jump off with a boost. Rooftops, the water tower, the lantern and the crane all work; the boundary walls don't.
+- **Grappling hook (hold E):** a green marker appears when the crosshair is on a surface within 28 m that's above you. The rope reels you in, then you swing; steer with WASD. Let go of E to fly off with your momentum, or press Space to jump off with a boost. Rooftops, the water tower, the lantern and the crane all work; the boundary walls don't. Hook a street lamp anywhere on its pole to zip up and stand on its cap.
 - Enemies can't hit you on a rooftop.
 
 ## Knife & parry
@@ -202,6 +211,7 @@ All sounds are synthesised at startup in `Sfx.cs` (no audio assets): layered cra
 - **Zombie footsteps** (3D, within 18 m): shamblers plant one foot and drag the other, sprinters pound the ground, legless crawlers slap it hand over hand. Same surface-aware steps as the player; a shared budget (~24/s) keeps a big horde cheap.
 - **Fights**: zombie swings whoosh with a snarl, grab lunges growl; landed blows thud and grabs bite, with your own pain grunt (fall damage too). Bodies thump to the ground on death/knockdown, and shot-off limbs crack and splat.
 - **Weapon switching**: a holster rustle for the weapon going away, then a draw sound for the new one: handguns clear the holster and click off safe (the TMP also taps its mag), shotgun/sniper swing off the sling with a rattle, the bolt thrower creaks and latches, the knife scrapes out of its sheath.
+- **Grenades**: the spoon pings off as one leaves your hand; frags clunk when they bounce, flash canisters tink. A flashbang cracks, then fizzes as the charge burns out. Caught close to any blast, your ears ring and everything else goes muffled for a few seconds before your hearing comes back.
 - **Grappling hook**: launcher thunk and line paying out, a steel bite heard from the anchor, the rope snapping taut, a winch ratchet while reeling/zipping, and a release click.
 
 ## Building names
