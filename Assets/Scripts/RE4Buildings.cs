@@ -54,6 +54,12 @@ public static class RE4Buildings
             signs[i] = RE4Streets.Textured(MakeSign(signCols[i], i), Color.white, 0.3f);
     }
 
+    /// <summary>Register a decor object for static batching in <see cref="Finish"/>.</summary>
+    internal static void AddDecor(GameObject go) => decor.Add(go);
+
+    /// <summary>One of the window textures (0 plain, 1 curtains, 2 blinds).</summary>
+    internal static Texture WindowTexture(int i) => glass[i % glass.Length].mainTexture;
+
     /// <summary>A wall material: the given texture tinted with the building's palette colour.</summary>
     public static Material Wall(Texture tex, Color c) => RE4Streets.Textured(tex, c, 0.08f);
 

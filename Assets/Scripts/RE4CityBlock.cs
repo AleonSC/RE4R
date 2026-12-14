@@ -291,11 +291,11 @@ public static class RE4CityBlock
         const float t = 0.4f, slab = 0.3f, rampW = 2f, run = 6f, doorW = 2.4f, doorH = 3f, floor0 = 0.15f;
 
         // Local rect → Box
-        void L(float a, float c, float la, float lc, float hh, Material mat, float y = 0f, bool collide = true)
-        {
-            if (alongX) Box(x + a, face == Side.South ? s + c : s + d - c - lc, la, lc, hh, mat, y, collide);
-            else Box(face == Side.East ? x + c : x + w - c - lc, s + a, lc, la, hh, mat, y, collide);
-        }
+        GameObject L(float a, float c, float la, float lc, float hh, Material mat, float y = 0f, bool collide = true) =>
+            alongX ? Box(x + a, face == Side.South ? s + c : s + d - c - lc, la, lc, hh, mat, y, collide)
+                   : Box(face == Side.East ? x + c : x + w - c - lc, s + a, lc, la, hh, mat, y, collide);
+        // Decor rail piece: no collider, batched
+        GameObject Box2(float a, float c, float la, float lc, float hh, float y) => L(a, c, la, lc, hh, dark, y, false);
         // Local point → world
         Vector3 LP(float a, float c, float y) => alongX
             ? P(x + a, face == Side.South ? s + c : s + d - c, y)
@@ -334,10 +334,29 @@ public static class RE4CityBlock
             // Ramp up the back wall
             Vector3 bot = LP(a0, t + rampW * 0.5f, yBot), top = LP(a1, t + rampW * 0.5f, yTop);
             Vector3 dir = top - bot;
+            var rot = Quaternion.LookRotation(dir.normalized, Vector3.up);
             Prims.Make(PrimitiveType.Cube, null, (bot + top) * 0.5f - Vector3.up * 0.15f,
-                       new Vector3(rampW, 0.3f, dir.magnitude), steel, true,
-                       Quaternion.LookRotation(dir.normalized, Vector3.up)).name = "CityBlock";
+                       new Vector3(rampW, 0.3f, dir.magnitude), steel, true, rot).name = "CityBlock";
+
+            // Handrail on the ramp's open side (decor), and a guard rail round the hole it rises through
+            Vector3 side = (LP(0f, 1f, 0f) - LP(0f, 0f, 0f)) * (rampW * 0.5f - 0.05f);
+            Rail(Prims.Make(PrimitiveType.Cube, null, (bot + top) * 0.5f + side + Vector3.up * 0.95f,
+                            new Vector3(0.05f, 0.05f, dir.magnitude), dark, false, rot));
+            foreach (var p in new[] { bot, top, (bot + top) * 0.5f })
+                Rail(Prims.Make(PrimitiveType.Cube, null, p + side + Vector3.up * 0.475f,
+                                new Vector3(0.04f, 0.95f, 0.04f), dark, false));
+            for (float ra = a0; ra <= a1 + 0.01f; ra += (a1 - a0) / 4f)
+                Rail(Prims.Make(PrimitiveType.Cube, null, LP(ra, t + rampW - 0.03f, yTop + 0.5f),
+                                new Vector3(0.04f, 1f, 0.04f), dark, false));
+            Rail(Box2(a0, t + rampW - 0.05f, a1 - a0, 0.05f, 0.05f, yTop + 1f));
+            Rail(Box2(a0 - 0.05f, t, 0.05f, rampW, 0.05f, yTop + 1f));
         }
+
+        // Finishes, lights and furniture for each storey
+        RE4Interiors.Furnish(new RE4Interiors.Frame
+        {
+            x = x, s = s, w = w, d = d, alongX = alongX, south = face == Side.South, east = face == Side.East,
+        }, len, dep, h, n, storey, interiorVariant);
 
         // Per storey: lamp + cover (kept off the ramp strip and the door lines)
         for (int k = 0; k < n; k++)
@@ -359,6 +378,13 @@ public static class RE4CityBlock
         // Something waiting inside
         var z = RE4Target.CreateZombie(LP(len * 0.75f, dep * 0.6f, floor0), Random.Range(0f, 360f), interiorVariant++);
         z.aggroRange = 10f;
+    }
+
+    /// <summary>Register a non-colliding interior piece for static batching.</summary>
+    static void Rail(GameObject go)
+    {
+        go.name = "InteriorDecor";
+        RE4Buildings.AddDecor(go);
     }
 
     // ------------------------------------------------------------------ Boundary walls
