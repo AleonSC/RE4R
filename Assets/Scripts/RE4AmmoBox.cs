@@ -1,0 +1,181 @@
+using UnityEngine;
+
+/// <summary>
+/// Enemies sometimes drop a box of ammo for a random gun the player carries.
+/// Walk over a box to pick it up. Boxes are colour-coded by gun and vanish after a while.
+/// Self-installing: hooks RE4Target.AnyDied on load, nothing to add to the scene.
+/// </summary>
+public class RE4AmmoBox : MonoBehaviour
+{
+    public const float DropChance = 0.4f;
+    const float Lifetime = 60f, PickupRadius = 1.3f, BlinkTime = 8f;
+
+    RE4Gun.Kind kind;
+    int amount;
+    Transform visual;
+    float born, groundY;
+
+    static AudioClip pickupClip;
+    static RE4Gun[] guns;
+    static Transform playerT;
+    static string notice;
+    static float noticeUntil;
+    static GUIStyle noticeStyle;
+    static NoticeHud hud;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    static void Hook()
+    {
+        RE4Target.AnyDied -= OnEnemyDied;
+        RE4Target.AnyDied += OnEnemyDied;
+    }
+
+    static void OnEnemyDied(RE4Target t)
+    {
+        if (!t || Random.value > DropChance) return;
+        if (!FindPlayerGuns()) return;
+        var gun = guns[Random.Range(0, guns.Length)];
+        Spawn(t.transform.position, gun.kind, AmountFor(gun.kind));
+    }
+
+    static bool FindPlayerGuns()
+    {
+        if (playerT && guns != null && guns.Length > 0) return true;
+#if UNITY_2023_1_OR_NEWER
+        var p = Object.FindAnyObjectByType<RE4Player>();
+#else
+        var p = Object.FindObjectOfType<RE4Player>();
+#endif
+        if (!p) return false;
+        playerT = p.transform;
+        guns = p.GetComponentsInChildren<RE4Gun>(true);
+        return guns.Length > 0;
+    }
+
+    static int AmountFor(RE4Gun.Kind k)
+    {
+        switch (k)
+        {
+            case RE4Gun.Kind.Pistol: return Random.Range(6, 13);
+            case RE4Gun.Kind.Shotgun: return Random.Range(3, 7);
+            case RE4Gun.Kind.Sniper: return Random.Range(2, 5);
+            case RE4Gun.Kind.TMP: return Random.Range(20, 41);
+            case RE4Gun.Kind.BoltThrower: return Random.Range(2, 5);
+        }
+        return 5;
+    }
+
+    static Color ColorFor(RE4Gun.Kind k)
+    {
+        switch (k)
+        {
+            case RE4Gun.Kind.Pistol: return new Color(0.75f, 0.62f, 0.25f);  // brass
+            case RE4Gun.Kind.Shotgun: return new Color(0.7f, 0.15f, 0.12f);  // red shells
+            case RE4Gun.Kind.Sniper: return new Color(0.25f, 0.45f, 0.25f);  // green
+            case RE4Gun.Kind.TMP: return new Color(0.2f, 0.35f, 0.7f);       // blue
+            default: return new Color(0.5f, 0.5f, 0.5f);                     // bolts: grey
+        }
+    }
+
+    public static RE4AmmoBox Spawn(Vector3 at, RE4Gun.Kind kind, int amount)
+    {
+        // Land on whatever is below (fliers die in the air).
+        float y = at.y;
+        if (Physics.Raycast(at + Vector3.up * 0.5f, Vector3.down, out var hit, 50f, ~(1 << 2), QueryTriggerInteraction.Ignore))
+            y = hit.point.y;
+
+        var go = new GameObject("AmmoBox_" + kind);
+        go.layer = 2; // Ignore Raycast: shots pass through
+        go.transform.position = new Vector3(at.x, y, at.z) + Vector3.ProjectOnPlane(Random.insideUnitSphere, Vector3.up) * 0.4f;
+        var box = go.AddComponent<RE4AmmoBox>();
+        box.kind = kind;
+        box.amount = amount;
+        box.groundY = y;
+        box.born = Time.time;
+
+        box.visual = new GameObject("Visual").transform;
+        box.visual.SetParent(go.transform, false);
+        var body = Prims.Make(PrimitiveType.Cube, box.visual, new Vector3(0f, 0.09f, 0f), new Vector3(0.32f, 0.18f, 0.22f),
+                              Prims.Lit(ColorFor(kind)), false);
+        Prims.Make(PrimitiveType.Cube, box.visual, new Vector3(0f, 0.185f, 0f), new Vector3(0.34f, 0.02f, 0.24f),
+                   Prims.Lit(ColorFor(kind) * 0.6f), false);
+        Prims.Make(PrimitiveType.Cube, box.visual, new Vector3(0f, 0.09f, 0.111f), new Vector3(0.2f, 0.06f, 0.005f),
+                   Prims.Unlit(new Color(0.95f, 0.9f, 0.7f)), false); // label
+        body.layer = 2;
+        foreach (Transform c in box.visual) c.gameObject.layer = 2;
+
+        // Small glow so drops are findable at night.
+        var light = new GameObject("Glow").AddComponent<Light>();
+        light.transform.SetParent(go.transform, false);
+        light.transform.localPosition = new Vector3(0f, 0.4f, 0f);
+        light.type = LightType.Point;
+        light.color = Color.Lerp(ColorFor(kind), Color.white, 0.5f);
+        light.range = 1.6f;
+        light.intensity = 1.2f;
+        light.shadows = LightShadows.None;
+        return box;
+    }
+
+    void Update()
+    {
+        float age = Time.time - born;
+        if (age > Lifetime) { Destroy(gameObject); return; }
+
+        // Spin and bob; blink before vanishing.
+        visual.localRotation = Quaternion.Euler(0f, Time.time * 90f, 0f);
+        visual.localPosition = new Vector3(0f, 0.08f + Mathf.Sin(Time.time * 3f) * 0.04f, 0f);
+        bool blinkOff = age > Lifetime - BlinkTime && Mathf.Repeat(Time.time * 6f, 1f) < 0.35f;
+        visual.gameObject.SetActive(!blinkOff);
+
+        if (!FindPlayerGuns()) return;
+        Vector3 d = playerT.position - transform.position;
+        if (Mathf.Abs(d.y) > 2f || new Vector2(d.x, d.z).sqrMagnitude > PickupRadius * PickupRadius) return;
+        TryPickup();
+    }
+
+    void TryPickup()
+    {
+        RE4Gun gun = null;
+        foreach (var g in guns) if (g && g.kind == kind) { gun = g; break; }
+        if (!gun) { Destroy(gameObject); return; }
+
+        int added;
+        if (kind == RE4Gun.Kind.BoltThrower)
+        {
+            int before = gun.reserveAmmo;
+            if (!gun.AddBolts(amount)) return; // quiver full: leave it on the ground
+            added = gun.reserveAmmo - before;
+        }
+        else
+        {
+            gun.reserveAmmo += amount;
+            added = amount;
+        }
+
+        if (!pickupClip) pickupClip = Sfx.MagIn(1.2f).Next();
+        Sfx.PlayAt(pickupClip, transform.position, 0.8f);
+        ShowNotice($"+{added} {gun.displayName} ammo");
+        Destroy(gameObject);
+    }
+
+    static void ShowNotice(string text)
+    {
+        notice = text;
+        noticeUntil = Time.time + 2f;
+        if (!hud) hud = new GameObject("AmmoPickupHud").AddComponent<NoticeHud>();
+    }
+
+    class NoticeHud : MonoBehaviour
+    {
+        void OnGUI()
+        {
+            float left = noticeUntil - Time.time;
+            if (left <= 0f || string.IsNullOrEmpty(notice)) return;
+            if (noticeStyle == null)
+                noticeStyle = new GUIStyle(GUI.skin.label) { fontSize = 18, fontStyle = FontStyle.Bold, alignment = TextAnchor.LowerRight };
+            GUI.color = new Color(0.6f, 1f, 0.6f, Mathf.Clamp01(left));
+            GUI.Label(new Rect(Screen.width - 420, Screen.height - 210, 390, 30), notice, noticeStyle);
+            GUI.color = Color.white;
+        }
+    }
+}
