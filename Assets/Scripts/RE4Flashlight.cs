@@ -36,8 +36,7 @@ public class RE4Flashlight : MonoBehaviour
         click = gameObject.AddComponent<AudioSource>();
         click.playOnAwake = false;
         click.spatialBlend = 0f;
-        click.volume = 0.35f;
-        click.clip = Sfx.Synth("FlashlightClick", 0.04f, (t, lp) => (lp * 3f + Mathf.Sin(t * 2f * Mathf.PI * 3200f) * 0.4f) * Mathf.Exp(-t * 180f), 0.6f);
+        click.clip = Sfx.FlashlightClick(); // level is set in Sfx.Level
     }
 
     void LateUpdate()

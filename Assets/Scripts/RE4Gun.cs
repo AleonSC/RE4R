@@ -107,7 +107,8 @@ public class RE4Gun : MonoBehaviour
     GameObject flashMesh;
     float flashTimer;
     AudioSource audioSrc;
-    AudioClip shotClip, clickClip, reloadClip, pumpClip;
+    Sfx.Bank shotSfx, actionSfx, dryFireSfx, reloadStartSfx, reloadEndSfx;
+    static Sfx.Bank hitFleshSfx, hitSurfaceSfx;
     bool initialized, pumpPending;
     int zoomLevel;
     static Texture2D scopeTex;
@@ -343,37 +344,28 @@ public class RE4Gun : MonoBehaviour
         audioSrc.priority = 16; // never lose your own weapon sounds to a horde of groans
         audioSrc.spatialBlend = 0f;
 
+        // Variants (not pitch-shifting one clip) keep repeated shots from sounding machine-gunned.
         if (kind == Kind.Pistol)
         {
-            shotClip = Sfx.Synth("Shot", 0.4f, (t, lp) =>
-                (lp * 0.9f + Mathf.Sin(2f * Mathf.PI * 85f * t) * Mathf.Exp(-t * 22f) * 0.7f) * Mathf.Exp(-t * 16f), 0.4f);
+            shotSfx = Sfx.PistolShot();
+            reloadStartSfx = Sfx.MagOut(1f);
+            reloadEndSfx = Sfx.MagIn(1f);
         }
         else if (kind == Kind.Sniper)
         {
-            shotClip = Sfx.Synth("SniperShot", 1.1f, (t, lp) =>
-                (lp * 1.3f * Mathf.Exp(-t * 30f) + Mathf.Sin(2f * Mathf.PI * 45f * t) * Mathf.Exp(-t * 5f) * 0.9f
-                 + lp * 0.4f * Mathf.Exp(-t * 4f)), 0.35f);
-            // Bolt: up-back ... forward-down
-            pumpClip = Sfx.Synth("Bolt", 0.45f, (t, lp) =>
-            {
-                float a = Mathf.Exp(-t * 120f);
-                float b = t > 0.25f ? Mathf.Exp(-(t - 0.25f) * 120f) : 0f;
-                return lp * (a + b) * 0.8f;
-            }, 0.9f);
+            shotSfx = Sfx.SniperShot();
+            actionSfx = Sfx.Bolt();
+            reloadStartSfx = Sfx.MagOut(0.85f);
+            reloadEndSfx = Sfx.MagIn(0.85f);
         }
         else
         {
-            shotClip = Sfx.Synth("ShotgunShot", 0.8f, (t, lp) =>
-                (lp * 1.2f + Mathf.Sin(2f * Mathf.PI * 55f * t) * Mathf.Exp(-t * 9f)) * Mathf.Exp(-t * 7f), 0.22f);
-            pumpClip = Sfx.Synth("Pump", 0.3f, (t, lp) =>
-            {
-                float a = Mathf.Exp(-t * 90f);
-                float b = t > 0.16f ? Mathf.Exp(-(t - 0.16f) * 90f) : 0f;
-                return lp * (a + b) * 0.7f;
-            }, 0.7f);
+            shotSfx = Sfx.ShotgunShot();
+            actionSfx = Sfx.Pump();
+            reloadEndSfx = Sfx.ShellIn(); // one per shell
         }
-        clickClip = Sfx.Synth("Click", 0.04f, (t, lp) => (Random.value * 2f - 1f) * Mathf.Exp(-t * 200f) * 0.5f, 1f);
-        reloadClip = Sfx.Synth("Reload", 0.08f, (t, lp) => lp * Mathf.Exp(-t * 60f) * 0.6f, 0.6f);
+        dryFireSfx = Sfx.DryFire();
+        if (hitFleshSfx == null) { hitFleshSfx = Sfx.BulletFlesh(); hitSurfaceSfx = Sfx.BulletSurface(); }
     }
 
     void OnEnable()
@@ -489,7 +481,7 @@ public class RE4Gun : MonoBehaviour
                 if (Ammo > 0) Fire(cam);
                 else
                 {
-                    audioSrc.PlayOneShot(clickClip);
+                    audioSrc.PlayOneShot(dryFireSfx.Next());
                     nextFire = Time.time + 0.25f;
                     if (reserveAmmo > 0) StartReload();
                 }
@@ -503,7 +495,7 @@ public class RE4Gun : MonoBehaviour
         if (pumpPending && Time.time >= lastShot + fireInterval * 0.35f)
         {
             pumpPending = false;
-            audioSrc.PlayOneShot(pumpClip);
+            audioSrc.PlayOneShot(actionSfx.Next());
         }
 
         UpdateViewmodel(dt, cam);
@@ -534,7 +526,7 @@ public class RE4Gun : MonoBehaviour
         if (IsReloading || Ammo >= magazineSize || reserveAmmo <= 0) return;
         IsReloading = true;
         reloadStart = Time.time + (reloadPerShell ? 0.25f : 0f); // short lead-in before the first shell
-        if (!reloadPerShell) audioSrc.PlayOneShot(reloadClip);
+        if (reloadStartSfx != null) audioSrc.PlayOneShot(reloadStartSfx.Next());
     }
 
     void UpdateReload()
@@ -545,7 +537,7 @@ public class RE4Gun : MonoBehaviour
         {
             Ammo++;
             reserveAmmo--;
-            audioSrc.PlayOneShot(reloadClip);
+            audioSrc.PlayOneShot(reloadEndSfx.Next());
             if (Ammo >= magazineSize || reserveAmmo <= 0) IsReloading = false;
             else reloadStart = Time.time;
         }
@@ -555,7 +547,7 @@ public class RE4Gun : MonoBehaviour
             Ammo += take;
             reserveAmmo -= take;
             IsReloading = false;
-            audioSrc.PlayOneShot(reloadClip);
+            audioSrc.PlayOneShot(reloadEndSfx.Next());
         }
     }
 
@@ -630,11 +622,12 @@ public class RE4Gun : MonoBehaviour
         nextFire = Time.time + fireInterval;
         lastShot = Time.time;
         RE4Target.MakeNoise(transform.position, kind == Kind.Sniper ? 70f : 45f); // every zombie in earshot comes to look
-        pumpPending = pumpClip != null;
+        pumpPending = actionSfx != null;
 
         // Per-target pellet tally so a shotgun blast is resolved as one hit.
         var tally = shotTally;
         tally.Clear();
+        Vector3? fleshHit = null, surfaceHit = null;
 
         for (int i = 0; i < pellets; i++)
         {
@@ -674,6 +667,7 @@ public class RE4Gun : MonoBehaviour
                     e.dist = hit.distance;
                     tally[box.owner] = e;
                     SpawnSpark(hit.point, new Color(0.6f, 0.05f, 0.05f), sparkSize);
+                    if (!fleshHit.HasValue) fleshHit = hit.point;
                     if (pierced.Count >= pierceTargets) break;
                 }
                 else
@@ -682,6 +676,7 @@ public class RE4Gun : MonoBehaviour
                     if (hit.rigidbody && !hit.rigidbody.isKinematic)
                         hit.rigidbody.AddForceAtPosition(dir * impactForce, hit.point, ForceMode.Impulse);
                     SpawnSpark(hit.point, new Color(1f, 0.85f, 0.5f), sparkSize);
+                    if (!surfaceHit.HasValue) surfaceHit = hit.point;
                     break;
                 }
             }
@@ -712,9 +707,10 @@ public class RE4Gun : MonoBehaviour
         flashMesh.SetActive(true);
         flashMesh.transform.localRotation = Quaternion.Euler(0f, 0f, Random.Range(0f, 360f));
 
-        audioSrc.pitch = Random.Range(0.95f, 1.05f);
-        audioSrc.PlayOneShot(shotClip);
-        audioSrc.pitch = 1f;
+        audioSrc.PlayOneShot(shotSfx.Next());
+        // One impact sound per shot (not per pellet), at the first thing hit.
+        if (fleshHit.HasValue) Sfx.PlayAt(hitFleshSfx.Next(), fleshHit.Value);
+        else if (surfaceHit.HasValue) Sfx.PlayAt(hitSurfaceSfx.Next(), surfaceHit.Value);
     }
 
     static void SpawnDecal(RaycastHit hit)

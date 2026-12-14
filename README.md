@@ -149,3 +149,6 @@ Spawn more with `RE4Target.CreateZombie(position, yaw, variant)`; `variant` chan
 - The endless spawner's horde always knows where you are. Tuning: `RE4Target` (Senses / Tactics), `RE4Target.MaxAttackers`.
 
 Horde performance: each zombie is one skinned mesh (one renderer); its bone hitboxes ride the ragdoll's kinematic bodies, so moving them is cheap. Pooled zombies come back with the ragdoll switched off. Zombies push apart via a per-frame spatial hash. Animation runs every frame only when close and on screen (every 2nd/4th/8th frame further out or off screen), settled corpses stop animating, small parts and shadows drop with distance. Telegraph lights (4 at a time), idle groans (~6/s horde-wide, only within earshot) and blood drops (ring of 400) are budgeted. You get 0.4 s of invulnerability after an enemy hit.
+
+## Audio
+All sounds are synthesised at startup in `Sfx.cs` (no audio assets): layered crack / body / thump, mechanical clicks and metal rings, a small reverb and distant echoes, then soft-clipped and normalised. Each sound has 2–4 variants so repeats don't sound identical. Loudness is set in one table, `Sfx.Level` (shots loudest, then melee and zombie voices, then gun handling, then UI clicks). Bullet impacts play in 3D at the hit point; zombie groans and shrieks use formant-shaped voices with inverse-distance falloff.

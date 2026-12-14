@@ -20,7 +20,8 @@ public class ZombieBody : MonoBehaviour
     Color[] eyeBase, eyeEmis;
     bool eyesDirty = true, tintWasOn;
     AudioSource voice;
-    static AudioClip groanClip;
+    static AudioClip[] groanClips, shriekClips;
+    AudioClip myGroan, myShriek; // each zombie keeps one voice
     static MaterialPropertyBlock mpb;
 
     // LOD: far / off-screen zombies animate less often, settled corpses not at all.
@@ -94,13 +95,21 @@ public class ZombieBody : MonoBehaviour
 
         voice = gameObject.AddComponent<AudioSource>();
         voice.spatialBlend = 1f;
-        voice.rolloffMode = AudioRolloffMode.Linear;
-        voice.minDistance = 2f;
-        voice.maxDistance = 28f;
-        voice.volume = 0.55f;
+        voice.rolloffMode = AudioRolloffMode.Logarithmic; // natural inverse-distance falloff
+        voice.minDistance = 1.5f;
+        voice.maxDistance = 28f;                          // beyond this Groan() skips playing
+        voice.dopplerLevel = 0.5f;
+        voice.volume = 0.9f;
         voice.playOnAwake = false;
         voice.priority = 200; // groans are the first voices dropped when the mixer runs out
-        if (!groanClip) groanClip = MakeGroan();
+        if (groanClips == null || !groanClips[0])
+        {
+            groanClips = new AudioClip[4];
+            for (int i = 0; i < groanClips.Length; i++) groanClips[i] = Sfx.Groan(i);
+            shriekClips = new[] { Sfx.Shriek(0), Sfx.Shriek(1) };
+        }
+        myGroan = groanClips[Random.Range(0, groanClips.Length)];
+        myShriek = shriekClips[Random.Range(0, shriekClips.Length)];
         nextGroan = Time.time + Random.Range(1f, 6f);
         lastPos = transform.position;
     }
@@ -302,7 +311,7 @@ public class ZombieBody : MonoBehaviour
                 eyeEmis[i] = target.flier ? ZombieWings.EyeColor * 6f                       // fliers: bright cyan, seen in the dark
                            : target.sprinter ? new Color(1f, 0.1f, 0.05f) * 2.5f : eyeBase[i]; // sprinters: red eyes
         }
-        if ((target.sprinter || target.flier) && target.Aggro && !shrieked) { shrieked = true; Groan(2.1f); } // shriek
+        if ((target.sprinter || target.flier) && target.Aggro && !shrieked) { shrieked = true; Shriek(); }
 
         if (target.IsAlive && Time.time > nextGroan)
         {
@@ -685,36 +694,27 @@ public class ZombieBody : MonoBehaviour
 
     void Groan(float pitch, bool idle = false)
     {
-        if (!voice || !groanClip) return;
+        if (!voice || !myGroan) return;
         if ((transform.position - ViewerPos()).sqrMagnitude > voice.maxDistance * voice.maxDistance) return; // inaudible anyway
-        if (idle && !TakeGroan()) return;
-        voice.pitch = pitch * Random.Range(0.92f, 1.08f);
-        voice.PlayOneShot(groanClip);
+        if (idle && (voice.isPlaying || !TakeGroan())) return; // idle groans never cut off a cry
+        Speak(myGroan, pitch * Random.Range(0.94f, 1.06f));
     }
 
-    /// <summary>Synthesises a wet, wobbling groan so the project needs no audio assets.</summary>
-    static AudioClip MakeGroan()
+    void Shriek()
     {
-        const int rate = 22050; int n = (int)(rate * 1.5f);
-        var data = new float[n];
-        var rnd = new System.Random(3);
-        float ph = 0f, lp = 0f, lp2 = 0f;
-        for (int i = 0; i < n; i++)
-        {
-            float t = i / (float)rate;
-            float f0 = 72f + 14f * Mathf.Sin(t * 6.3f * 2.6f) + 10f * Mathf.Sin(t * 1.7f) - 18f * t;
-            ph += f0 / rate; ph -= Mathf.Floor(ph);
-            float saw = ph * 2f - 1f;
-            float noise = (float)rnd.NextDouble() * 2f - 1f;
-            float src = saw * 0.8f + noise * 0.35f * (0.6f + 0.4f * Mathf.Sin(t * 31f));
-            lp += (src - lp) * 0.09f;      // throat
-            lp2 += (lp - lp2) * 0.25f;
-            float env = Mathf.Clamp01(t / 0.18f) * Mathf.Clamp01((1.5f - t) / 0.5f) * (0.75f + 0.25f * Mathf.Sin(t * 9f));
-            data[i] = Mathf.Clamp(lp2 * env * 1.6f, -1f, 1f);
-        }
-        var clip = AudioClip.Create("ZombieGroan", n, 1, rate, false);
-        clip.SetData(data, 0);
-        return clip;
+        if (!voice || !myShriek) return;
+        if ((transform.position - ViewerPos()).sqrMagnitude > 60f * 60f) return;
+        Speak(myShriek, Random.Range(0.95f, 1.05f));
+    }
+
+    /// <summary>One throat, one sound: a new cry replaces the current one (PlayOneShot would stack them,
+    /// and changing pitch mid-clip would bend the one already playing).</summary>
+    void Speak(AudioClip clip, float pitch)
+    {
+        voice.Stop();
+        voice.clip = clip;
+        voice.pitch = pitch;
+        voice.Play();
     }
 }
 

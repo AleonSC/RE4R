@@ -93,7 +93,7 @@ public class RE4Knife : MonoBehaviour
     Color popupColor;
     RE4Target meleeTarget;
     AudioSource audioSrc;
-    AudioClip swishClip, clangClip, tingClip, thudClip;
+    Sfx.Bank swishSfx, clangSfx, tingSfx, kickSfx, fleshSfx;
     GUIStyle popupStyle, promptStyle, bigStyle, smallStyle;
 
     void Awake()
@@ -106,11 +106,11 @@ public class RE4Knife : MonoBehaviour
         audioSrc = gameObject.AddComponent<AudioSource>();
         audioSrc.playOnAwake = false;
         audioSrc.priority = 16; // never lose your own weapon sounds to a horde of groans
-        swishClip = Sfx.Synth("Swish", 0.18f, (t, lp) => lp * Mathf.Sin(Mathf.PI * t / 0.18f) * 0.5f, 0.25f);
-        clangClip = Sfx.Metal("Clang", 0.5f, 520f, 9f);
-        tingClip = Sfx.Metal("Ting", 0.9f, 1250f, 4f);
-        thudClip = Sfx.Synth("Thud", 0.25f, (t, lp) =>
-            (Mathf.Sin(2f * Mathf.PI * 70f * t) * 0.9f + lp * 0.4f) * Mathf.Exp(-t * 20f), 0.15f);
+        swishSfx = Sfx.Swish();
+        clangSfx = Sfx.Parry(false);
+        tingSfx = Sfx.Parry(true);
+        kickSfx = Sfx.Kick();
+        fleshSfx = Sfx.Flesh();
     }
 
     void BuildModels()
@@ -221,8 +221,7 @@ public class RE4Knife : MonoBehaviour
         slashing = true;
         slashHitDone = false;
         slashStart = now;
-        audioSrc.pitch = Random.Range(0.9f, 1.15f);
-        audioSrc.PlayOneShot(swishClip);
+        audioSrc.PlayOneShot(swishSfx.Next());
     }
 
     void UpdateKnifeModel(float now, float dt)
@@ -317,7 +316,7 @@ public class RE4Knife : MonoBehaviour
         {
             Durability = Mathf.Max(0f, Durability - slashDurabilityCost);
             CheckBroken();
-            audioSrc.PlayOneShot(thudClip, 0.5f);
+            audioSrc.PlayOneShot(fleshSfx.Next());
         }
     }
 
@@ -356,8 +355,7 @@ public class RE4Knife : MonoBehaviour
             t.Knockdown(to.normalized, t == meleeTarget ? kickDamage : 1);
         }
         player.AddRecoil(-3f, 0f, 0f);
-        audioSrc.pitch = 1f;
-        audioSrc.PlayOneShot(thudClip);
+        audioSrc.PlayOneShot(kickSfx.Next());
     }
 
     /// <summary>Called by RE4Player when an enemy swing lands. Returns true if parried.</summary>
@@ -373,8 +371,7 @@ public class RE4Knife : MonoBehaviour
         attacker.OnParried(perfect, to.normalized);
         Durability = Mathf.Max(0f, Durability - (perfect ? perfectParryCost : parryCost));
         parryFx = 1f;
-        audioSrc.pitch = 1f;
-        audioSrc.PlayOneShot(perfect ? tingClip : clangClip);
+        audioSrc.PlayOneShot(perfect ? tingSfx.Next() : clangSfx.Next());
 
         if (perfect)
         {
