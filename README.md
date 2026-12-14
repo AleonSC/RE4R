@@ -44,8 +44,7 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 - Aim = look through the scope. Two zoom levels (mouse wheel). You can't move while scoped.
 - Bolt action (~1.4 s between shots), 5 rounds, 2.6 s reload.
 - Slow scope sway; the spread ring shrinks to nothing when you hold steady.
-- Headshot kills a villager outright, body shot staggers. The bullet **pierces up to 3 enemies** in a line (try the green dummies).
-- Extra dummies at 45 m and 70 m for scope practice.
+- Headshot kills a zombie outright, body shot staggers. The bullet **pierces up to 3 enemies** in a line.
 
 ## Dash (RE3R-style)
 - **Q** bursts ~2.6 m in your movement direction (backwards with no input). Can't aim mid-dash; 0.6 s cooldown.

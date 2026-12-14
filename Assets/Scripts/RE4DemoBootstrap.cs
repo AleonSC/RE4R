@@ -148,18 +148,6 @@ public static class RE4DemoBootstrap
 
     static void SpawnTargets()
     {
-        Color skin = new Color(0.8f, 0.65f, 0.5f);
-
-        // Static range dummies straight ahead
-        for (int i = 0; i < 3; i++)
-            RE4Target.Create(new Vector3(-2.5f + i * 2.5f, 0f, 10f + i * 5f), 180f, false, skin, new Color(0.3f, 0.35f, 0.45f));
-
-        // Long-range dummies for the scope, plus a line of three to test bullet penetration
-        RE4Target.Create(new Vector3(6f, 0f, 45f), 180f, false, skin, new Color(0.45f, 0.3f, 0.3f));
-        RE4Target.Create(new Vector3(-3f, 0f, 70f), 180f, false, skin, new Color(0.45f, 0.3f, 0.3f));
-        for (int i = 0; i < 3; i++)
-            RE4Target.Create(new Vector3(-8f, 0f, 20f + i * 1.5f), 180f, false, skin, new Color(0.3f, 0.45f, 0.3f));
-
         // Zombies that shamble toward you (villager AI wearing the procedural zombie body)
         Vector3[] spots = { new Vector3(5f, 0f, 7f), new Vector3(-14f, 0f, 28f), new Vector3(10f, 0f, 32f), new Vector3(22f, 0f, 18f),
                             new Vector3(-24f, 0f, 12f), new Vector3(-6f, 0f, -26f) };
