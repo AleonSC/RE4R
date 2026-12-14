@@ -25,7 +25,17 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 | F | Melee kick (when prompted) |
 | C / Ctrl | Crouch (hold) / dodge (tap) |
 | Q | Dash (RE3R-style) |
-| Esc / Click | Release / capture mouse |
+| Esc | Pause menu (rebind keys, mouse sensitivity, invert Y) |
+| Click | Recapture mouse (e.g. after alt-tab) |
+
+Defaults listed; every key except Esc can be rebound.
+
+## Pause menu & keybinds
+- **Esc** pauses (time and audio freeze) and frees the mouse; the game also pauses when the window loses focus.
+- **Controls**: each action has a primary and secondary slot. Click a slot, then press a key or mouse button (Backspace clears, Esc cancels). A key already used elsewhere is moved, with a notice.
+- Look sensitivity slider and invert Y; **Reset to defaults** restores everything.
+- Saved in PlayerPrefs. HUD prompts (`[F] KICK`, the help text) show your current keys.
+- Code: `KeyBindings` (map + save), `GameInput` (reads it), `RE4PauseMenu` (UI, auto-added to the player).
 
 ## RE4R feel
 - Can only shoot while aiming; gun sits at low-ready otherwise.

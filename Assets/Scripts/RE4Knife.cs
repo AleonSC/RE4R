@@ -411,7 +411,7 @@ public class RE4Knife : MonoBehaviour
         if (meleeTarget && !kicking)
         {
             GUI.color = new Color(1f, 0.9f, 0.3f);
-            GUI.Label(new Rect(cx - 150f, cy + 60f, 300f, 40f), "[F]  KICK", promptStyle);
+            GUI.Label(new Rect(cx - 150f, cy + 60f, 300f, 40f), $"[{KeyBindings.Label(GameAction.Melee)}]  KICK", promptStyle);
         }
 
         float remain = popupUntil - Time.unscaledTime;
