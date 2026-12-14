@@ -350,8 +350,8 @@ public static class RE4CityBlock
             var lamp = new GameObject("InteriorLamp").AddComponent<Light>();
             lamp.type = LightType.Point;
             lamp.color = new Color(1f, 0.82f, 0.6f);
-            lamp.intensity = 1.4f;
-            lamp.range = Mathf.Max(len, dep) * 0.8f;
+            lamp.intensity = 1.1f;
+            lamp.range = 4.5f;   // a dim spot, not a lit room
             lamp.shadows = LightShadows.None;
             lamp.transform.position = LP(len * 0.5f, dep * 0.5f, y + storey - 0.7f);
         }

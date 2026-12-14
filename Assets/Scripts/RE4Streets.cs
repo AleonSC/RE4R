@@ -288,6 +288,16 @@ public static class RE4Streets
                    lampPost, false, Quaternion.LookRotation(dir)).name = "LampPost";
         Prims.Make(PrimitiveType.Cube, null, top + dir * 1.45f - Vector3.up * 0.19f, new Vector3(0.28f, 0.03f, 0.5f),
                    lampGlow, false, Quaternion.LookRotation(dir)).name = "LampPost";
+
+        // A small pool of light under the head: enough to see by, not enough to light the street
+        var light = new GameObject("StreetLamp").AddComponent<Light>();
+        light.type = LightType.Spot;
+        light.transform.SetPositionAndRotation(top + dir * 1.45f - Vector3.up * 0.25f, Quaternion.Euler(90f, 0f, 0f));
+        light.color = new Color(1f, 0.78f, 0.5f);
+        light.spotAngle = 70f;
+        light.range = 8f;
+        light.intensity = 2.2f;
+        light.shadows = LightShadows.None;
     }
 
     public static void Bollard(float x, float s)

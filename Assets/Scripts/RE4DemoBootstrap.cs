@@ -36,26 +36,18 @@ public static class RE4DemoBootstrap
         var ground = Prims.Make(PrimitiveType.Plane, null, Vector3.zero, new Vector3(20f, 1f, 20f), groundMat);
         ground.name = "Ground";
 
-#if UNITY_2023_1_OR_NEWER
-        bool hasLight = Object.FindAnyObjectByType<Light>() != null;
-#else
-        bool hasLight = Object.FindObjectOfType<Light>() != null;
-#endif
-        if (!hasLight)
-        {
-            var sun = new GameObject("Sun").AddComponent<Light>();
-            sun.type = LightType.Directional;
-            sun.intensity = 1.1f;
-            sun.color = new Color(1f, 0.93f, 0.82f);
-            sun.shadows = LightShadows.Soft;
-            sun.transform.rotation = Quaternion.Euler(45f, -35f, 0f);
-        }
-
-        RenderSettings.fog = true;
+        // Night: no sun, no sky, near-black ambient. You only see what a light touches,
+        // so zombies walk out of the dark into your small circle of light.
+        RenderSettings.skybox = null;
+        RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
+        RenderSettings.ambientLight = new Color(0.012f, 0.013f, 0.018f);
+        RenderSettings.defaultReflectionMode = UnityEngine.Rendering.DefaultReflectionMode.Custom;
+        RenderSettings.reflectionIntensity = 0f;
+        RenderSettings.fog = true;              // a little black haze so lamp pools fade with distance
         RenderSettings.fogMode = FogMode.Exponential;
-        RenderSettings.fogDensity = 0.012f;
-        RenderSettings.fogColor = new Color(0.6f, 0.62f, 0.62f);
-
+        RenderSettings.fogDensity = 0.02f;
+        RenderSettings.fogColor = Color.black;
+        QualitySettings.pixelLightCount = 12;   // lamps + player light + muzzle flash, all per-pixel (no blobby vertex lights)
     }
 
     static void SpawnPlayer()
@@ -68,6 +60,19 @@ public static class RE4DemoBootstrap
         cc.radius = 0.35f;
         cc.center = new Vector3(0f, 0.9f, 0f);
         var player = go.AddComponent<RE4Player>();
+        player.Cam.clearFlags = CameraClearFlags.SolidColor;
+        player.Cam.backgroundColor = Color.black;
+
+        // The player's own small circle of light (follows the head, not the aim, so it doesn't swing around)
+        var glow = new GameObject("PlayerLight").AddComponent<Light>();
+        glow.transform.SetParent(player.CamPivot, false);
+        glow.transform.localPosition = new Vector3(0f, 0.3f, 0f);
+        glow.type = LightType.Point;
+        glow.color = new Color(0.85f, 0.9f, 1f);
+        glow.range = 7f;
+        glow.intensity = 1.3f;
+        glow.shadows = LightShadows.None;
+        glow.renderMode = LightRenderMode.ForcePixel;
         go.AddComponent<RE4Parkour>();
         RE4Gun.Add(player.Cam.gameObject, RE4Gun.Kind.Pistol);
         RE4Gun.Add(player.Cam.gameObject, RE4Gun.Kind.Shotgun);
