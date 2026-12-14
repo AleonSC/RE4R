@@ -17,7 +17,7 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 | RMB (hold) | Aim (slow walk, zoom, laser) |
 | LMB | Fire (only while aiming; hold for the TMP) |
 | R | Reload (bolt thrower, loaded: swap bolt / mine bolt) |
-| 1 / 2 / 3 / 5 / 6 / 4 / mouse wheel | Switch pistol / shotgun / sniper / TMP / bolt thrower / knife (wheel zooms while scoped) |
+| 1 / 2 / 3 / 5 / 6 / 7 / 4 / mouse wheel | Switch pistol / shotgun / sniper / TMP / bolt thrower / rocket launcher / knife (wheel zooms while scoped) |
 | LMB (knife equipped) | Knife slash (tap up to 3× for a combo) |
 | V (hold) | Knife guard / parry (works with any weapon) |
 | Space | Jump / climb / vault (parkour) |
@@ -80,6 +80,14 @@ Defaults listed; every key except Esc can be rebound.
 - **Mine bolts**: press **R** with a bolt loaded to swap types. A mine sticks to whatever it hits, arms after 0.6 s and blinks red. A zombie within 2.6 m sets it off (fast beep, 0.3 s): knockdown within 3 m, stagger out to 4.5 m, corpses thrown. It hurts you too if you're within 3 m. Up to 6 armed at once.
 - Code: `RE4Gun` (`Kind.BoltThrower`) and `RE4Bolt` (flight, sticking, pickup, mines).
 
+## Rocket launcher
+- **Key 7.** One rocket loaded, 2 in reserve, 2.6 s reload. Carried on the shoulder; no laser.
+- The rocket leaves the tube at 20 m/s and the motor pushes it to 50 m/s. It flies dead straight (no drop) with a flame, light, smoke trail and a 3D roar.
+- Explodes on the first thing it touches, or after 5 s in the air. A direct hit adds 20 damage.
+- Blast: 20 damage at the centre falling to 5 at 6.5 m. Everything within 4.5 m is **knocked down**, the rest staggered; corpses and loose props are thrown. Zombies within 80 m hear it.
+- **It will hurt you**: up to 60 damage within 5 m. Don't fire at a zombie in your face.
+- Code: `RE4Gun` (`Kind.RocketLauncher`), `RE4Rocket` (flight), `RE4Explosion` (the blast, shared with the mine bolt).
+
 ## Dash (RE3R-style)
 - **Q** bursts ~2.6 m in your movement direction (backwards with no input). Can't aim mid-dash; 0.6 s cooldown.
 - **Perfect dodge:** if an attack (any kind, even a grab) lands within 0.2 s of starting the dash, it misses, time slows, and your reticle snaps to full focus for 1.5 s — line up the counter-headshot.
@@ -104,7 +112,7 @@ Built from the level design mockup, 125 × 90 m. This is the whole map: you spaw
 - **Construction site:** container stairs (2.2 / 4.4 / 6.6 m) and a crane jib (G4) to swing from.
   Detail (`RE4ConstructionSite`): containers drawn as stacked corrugated units with rails, corner castings and door bars; a lattice tower crane with ladder, cab, apex ties, counterweights, trolley, hook and red warning lights; a half-built concrete frame (climb brick pallet → formwork stack → 3.9 m slab) with props, rebar and starter bars; scaffolding; site cabin with a door light, portable toilet, skip, sand and gravel heaps, brick and cement pallets, rebar, pipes, planks, cable drum, wheelbarrow, cones, barriers, puddles, a mesh fence with warning signs, and two floodlight towers with real spotlights. The original colliders (container stairs, crane, fence) are unchanged, so climbing and grapple G4 work as before.
 - **Streets:** procedural textures at real-world scale (cracked asphalt, 60 cm paving slabs, a cobbled plaza, concrete service yard and hall floor, a dirt construction site). Kerbstones, gutters with storm drains, worn lane paint (double yellow / dashed white), zebra crossings with stop lines, manholes, asphalt repair patches, lamp posts every 20 m, corner bollards, hydrants and bins. Code: `RE4Streets`.
-- **Buildings:** brick and weathered-render textures, framed windows (plain, curtained or with blinds) with stone sills and lintels, the odd AC unit or flower box, plinths, floor bands and cornices, panelled doors, drainpipes, tar-and-gravel roofs, shop signs and striped awnings, a roller door and clerestory windows on the warehouse. All decor, no colliders, so parkour is unchanged. Code: `RE4Buildings`.
+- **Buildings:** brick and weathered-render textures, framed windows (plain, curtained or with blinds) with stone sills and lintels, the odd AC unit or flower box, plinths, floor bands and cornices, panelled doors, drainpipes, tar-and-gravel roofs, shop signs and striped awnings, a roller door and clerestory windows on the warehouse. Decor, but sills, lintels, AC units, flower boxes, bands and cornices are solid from 1.8 m up as free-climb handholds. Code: `RE4Buildings`.
 - **Interiors:** the ground floor of each enterable building is a shop/bar (counter, back bar of bottles, stools, café tables, fridge); each upper storey is a flat (sofa, TV, rug, dining chairs, bed, wardrobe, bookcase), an office (desks with monitors under the windows, filing cabinets, whiteboard, water cooler, fluorescent panels) or a storeroom (racking, a pallet of boxes, drums). Wallpaper/paint with skirting boards, floorboards/lino/concrete floors, ceilings, pendant lights, daylit windows, and handrails on the ramps. Large furniture is solid cover; small pieces are decor. Code: `RE4Interiors`.
 - Grapple: aim at a ledge (yellow marker) and tap **E** to zip up and mantle over it. Aim at a beam / underside (green marker) and hold **E** to swing; release to fly off, **Space** to jump off.
 - Paraglider: in the air (2.5 m+ up), press **Space** to open it. Look to steer, **W** dive, **S** slow, **A/D** drift. Updraft vents (faint rising rings) lift you: one at the clock tower's foot, one in the plaza by the market hall's west arches. **Space** / crouch stows it; push forward into a ledge to grab it.
@@ -116,6 +124,7 @@ Use the city's roofs, alleys, fire escapes and containers.
 - **Climb / mantle:** jump at a ledge up to ~2.3 m above your feet. Holding Space in the air grabs ledges as they come into reach.
 - **Vault:** sprint + Space at a low, thin wall to hop over without losing speed.
 - **Wall climb boost:** hold Space + forward into a tall wall while airborne for one extra kick upward.
+- **Free climb (Assassin's Creed style):** jump at a wall holding Space + forward (or fall pushing into it) to grab any handhold: window sills, lintels, AC units, flower boxes, floor bands, cornices, crate lips, wall tops (anything sticking out ~5 cm). While hanging: **W** climb up to the next hold (or mantle onto the top), **S** climb down, **A/D** shimmy, **Space** leap further up (or sideways with A/D), **Space while looking away** jump off the wall, **crouch** let go. Facade ledges are solid from 1.8 m up (street level is unchanged).
 - **Wall run:** be airborne at speed next to a wall while holding forward. **Space** to wall-jump off (chain across the 3–4 m alleys).
 - **Slide:** C/Ctrl while sprinting. Space during a slide to slide-jump.
 - **Landing:** falls over ~9 m/s are a hard landing (slowdown); over ~14 m/s also hurt. Press **C just before landing** for a **safety roll** that cancels both — try it off a 12 m tenement roof.
@@ -172,6 +181,7 @@ All sounds are synthesised at startup in `Sfx.cs` (no audio assets): layered cra
 - **Ambience** (`RE4Ambience`, on the demo player): gusting wind that gets stronger on rooftops, crickets at night, wind rushing past at speed, and every 9–22 s a far-off event from a random direction (night: gunfire, a slamming door, a siren, collapsing debris, an owl; day: birds, crows). Under a roof the outside is muffled. Follows the Daytime toggle.
 - **Zombie footsteps** (3D, within 18 m): shamblers plant one foot and drag the other, sprinters pound the ground, legless crawlers slap it hand over hand. Same surface-aware steps as the player; a shared budget (~24/s) keeps a big horde cheap.
 - **Fights**: zombie swings whoosh with a snarl, grab lunges growl; landed blows thud and grabs bite, with your own pain grunt (fall damage too). Bodies thump to the ground on death/knockdown, and shot-off limbs crack and splat.
+- **Weapon switching**: a holster rustle for the weapon going away, then a draw sound for the new one: handguns clear the holster and click off safe (the TMP also taps its mag), shotgun/sniper swing off the sling with a rattle, the bolt thrower creaks and latches, the knife scrapes out of its sheath.
 - **Grappling hook**: launcher thunk and line paying out, a steel bite heard from the anchor, the rope snapping taut, a winch ratchet while reeling/zipping, and a release click.
 
 ## Building names

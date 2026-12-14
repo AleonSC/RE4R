@@ -5,7 +5,9 @@ using UnityEngine;
 /// Facade detail for the city block's buildings: procedural brick and plaster textures, framed windows
 /// (sills, lintels, curtains/blinds, the odd AC unit or flower box), floor bands, plinths, cornices, doors,
 /// drainpipes, roofing, shop signs and striped awnings.
-/// All of it is decor without colliders, so parkour, grappling and combat are unchanged.
+/// Mostly decor without colliders. Ledges you could grip (sills, lintels, AC units, flower boxes, floor bands,
+/// cornices) are solid from 1.8 m up, so they work as free-climb handholds (see RE4Parkour) without
+/// changing ground-level paths.
 /// Coordinates are the city block's plan coordinates (x east, s south of the NW corner).
 /// <para>
 /// Facade pieces are placed relative to a face: <c>alongX</c> faces run east–west (a north or south face at
@@ -72,13 +74,17 @@ public static class RE4Buildings
 
     // ------------------------------------------------------------------ Placement helpers
 
+    const float HoldMinY = 1.8f;
+
     /// <summary>Decor box on a face: along [a, a + aw], from o0 to o1 metres out from the face, height [y, y + h].</summary>
     static GameObject F(bool alongX, float face, bool outNeg, float a, float aw, float o0, float o1,
-                        float y, float h, Material m, float tile = 0f)
+                        float y, float h, Material m, float tile = 0f, bool hold = false)
     {
+        // Handholds get a collider, but only above head height so zombie pathing at street level is unchanged.
+        bool collide = hold && y >= HoldMinY;
         GameObject go;
-        if (alongX) go = RE4Streets.Box(a, outNeg ? face - o1 : face + o0, aw, o1 - o0, h, m, y, false, tile);
-        else go = RE4Streets.Box(outNeg ? face - o1 : face + o0, a, o1 - o0, aw, h, m, y, false, tile);
+        if (alongX) go = RE4Streets.Box(a, outNeg ? face - o1 : face + o0, aw, o1 - o0, h, m, y, collide, tile);
+        else go = RE4Streets.Box(outNeg ? face - o1 : face + o0, a, o1 - o0, aw, h, m, y, collide, tile);
         go.name = "Facade";
         decor.Add(go);
         return go;
@@ -92,15 +98,15 @@ public static class RE4Buildings
     {
         double r = rng.NextDouble();
         F(alongX, face, outNeg, a, aw, 0f, 0.05f, y, h, glass[r < 0.55 ? 0 : r < 0.8 ? 1 : 2]);
-        F(alongX, face, outNeg, a - 0.12f, aw + 0.24f, 0f, 0.16f, y - 0.1f, 0.1f, stone);   // sill
-        F(alongX, face, outNeg, a - 0.1f, aw + 0.2f, 0f, 0.08f, y + h, 0.12f, stone);       // lintel
+        F(alongX, face, outNeg, a - 0.12f, aw + 0.24f, 0f, 0.16f, y - 0.1f, 0.1f, stone, 0f, true);   // sill
+        F(alongX, face, outNeg, a - 0.1f, aw + 0.2f, 0f, 0.08f, y + h, 0.12f, stone, 0f, true);       // lintel
 
         double extra = rng.NextDouble();
         if (extra < 0.1)                                                                     // AC unit
-            F(alongX, face, outNeg, a + aw - 0.72f, 0.62f, 0.05f, 0.5f, y + 0.05f, 0.42f, acUnit);
+            F(alongX, face, outNeg, a + aw - 0.72f, 0.62f, 0.05f, 0.5f, y + 0.05f, 0.42f, acUnit, 0f, true);
         else if (extra < 0.18 && y > 2f)                                                     // flower box
         {
-            F(alongX, face, outNeg, a + 0.05f, aw - 0.1f, 0.16f, 0.36f, y - 0.05f, 0.2f, planter);
+            F(alongX, face, outNeg, a + 0.05f, aw - 0.1f, 0.16f, 0.36f, y - 0.05f, 0.2f, planter, 0f, true);
             F(alongX, face, outNeg, a + 0.08f, aw - 0.16f, 0.18f, 0.34f, y + 0.15f, 0.14f, leaves);
         }
     }
@@ -146,7 +152,7 @@ public static class RE4Buildings
 
     /// <summary>Horizontal band o deep across a whole face (N/S faces overhang the corners by o).</summary>
     static void Band(bool alongX, float face, bool outNeg, float a, float len, float o, float y, float h, Material m) =>
-        F(alongX, face, outNeg, alongX ? a - o : a, alongX ? len + 2f * o : len, 0f, o, y, h, m, 1f);
+        F(alongX, face, outNeg, alongX ? a - o : a, alongX ? len + 2f * o : len, 0f, o, y, h, m, 1f, true);
 
     /// <summary>Tar-and-gravel roofing on a flat roof at height h.</summary>
     public static void Roof(float x, float s, float w, float d, float h)

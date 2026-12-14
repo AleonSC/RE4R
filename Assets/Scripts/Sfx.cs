@@ -18,7 +18,7 @@ public static class Sfx
         // Measured short-term loudness at the source after these peaks (dB, 400 ms RMS):
         // sniper -5, shotgun -7, pistol -12 | kick -20, parry -18..-20, groan -16, shriek -12 (both 3D, quieter with distance)
         // flesh -22, pump/bolt -24 | magazine/shell -27..-33, swish -29, dry fire -33, flashlight -38
-        // steps -23 (x gait: sprint -25, walk -30, crouch -37), landing -17, grapple fire -22, reel -31
+        // steps -30 (x gait: sprint -32, walk -37, crouch -44; zombie drag/crawl -32), landing -17, grapple fire -22, reel -31
         // wind bed -36, crickets -40, distant events -29..-33
         public const float Shotgun = -0.5f, Sniper = -0.5f, Pistol = -1f, Tmp = -3f;
         public const float Parry = -6f, Kick = -9f, Flesh = -7f, Groan = -7f, Shriek = -9f;
@@ -29,12 +29,15 @@ public static class Sfx
         // Fights: zombie swings/lunges, falls and gore are 3D at the zombie; blows, bites and grunts are yours.
         public const float ZombieSwing = -6f, BodyFall = -7f, LimbOff = -2f, BodyBlow = -4f, Bite = -5f, Pain = -8f;
         // measured: swing -17, lunge -15, body fall -18, limb off -18 (at 1.5 m), blow -16, bite -14, grunt -20
-        public const float Step = -6f, Land = -6f, Scuff = -16f, ZombieDrag = -10f, CrawlSlap = -8f;
+        public const float Holster = -16f, Equip = -14f; // weapon switching
+        public const float Step = -13f, Land = -6f, Scuff = -16f, ZombieDrag = -17f, CrawlSlap = -15f;
         public const float GrappleFire = -6f, GrappleBite = -4f, GrappleTaut = -10f, GrappleReel = -16f, GrappleRelease = -11f;
         // Ambience beds sit well under everything; distant events are faint.
         public const float Wind = -24f, Crickets = -26f, WindRush = -8f, Distant = -24f;
         // Bolt thrower: the shot is quiet (string + limbs), the mine blast is as loud as a shotgun.
         public const float BoltShot = -6f, BoltCrank = -10f, BoltThud = -5f, MineBeep = -14f, Explosion = -0.5f;
+        // Rocket: launch is loud (backblast), the motor roar is a 3D loop on the rocket.
+        public const float RocketLaunch = -1f, RocketMotor = -8f;
     }
 
     // ------------------------------------------------------------------ variant banks
@@ -440,17 +443,66 @@ public static class Sfx
         return Finish("BoltShot" + v, d, Level.BoltShot, 1.4f);
     });
 
-    /// <summary>Cocking the string: ratchet clicks, then the latch catching and a bolt laid on the rail.</summary>
-    public static Bank BoltCrank() => new Bank(2, v =>
+    /// <summary>
+    /// Bolt thrower reload, timed to the viewmodel (fractions of reloadTime): the string is drawn back from
+    /// 5% to 62% (smoothstep, so the ratchet clicks bunch up at the slow start and end and spread out in the
+    /// middle), rising in pitch as the limbs load up and creak; the latch catches at 62%; a bolt (or a mine)
+    /// is pulled from the quiver and laid on the rail by 75%.
+    /// </summary>
+    public static Bank BoltCock(float reloadTime, bool mine) => new Bank(2, v =>
     {
-        var r = new System.Random(960 + v);
-        var d = New(1.0f);
-        for (int i = 0; i < 6; i++) Click(d, r, 0.05f + i * 0.09f, Range(r, 2300f, 2700f), 0.35f);
-        Clack(d, r, 0.62f, 1500f, 0.8f);                            // string latched
-        Sweep(d, r, 0.72f, 0.12f, 1500f, 3200f, 2f, 0.2f);          // bolt slid onto the rail
-        Click(d, r, 0.85f, 2000f, 0.4f);
+        var r = new System.Random((mine ? 990 : 960) + v);
+        var d = New(reloadTime);
+        float T(float frac) => frac * reloadTime;
+
+        const int clicks = 9;
+        for (int i = 1; i <= clicks; i++)
+        {
+            float p = i / (float)(clicks + 1);                          // equal steps of string travel
+            float u = 0.5f - Mathf.Sin(Mathf.Asin(1f - 2f * p) / 3f);   // inverse smoothstep: when the string gets there
+            Click(d, r, T(Mathf.Lerp(0.05f, 0.62f, u)), Mathf.Lerp(2100f, 2900f, p) * Range(r, 0.97f, 1.03f), Mathf.Lerp(0.25f, 0.4f, p));
+        }
+        Sweep(d, r, T(0.12f), T(0.48f), 380f, 560f, 20f, 0.09f);       // limbs creaking under load
+        Sweep(d, r, T(0.05f), T(0.57f), 900f, 1600f, 1.2f, 0.12f);      // hand and string along the stock
+        Clack(d, r, T(0.62f), 1500f, 0.85f);                            // latch catches the string
+        Thump(d, T(0.62f), 140f, 100f, 40f, 30f, 0.25f);
+
+        if (mine)
+        {
+            Sweep(d, r, T(0.66f), T(0.08f), 800f, 1600f, 1.2f, 0.25f);  // pulled from the pouch
+            Thock(d, r, T(0.75f), 240f, 0.45f);                         // heavy head set on the rail
+            Clack(d, r, T(0.75f), 1900f, 0.35f);
+        }
+        else
+        {
+            Sweep(d, r, T(0.65f), T(0.09f), 2000f, 4200f, 3f, 0.25f);   // shaft drawn out of the quiver
+            for (int i = 0; i < 3; i++) Click(d, r, T(Range(r, 0.66f, 0.72f)), Range(r, 1700f, 2300f), 0.1f); // the others rattle
+            Sweep(d, r, T(0.74f), T(0.06f), 3000f, 2200f, 3f, 0.18f);   // slid down the rail
+            Click(d, r, T(0.75f), 2300f, 0.35f);                         // nock seats on the string
+        }
         Reverb(d, 0.4f, 0.08f, 5000f);
-        return Finish("BoltCrank" + v, d, Level.BoltCrank);
+        return Finish((mine ? "MineCock" : "BoltCock") + v, d, Level.BoltCrank);
+    });
+
+    /// <summary>End of the bolt thrower reload: the retaining clip snaps down over the loaded bolt.</summary>
+    public static Bank BoltClip() => new Bank(2, v =>
+    {
+        var r = new System.Random(980 + v);
+        var d = New(0.25f);
+        Click(d, r, 0f, Range(r, 2700f, 3100f), 0.8f);
+        Metal(d, r, 0.003f, Range(r, 3600f, 4200f), 40f, 0.12f, 2);   // spring
+        return Finish("BoltClip" + v, d, Level.Reload + 3f);
+    });
+
+    /// <summary>Lifting what's on the rail back off (to swap bolts for mines or back).</summary>
+    public static Bank BoltUnload() => new Bank(2, v =>
+    {
+        var r = new System.Random(985 + v);
+        var d = New(0.35f);
+        Click(d, r, 0f, 2600f, 0.5f);                                   // clip flipped up
+        Sweep(d, r, 0.03f, 0.14f, 2600f, 1500f, 2.5f, 0.3f);           // slid off the rail
+        Thock(d, r, 0.2f, 260f, 0.3f);                                  // back in the quiver/pouch
+        return Finish("BoltUnload" + v, d, Level.Reload);
     });
 
     /// <summary>A bolt burying itself in a wall: hard thunk plus a shaft vibrating.</summary>
@@ -492,6 +544,33 @@ public static class Sfx
         Echo(d, Range(r, 0.9f, 1.1f), 0.15f, 900f);
         return Finish("Explosion" + v, d, Level.Explosion, 3f);
     });
+
+    /// <summary>Rocket launch: ignition pop, backblast roar, motor catching as it leaves the tube.</summary>
+    public static Bank RocketLaunch() => new Bank(2, v =>
+    {
+        var r = new System.Random(990 + v); float tune = Range(r, 0.96f, 1.04f);
+        var d = New(2.4f);
+        Noise(d, r, 0f, 500f, 0.9f, 800f, 12000f, 0.0002f);          // ignition crack
+        Noise(d, r, 0f, 9f, 1.0f, 60f, 3000f * tune, 0.004f);         // backblast roar
+        Thump(d, 0f, 120f * tune, 45f * tune, 18f, 9f, 1.2f);         // tube punch
+        Sweep(d, r, 0.05f, 0.9f, 2400f, 700f, 1.5f, 0.35f);           // motor receding
+        Reverb(d, 2.2f, 0.3f, 3000f, 0.015f);
+        Echo(d, Range(r, 0.3f, 0.38f), 0.22f, 1800f);
+        return Finish("RocketLaunch" + v, d, Level.RocketLaunch, 2.4f);
+    });
+
+    /// <summary>Rocket motor in flight: rough, filtered roar (loops).</summary>
+    public static AudioClip RocketMotor()
+    {
+        var r = new System.Random(995);
+        const float len = 1f;
+        var d = New(len + 0.1f);
+        Noise(d, r, 0f, 0f, 0.8f, 150f, 3500f, 0.0001f);
+        Noise(d, r, 0f, 0f, 0.25f, 3000f, 9000f, 0.0001f);
+        for (int i = 0; i < d.Length; i++)
+            d[i] *= 0.8f + 0.2f * Mathf.Sin(2f * Mathf.PI * 23f * i / Rate); // sputter
+        return Finish("RocketMotor", Loop(d, len, 0.1f), Level.RocketMotor, 1.5f);
+    }
 
     public static Bank Swish() => new Bank(4, v =>
     {
@@ -1233,6 +1312,58 @@ public static class Sfx
         for (int i = 0; i < 6; i++) Noise(d, r, Range(r, 0.05f, 0.35f), 80f, Range(r, 0.08f, 0.2f), 300f, 2000f, 0.003f, 0.06f); // dribbles
         Thump(d, 0f, 170f, 100f, 40f, 30f, 0.4f);
         return Finish("LimbOff" + v, d, Level.LimbOff, 1.5f);
+    });
+
+    // ------------------------------------------------------------------ weapon switching
+
+    /// <summary>Putting the current weapon away: cloth and leather rustle, soft knock against gear.</summary>
+    public static Bank Holster() => new Bank(3, v =>
+    {
+        var r = new System.Random(6000 + v);
+        var d = New(0.3f);
+        Sweep(d, r, 0f, Range(r, 0.14f, 0.2f), 1500f, 600f, 0.9f, 0.4f);
+        Thock(d, r, Range(r, 0.12f, 0.17f), 220f, 0.25f);
+        return Finish("Holster" + v, d, Level.Holster);
+    });
+
+    public enum Draw { Pistol, Smg, Long, Crossbow, Knife }
+
+    /// <summary>Bringing a weapon up, by type: handguns clear the holster and click off safe, long guns
+    /// swing off the sling and are gripped with a rattle, the crossbow creaks, the knife leaves its sheath.</summary>
+    public static Bank Equip(Draw kind) => new Bank(2, v =>
+    {
+        var r = new System.Random(6100 + (int)kind * 10 + v);
+        var d = New(0.55f);
+        switch (kind)
+        {
+            case Draw.Pistol:
+            case Draw.Smg:
+                Sweep(d, r, 0f, 0.12f, 700f, 2200f, 1.5f, 0.35f);          // leather holster
+                Clack(d, r, 0.11f, 1800f, 0.35f);                         // grip in the hand
+                Click(d, r, 0.24f, kind == Draw.Smg ? 2600f : 3000f, 0.45f); // safety off
+                if (kind == Draw.Smg) Clack(d, r, 0.33f, 2200f, 0.25f);   // magazine tapped home
+                break;
+            case Draw.Long:
+                Sweep(d, r, 0f, 0.22f, 500f, 1400f, 1f, 0.45f);           // sling and jacket
+                Thock(d, r, 0.18f, 180f, 0.5f);                           // stock into the shoulder
+                Clack(d, r, 0.2f, 1400f, 0.35f);
+                for (int i = 0; i < 3; i++) Click(d, r, Range(r, 0.21f, 0.32f), Range(r, 1800f, 2600f), 0.12f); // sling swivels rattling
+                break;
+            case Draw.Crossbow:
+                Sweep(d, r, 0f, 0.2f, 500f, 1400f, 1f, 0.4f);
+                Thock(d, r, 0.17f, 200f, 0.45f);
+                Sweep(d, r, 0.2f, 0.18f, 480f, 380f, 18f, 0.1f);          // limbs creak under tension
+                Click(d, r, 0.36f, 2400f, 0.35f);                         // latch
+                break;
+            default:
+                // Steel sliding out of the sheath: a narrow, rising scrape and a ringing release.
+                Sweep(d, r, 0f, 0.22f, 2500f, 5500f, 6f, 0.35f);
+                Sweep(d, r, 0f, 0.22f, 800f, 1600f, 1.5f, 0.15f);
+                Metal(d, r, 0.2f, Range(r, 2600f, 3000f), 12f, 0.18f, 4);
+                break;
+        }
+        Reverb(d, 0.4f, 0.06f, 5000f);
+        return Finish("Equip" + kind + v, d, Level.Equip, 1.2f);
     });
 
     // ------------------------------------------------------------------ positional one-shots
