@@ -36,6 +36,8 @@ public static class Sfx
         public const float Wind = -24f, Crickets = -26f, WindRush = -8f, Distant = -24f;
         // Bolt thrower: the shot is quiet (string + limbs), the mine blast is as loud as a shotgun.
         public const float BoltShot = -6f, BoltCrank = -10f, BoltThud = -5f, MineBeep = -14f, Explosion = -0.5f;
+        // Rocket: launch is loud (backblast), the motor roar is a 3D loop on the rocket.
+        public const float RocketLaunch = -1f, RocketMotor = -8f;
     }
 
     // ------------------------------------------------------------------ variant banks
@@ -542,6 +544,33 @@ public static class Sfx
         Echo(d, Range(r, 0.9f, 1.1f), 0.15f, 900f);
         return Finish("Explosion" + v, d, Level.Explosion, 3f);
     });
+
+    /// <summary>Rocket launch: ignition pop, backblast roar, motor catching as it leaves the tube.</summary>
+    public static Bank RocketLaunch() => new Bank(2, v =>
+    {
+        var r = new System.Random(990 + v); float tune = Range(r, 0.96f, 1.04f);
+        var d = New(2.4f);
+        Noise(d, r, 0f, 500f, 0.9f, 800f, 12000f, 0.0002f);          // ignition crack
+        Noise(d, r, 0f, 9f, 1.0f, 60f, 3000f * tune, 0.004f);         // backblast roar
+        Thump(d, 0f, 120f * tune, 45f * tune, 18f, 9f, 1.2f);         // tube punch
+        Sweep(d, r, 0.05f, 0.9f, 2400f, 700f, 1.5f, 0.35f);           // motor receding
+        Reverb(d, 2.2f, 0.3f, 3000f, 0.015f);
+        Echo(d, Range(r, 0.3f, 0.38f), 0.22f, 1800f);
+        return Finish("RocketLaunch" + v, d, Level.RocketLaunch, 2.4f);
+    });
+
+    /// <summary>Rocket motor in flight: rough, filtered roar (loops).</summary>
+    public static AudioClip RocketMotor()
+    {
+        var r = new System.Random(995);
+        const float len = 1f;
+        var d = New(len + 0.1f);
+        Noise(d, r, 0f, 0f, 0.8f, 150f, 3500f, 0.0001f);
+        Noise(d, r, 0f, 0f, 0.25f, 3000f, 9000f, 0.0001f);
+        for (int i = 0; i < d.Length; i++)
+            d[i] *= 0.8f + 0.2f * Mathf.Sin(2f * Mathf.PI * 23f * i / Rate); // sputter
+        return Finish("RocketMotor", Loop(d, len, 0.1f), Level.RocketMotor, 1.5f);
+    }
 
     public static Bank Swish() => new Bank(4, v =>
     {

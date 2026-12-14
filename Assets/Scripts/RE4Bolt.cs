@@ -27,12 +27,10 @@ public class RE4Bolt : MonoBehaviour
     static readonly RaycastHit[] hits = new RaycastHit[32];
     static readonly System.Comparison<RaycastHit> ByDistance = (a, b) => a.distance.CompareTo(b.distance);
     static readonly IComparer<RaycastHit> HitDistance = Comparer<RaycastHit>.Create(ByDistance);
-    static readonly Collider[] blastCols = new Collider[128];
-    static readonly HashSet<Rigidbody> blastBodies = new HashSet<Rigidbody>();
     static readonly Queue<RE4Bolt> stuckBolts = new Queue<RE4Bolt>();
     static readonly List<RE4Bolt> mines = new List<RE4Bolt>();
-    static Material shaftMat, tipMat, fletchMat, mineMat, lightOffMat, lightOnMat, blastMat;
-    static Sfx.Bank thudSfx, fleshSfx, explosionSfx;
+    static Material shaftMat, tipMat, fletchMat, mineMat, lightOffMat, lightOnMat;
+    static Sfx.Bank thudSfx, fleshSfx;
     static AudioClip beepSfx, beepFastSfx, pickupSfx;
 
     RE4Gun gun;
@@ -83,10 +81,8 @@ public class RE4Bolt : MonoBehaviour
         mineMat = Prims.Lit(new Color(0.22f, 0.25f, 0.18f));
         lightOffMat = Prims.Unlit(new Color(0.25f, 0.03f, 0.03f));
         lightOnMat = Prims.Unlit(new Color(1f, 0.15f, 0.1f));
-        blastMat = Prims.Unlit(new Color(1f, 0.6f, 0.2f, 0.85f));
         thudSfx = Sfx.BoltThud();
         fleshSfx = Sfx.BulletFlesh();
-        explosionSfx = Sfx.Explosion();
         beepSfx = Sfx.MineBeep(false);
         beepFastSfx = Sfx.MineBeep(true);
         pickupSfx = Sfx.DryFire().Next();
@@ -288,88 +284,19 @@ public class RE4Bolt : MonoBehaviour
         if (blinkLight) blinkLight.sharedMaterial = on ? lightOnMat : lightOffMat;
     }
 
+    public static readonly RE4Explosion.Settings MineBlast = new RE4Explosion.Settings
+    {
+        radius = BlastRadius, knockdownRadius = KnockdownRadius, maxDamage = BlastMaxDamage, minDamage = BlastMinDamage,
+        selfDamage = SelfBlastDamage, selfRadius = KnockdownRadius, force = 14f, noise = 50f, fxScale = 1f,
+    };
+
     void Explode()
     {
         if (!this || !gameObject) return;
         mines.Remove(this);
-        Vector3 c = transform.position;
-
-        // Enemies: knock down up close, stagger further out.
-        foreach (var t in new List<RE4Target>(RE4Target.All))
-        {
-            if (!t || !t.IsAlive) continue;
-            Vector3 to = t.transform.position + Vector3.up * 0.9f - c;
-            float d = to.magnitude;
-            if (d > BlastRadius) continue;
-            int dmg = Mathf.RoundToInt(Mathf.Lerp(BlastMaxDamage, BlastMinDamage, d / BlastRadius));
-            Vector3 flat = to; flat.y = 0f;
-            if (flat.sqrMagnitude < 0.01f) flat = Vector3.forward;
-            flat.Normalize();
-            if (d <= KnockdownRadius) t.Knockdown(flat, dmg);
-            else { t.TakeHit(dmg, false, flat, RE4Target.HitType.Bullet); t.HeavyStagger(flat); }
-        }
-
-        // Ragdolls, gibs and loose props get thrown.
-        blastBodies.Clear();
-        int n = Physics.OverlapSphereNonAlloc(c, BlastRadius, blastCols, ~0, QueryTriggerInteraction.Ignore);
-        for (int i = 0; i < n; i++)
-        {
-            var rb = blastCols[i].attachedRigidbody;
-            if (rb && !rb.isKinematic && blastBodies.Add(rb))
-                rb.AddExplosionForce(14f, c, BlastRadius, 0.6f, ForceMode.Impulse);
-        }
-
-        // You, if you're standing in it.
-        if (player)
-        {
-            float pd = Vector3.Distance(player.position + Vector3.up * 0.9f, c);
-            if (pd < KnockdownRadius)
-            {
-                var pl = player.GetComponent<RE4Player>();
-                if (pl)
-                {
-                    pl.TakeDamage(Mathf.RoundToInt(SelfBlastDamage * (1f - pd / KnockdownRadius * 0.5f)));
-                    Vector3 push = player.position - c; push.y = 0f;
-                    pl.Push(push.normalized * 6f);
-                }
-            }
-        }
-
-        RE4Target.MakeNoise(c, 50f);
-        Sfx.PlayAt(explosionSfx.Next(), c, 1f, 6f);
-        SpawnBlastFx(c);
+        RE4Explosion.Detonate(transform.position, MineBlast, player);
         Destroy(gameObject);
     }
 
-    static void SpawnBlastFx(Vector3 c)
-    {
-        var fx = new GameObject("MineBlast");
-        fx.transform.position = c;
-        var ball = Prims.Make(PrimitiveType.Sphere, fx.transform, Vector3.zero, Vector3.one * 0.5f, blastMat, false);
-        ball.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        var light = fx.AddComponent<Light>();
-        light.type = LightType.Point;
-        light.color = new Color(1f, 0.6f, 0.25f);
-        light.range = 14f;
-        light.intensity = 8f;
-        fx.AddComponent<BlastFx>().ball = ball.transform;
-    }
-
     void OnDestroy() { mines.Remove(this); }
-
-    /// <summary>Fireball that swells and fades in a quarter second.</summary>
-    class BlastFx : MonoBehaviour
-    {
-        public Transform ball;
-        float t;
-        Light l;
-        void Start() { l = GetComponent<Light>(); }
-        void Update()
-        {
-            t += Time.deltaTime / 0.25f;
-            if (t >= 1f) { Destroy(gameObject); return; }
-            ball.localScale = Vector3.one * Mathf.Lerp(0.5f, 3.2f, Mathf.Sqrt(t));
-            if (l) l.intensity = 8f * (1f - t);
-        }
-    }
 }

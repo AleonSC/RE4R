@@ -17,7 +17,7 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 | RMB (hold) | Aim (slow walk, zoom, laser) |
 | LMB | Fire (only while aiming; hold for the TMP) |
 | R | Reload (bolt thrower, loaded: swap bolt / mine bolt) |
-| 1 / 2 / 3 / 5 / 6 / 4 / mouse wheel | Switch pistol / shotgun / sniper / TMP / bolt thrower / knife (wheel zooms while scoped) |
+| 1 / 2 / 3 / 5 / 6 / 7 / 4 / mouse wheel | Switch pistol / shotgun / sniper / TMP / bolt thrower / rocket launcher / knife (wheel zooms while scoped) |
 | LMB (knife equipped) | Knife slash (tap up to 3× for a combo) |
 | V (hold) | Knife guard / parry (works with any weapon) |
 | Space | Jump / climb / vault (parkour) |
@@ -79,6 +79,14 @@ Defaults listed; every key except Esc can be rebound.
 - **Pick bolts back up**: walk over bolts stuck in walls, floors or corpses (not living zombies). Quiver holds 20.
 - **Mine bolts**: press **R** with a bolt loaded to swap types. A mine sticks to whatever it hits, arms after 0.6 s and blinks red. A zombie within 2.6 m sets it off (fast beep, 0.3 s): knockdown within 3 m, stagger out to 4.5 m, corpses thrown. It hurts you too if you're within 3 m. Up to 6 armed at once.
 - Code: `RE4Gun` (`Kind.BoltThrower`) and `RE4Bolt` (flight, sticking, pickup, mines).
+
+## Rocket launcher
+- **Key 7.** One rocket loaded, 2 in reserve, 2.6 s reload. Carried on the shoulder; no laser.
+- The rocket leaves the tube at 20 m/s and the motor pushes it to 50 m/s. It flies dead straight (no drop) with a flame, light, smoke trail and a 3D roar.
+- Explodes on the first thing it touches, or after 5 s in the air. A direct hit adds 20 damage.
+- Blast: 20 damage at the centre falling to 5 at 6.5 m. Everything within 4.5 m is **knocked down**, the rest staggered; corpses and loose props are thrown. Zombies within 80 m hear it.
+- **It will hurt you**: up to 60 damage within 5 m. Don't fire at a zombie in your face.
+- Code: `RE4Gun` (`Kind.RocketLauncher`), `RE4Rocket` (flight), `RE4Explosion` (the blast, shared with the mine bolt).
 
 ## Dash (RE3R-style)
 - **Q** bursts ~2.6 m in your movement direction (backwards with no input). Can't aim mid-dash; 0.6 s cooldown.
