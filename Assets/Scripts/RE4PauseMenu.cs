@@ -169,6 +169,16 @@ public class RE4PauseMenu : MonoBehaviour
         bool inv = GUILayout.Toggle(KeyBindings.InvertY, "  Invert Y", GUILayout.Height(26));
         if (inv != KeyBindings.InvertY) KeyBindings.InvertY = inv;
 
+        // Horde settings
+        GUILayout.Space(6);
+        GUILayout.Label("GAME", headerStyle);
+        GUILayout.BeginHorizontal();
+        GUILayout.Label($"Max zombies  {RE4ZombieSpawner.MaxZombies}", rowStyle, GUILayout.Width(230), GUILayout.Height(28));
+        float mz = GUILayout.HorizontalSlider(RE4ZombieSpawner.MaxZombies, 1f, RE4ZombieSpawner.MaxZombiesLimit, GUILayout.ExpandWidth(true));
+        GUILayout.Space(4);
+        GUILayout.EndHorizontal();
+        if (Mathf.RoundToInt(mz) != RE4ZombieSpawner.MaxZombies) RE4ZombieSpawner.MaxZombies = Mathf.RoundToInt(mz);
+
         GUILayout.Space(8);
         GUILayout.BeginHorizontal();
         GUILayout.Label("KEYS", headerStyle, GUILayout.ExpandWidth(true));
