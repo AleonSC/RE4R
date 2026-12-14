@@ -130,6 +130,7 @@ public class RE4Gun : MonoBehaviour
     readonly Dictionary<RE4Target, float> chipDamage = new Dictionary<RE4Target, float>();
 
     RE4Player player;
+    float stowBlend;
     Transform model, muzzle, laserOrigin, laserDot, pump;
     Transform railBolt, railMine, bowString; // bolt thrower: the loaded bolt, and the string (moves when cocked)
     Transform loadedRocket;                  // rocket launcher: warhead sticking out of the tube
@@ -954,6 +955,13 @@ public class RE4Gun : MonoBehaviour
             }
         }
 
+        // Climbing: hands are busy, drop the weapon out of view.
+        bool stow = player.Parkour && player.Parkour.HandsBusy;
+        stowBlend = Mathf.MoveTowards(stowBlend, stow ? 1f : 0f, dt * (stow ? 7f : 4f));
+        float sb = Mathf.SmoothStep(0f, 1f, stowBlend);
+        pos += new Vector3(0.05f, -0.45f, -0.1f) * sb;
+        rot *= Quaternion.Euler(60f * sb, 0f, 0f);
+
         // Wall tuck: pull back and dip instead of clipping through walls
         float reach = aimPos.z + (muzzle ? muzzle.localPosition.z : 0.4f) + 0.05f;
         wallBlend = Mathf.Lerp(wallBlend, Viewmodel.WallAmount(cam, reach), 1f - Mathf.Exp(-12f * dt));
@@ -1005,7 +1013,7 @@ public class RE4Gun : MonoBehaviour
             loadedRocket.gameObject.SetActive(Ammo > 0 || (IsReloading && Time.time - reloadStart > reloadTime * 0.6f));
 
         Viewmodel.Apply(model, pos, rot, player.Cam);
-        model.gameObject.SetActive(!IsScoped); // looking through the scope
+        model.gameObject.SetActive(!IsScoped && stowBlend < 0.99f); // looking through the scope / climbing
     }
 
     // ------------------------------------------------------------------ firing
