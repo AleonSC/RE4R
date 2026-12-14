@@ -299,7 +299,8 @@ public class ZombieBody : MonoBehaviour
             eyesSet = true;
             eyesDirty = true;
             for (int i = 0; i < eyeEmis.Length; i++)
-                eyeEmis[i] = target.sprinter ? new Color(1f, 0.1f, 0.05f) * 2.5f : eyeBase[i]; // sprinters: red eyes
+                eyeEmis[i] = target.flier ? ZombieWings.EyeColor * 6f                       // fliers: bright cyan, seen in the dark
+                           : target.sprinter ? new Color(1f, 0.1f, 0.05f) * 2.5f : eyeBase[i]; // sprinters: red eyes
         }
         if ((target.sprinter || target.flier) && target.Aggro && !shrieked) { shrieked = true; Groan(2.1f); } // shriek
 

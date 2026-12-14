@@ -38,7 +38,10 @@ public class ZombieWings : MonoBehaviour
     Vector3[] verts;
     readonly Vector3[] p = new Vector3[NV];
     float spread, sweep, deadT;
-    static Material membraneMat, fingerMat;
+    static Material membraneMat, fingerMat, eyeMat, haloMat;
+    /// <summary>Fliers' eye colour: an eerie cyan that reads in the dark and doesn't clash with the orange/red/yellow telegraphs.</summary>
+    public static readonly Color EyeColor = new Color(0.45f, 1f, 0.95f);
+    readonly System.Collections.Generic.List<Transform> halos = new System.Collections.Generic.List<Transform>(), eyeCaps = new System.Collections.Generic.List<Transform>();
 
     public void Init(RE4Target owner, ZombieRig bones)
     {
@@ -49,6 +52,20 @@ public class ZombieWings : MonoBehaviour
             var skin = ZombieBuilder.SkinMaterial;
             membraneMat = new Material(skin) { color = skin.color * new Color(0.55f, 0.36f, 0.34f, 1f) };
             fingerMat = new Material(skin) { color = skin.color * new Color(0.72f, 0.6f, 0.56f, 1f) };
+            eyeMat = Prims.Unlit(EyeColor); // full bright whatever the lighting
+            haloMat = Prims.Unlit(new Color(EyeColor.r, EyeColor.g, EyeColor.b, 0.85f));
+            haloMat.mainTexture = GlowTexture();
+        }
+
+        // glowing eyes: an unlit cap over each eyeball and a soft camera-facing halo that stays visible far off in the dark
+        foreach (var eye in rig.eyes)
+        {
+            eyeCaps.Add(Prims.Make(PrimitiveType.Sphere, eye, new Vector3(0f, 0f, 0.004f), Vector3.one * 0.031f, eyeMat, false).transform);
+            var h = Prims.Make(PrimitiveType.Quad, eye, new Vector3(0f, 0f, 0.02f), Vector3.one * 0.12f, haloMat, false).transform;
+            var r = h.GetComponent<Renderer>();
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.receiveShadows = false;
+            halos.Add(h);
         }
 
         // finger bones: two tapering segments each, a hooked claw at the wrist
@@ -118,6 +135,22 @@ public class ZombieWings : MonoBehaviour
         if (target.IsAlive) deadT = 0f;
         else if ((deadT += dt) > 5f) return; // the corpse has settled
 
+        // eye halos face the camera and grow with distance so they stay a visible spark
+        var cam = Camera.main;
+        bool lit = target.IsAlive;
+        foreach (var c in eyeCaps)
+            if (c.gameObject.activeSelf != lit) c.gameObject.SetActive(lit);
+        foreach (var h in halos)
+        {
+            if (h.gameObject.activeSelf != lit) h.gameObject.SetActive(lit);
+            if (!lit || !cam) continue;
+            float d = Vector3.Distance(cam.transform.position, h.position);
+            h.rotation = cam.transform.rotation;
+            float size = Mathf.Clamp(0.08f + d * 0.008f, 0.08f, 0.45f);
+            Vector3 ps = h.parent.lossyScale;
+            h.localScale = new Vector3(size / ps.x, size / ps.y, size / ps.z);
+        }
+
         var st = target.CurrentState;
         bool open = target.IsAlive && (target.IsFlying || target.IsDiving || (st == RE4Target.State.Windup && target.flier));
         spread = Mathf.MoveTowards(spread, open ? 1f : 0f, dt * 2.2f);
@@ -169,6 +202,24 @@ public class ZombieWings : MonoBehaviour
         mesh.vertices = verts;
         mesh.RecalculateNormals();
         mesh.RecalculateBounds();
+    }
+
+    /// <summary>Soft round falloff for the eye halos.</summary>
+    static Texture2D GlowTexture()
+    {
+        const int n = 64;
+        var tex = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+        var px = new Color[n * n];
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+            {
+                float r = new Vector2(x - n * 0.5f + 0.5f, y - n * 0.5f + 0.5f).magnitude / (n * 0.5f);
+                float a = Mathf.Clamp01(1f - r);
+                px[y * n + x] = new Color(1f, 1f, 1f, a * a * a);
+            }
+        tex.SetPixels(px);
+        tex.Apply();
+        return tex;
     }
 
     static Vector3 Scallop(Vector3 a, Vector3 b, Vector3 toward, float k)
