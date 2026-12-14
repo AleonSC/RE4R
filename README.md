@@ -86,6 +86,7 @@ Defaults listed; every key except Esc can be rebound.
 - Explodes on the first thing it touches, or after 5 s in the air. A direct hit adds 20 damage.
 - Blast: 20 damage at the centre falling to 5 at 6.5 m. Everything within 4.5 m is **knocked down**, the rest staggered; corpses and loose props are thrown. Zombies within 80 m hear it.
 - **It will hurt you**: up to 60 damage within 5 m. Don't fire at a zombie in your face.
+- Sound: backblast crack and the rocket roaring away; a crackling motor that spools up in pitch as it speeds up; a huge blast (sub-bass, fireball, debris raining down, echoes rolling off the buildings), bigger than a mine's; your ears ring if you're caught near one. The reload is timed to the rocket going into the tube.
 - Code: `RE4Gun` (`Kind.RocketLauncher`), `RE4Rocket` (flight), `RE4Explosion` (the blast, shared with the mine bolt).
 
 ## Dash (RE3R-style)
@@ -100,6 +101,8 @@ Defaults listed; every key except Esc can be rebound.
 - **Fliers** join from wave 3 (8% of spawns, +4% a wave, up to 25%); two also perch on the clock tower. Bat-winged, they take off with a shriek and circle ~6 m above you. When one hovers and glows **orange** it's about to dive-bomb (25 dmg). **Parry** it (V) to knock it out of the air, or **dodge/dash** late so it misses and slams into the ground, stunned and open for a kick. Any stagger in the air (headshot, shotgun) drops it too. 6 HP. Spawn one with `RE4Target.CreateZombie(pos, yaw, variant, flier: true)`.
 - Spawned bodies disappear 6 s after death and are pooled for reuse; corpses count toward the max, so the scene never holds more bodies than the slider allows. The hand-placed zombies still respawn where they started.
 - Top-right shows wave, zombies alive / max, and kills. All numbers are tunable on the spawner.
+- **Ammo drops**: any enemy has a 40% chance to drop an ammo box for a random gun you carry (colour-coded: brass pistol, red shotgun, green sniper, blue TMP, grey bolts, olive rocket). Walk over it to pick it up; it blinks then vanishes after 60 s. Code: `RE4AmmoBox` (hooks `RE4Target.AnyDied`).
+- **Health drops**: separately, a 20% chance of a first-aid kit (white, red cross) that heals 20–35 HP. It stays on the ground while you're at full health.
 
 ## City block: "Block 01 — Market Quarter"
 Built from the level design mockup, 125 × 90 m. This is the whole map: you spawn at its south-west corner (Canal Road / Mill Lane) facing north.

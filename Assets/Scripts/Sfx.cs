@@ -35,9 +35,10 @@ public static class Sfx
         // Ambience beds sit well under everything; distant events are faint.
         public const float Wind = -24f, Crickets = -26f, WindRush = -8f, Distant = -24f;
         // Bolt thrower: the shot is quiet (string + limbs), the mine blast is as loud as a shotgun.
-        public const float BoltShot = -6f, BoltCrank = -10f, BoltThud = -5f, MineBeep = -14f, Explosion = -0.5f;
+        public const float BoltShot = -6f, BoltCrank = -10f, BoltThud = -5f, MineBeep = -14f, Explosion = -3.5f;
         // Rocket: launch is loud (backblast), the motor roar is a 3D loop on the rocket.
-        public const float RocketLaunch = -1f, RocketMotor = -8f;
+        // measured: rocket blast -4 (loudest sound in the game), mine -7, launch -7.5, motor -24, load -28, tinnitus -30
+        public const float RocketLaunch = -1f, RocketMotor = -8f, RocketBlast = -0.3f, Tinnitus = -24f;
     }
 
     // ------------------------------------------------------------------ variant banks
@@ -530,47 +531,133 @@ public static class Sfx
         return Finish(fast ? "MineBeepFast" : "MineBeep", d, Level.MineBeep);
     }
 
-    /// <summary>Mine detonation: sharp crack, deep boom, debris and a long city echo.</summary>
-    public static Bank Explosion() => new Bank(3, v =>
+    /// <summary>
+    /// Explosion. big = rocket (huge), otherwise a mine. Layers: the shock front's crack, a sub-bass pressure
+    /// wave, the fireball's roar, then debris raining down (chunks, grit, a little glass) and the blast rolling
+    /// back off the buildings as darker and darker echoes.
+    /// </summary>
+    public static Bank Explosion(bool big = false) => new Bank(3, v =>
     {
-        var r = new System.Random(980 + v); float tune = Range(r, 0.94f, 1.06f);
-        var d = New(3.2f);
-        Noise(d, r, 0f, 400f, 1.0f, 900f, 12000f, 0.0002f);         // crack
-        Noise(d, r, 0f, 6f, 1.1f, 40f, 1600f * tune, 0.003f);       // roaring body
-        Thump(d, 0f, 90f * tune, 30f * tune, 10f, 4f, 1.6f);        // pressure wave
-        for (int i = 0; i < 6; i++) Thock(d, r, Range(r, 0.25f, 1.1f), Range(r, 250f, 600f), 0.08f); // debris
-        Reverb(d, 2.8f, 0.35f, 2500f, 0.02f);
-        Echo(d, Range(r, 0.35f, 0.45f), 0.3f, 1500f);
-        Echo(d, Range(r, 0.9f, 1.1f), 0.15f, 900f);
-        return Finish("Explosion" + v, d, Level.Explosion, 3f);
+        var r = new System.Random((big ? 1020 : 980) + v); float tune = Range(r, 0.94f, 1.06f);
+        float k = big ? 1f : 0.6f;
+        var d = New(big ? 5f : 3.4f);
+        Noise(d, r, 0f, 600f, 1.2f, 1200f, 14000f, 0.0001f);                 // shock front
+        Noise(d, r, 0f, 90f, 0.8f, 300f, 6000f, 0.0005f);
+        Thump(d, 0f, 70f * tune, (big ? 24f : 32f) * tune, 6f, big ? 2.2f : 3.5f, 1.8f); // pressure wave
+        Thump(d, 0.004f, 140f, 60f, 20f, 9f, 0.7f);
+        Noise(d, r, 0.01f, big ? 2.6f : 4.5f, 1.2f, 30f, 900f * tune, 0.03f); // fireball roar
+        Noise(d, r, 0.01f, big ? 5f : 8f, 0.35f, 900f, 3500f, 0.02f);
+        int chunks = big ? 16 : 8;
+        for (int i = 0; i < chunks; i++)                                       // debris coming down
+        {
+            float t = Range(r, 0.3f, big ? 2.4f : 1.4f);
+            if (r.NextDouble() < 0.6) Thock(d, r, t, Range(r, 150f, 500f), Range(r, 0.05f, 0.2f) * k);
+            else Click(d, r, t, Range(r, 1500f, 3500f), Range(r, 0.03f, 0.1f) * k);
+        }
+        for (int i = 0; i < (big ? 20 : 8); i++)                               // grit and dust pattering
+            Noise(d, r, Range(r, 0.4f, big ? 2.8f : 1.6f), 400f, Range(r, 0.02f, 0.06f), 2500f, 9000f);
+        if (big) for (int i = 0; i < 3; i++) Metal(d, r, Range(r, 0.5f, 1.6f), Range(r, 2800f, 4200f), 25f, 0.05f, 3); // glass
+        Reverb(d, big ? 3.5f : 2.8f, big ? 0.4f : 0.35f, 2200f, 0.02f);
+        Echo(d, Range(r, 0.3f, 0.4f), 0.35f, 1500f);                           // rolling off the buildings
+        Echo(d, Range(r, 0.7f, 0.9f), 0.22f, 900f);
+        Echo(d, Range(r, 1.3f, 1.6f), 0.12f, 600f);
+        if (big) Echo(d, Range(r, 2.1f, 2.5f), 0.07f, 450f);
+        return Finish((big ? "RocketBlast" : "Explosion") + v, d, big ? Level.RocketBlast : Level.Explosion, 3f);
     });
 
-    /// <summary>Rocket launch: ignition pop, backblast roar, motor catching as it leaves the tube.</summary>
+    /// <summary>Ear ringing after a blast close by: a high, slightly beating tone that slowly fades.</summary>
+    public static AudioClip Tinnitus()
+    {
+        var r = new System.Random(1030);
+        var d = New(4f);
+        float hz = Range(r, 3600f, 4200f);
+        for (int i = 0; i < d.Length; i++)
+        {
+            float t = i / (float)Rate;
+            float env = Mathf.Clamp01(t / 0.15f) * Mathf.Exp(-t * 0.9f);
+            d[i] = (Mathf.Sin(2f * Mathf.PI * hz * t) + 0.35f * Mathf.Sin(2f * Mathf.PI * (hz * 1.004f) * t)) * env;
+        }
+        return Finish("Tinnitus", d, Level.Tinnitus);
+    }
+
+    /// <summary>Rocket launch: igniter crack, the backblast blowing out behind you, the tube ringing, and the
+    /// rocket's motor catching and roaring away downrange.</summary>
     public static Bank RocketLaunch() => new Bank(2, v =>
     {
         var r = new System.Random(990 + v); float tune = Range(r, 0.96f, 1.04f);
-        var d = New(2.4f);
-        Noise(d, r, 0f, 500f, 0.9f, 800f, 12000f, 0.0002f);          // ignition crack
-        Noise(d, r, 0f, 9f, 1.0f, 60f, 3000f * tune, 0.004f);         // backblast roar
-        Thump(d, 0f, 120f * tune, 45f * tune, 18f, 9f, 1.2f);         // tube punch
-        Sweep(d, r, 0.05f, 0.9f, 2400f, 700f, 1.5f, 0.35f);           // motor receding
-        Reverb(d, 2.2f, 0.3f, 3000f, 0.015f);
+        var d = New(2.8f);
+        Noise(d, r, 0f, 700f, 1.1f, 1000f, 14000f, 0.0001f);         // igniter / launch charge crack
+        Noise(d, r, 0f, 7f, 1.0f, 50f, 2600f * tune, 0.004f);         // backblast roar
+        Noise(d, r, 0f, 25f, 0.4f, 2000f, 8000f, 0.002f);             // hiss of the blast
+        Thump(d, 0f, 110f * tune, 40f * tune, 16f, 8f, 1.3f);         // tube punch on your shoulder
+        Metal(d, r, 0.002f, 330f * tune, 10f, 0.2f, 4);              // tube rings
+        // Motor catches a few metres out and roars away: pitch falls, it gets duller and quieter.
+        var bp = new Biquad(); var lp = new Biquad();
+        int s0 = (int)(0.08f * Rate);
+        for (int i = s0; i < d.Length; i++)
+        {
+            float t = (i - s0) / (float)Rate;
+            if ((i & 31) == 0) { bp.Set(2, Mathf.Lerp(1800f, 500f, Mathf.Clamp01(t / 1.6f)), 0.8f); lp.Set(0, Mathf.Lerp(7000f, 1200f, Mathf.Clamp01(t / 1.8f)), 0.7f); }
+            float env = Mathf.Clamp01(t / 0.05f) * Mathf.Exp(-t * 1.8f);
+            float crackle = r.NextDouble() < 0.01 ? Rnd(r) * 3f : 0f;
+            d[i] += lp.Process(bp.Process(Rnd(r) + crackle)) * env * 0.9f;
+        }
+        Reverb(d, 2.4f, 0.3f, 3000f, 0.015f);
         Echo(d, Range(r, 0.3f, 0.38f), 0.22f, 1800f);
+        Echo(d, Range(r, 0.8f, 0.95f), 0.1f, 1000f);
         return Finish("RocketLaunch" + v, d, Level.RocketLaunch, 2.4f);
     });
 
-    /// <summary>Rocket motor in flight: rough, filtered roar (loops).</summary>
+    /// <summary>Rocket motor in flight (loop): a rough roar with the crackle of burning propellant.
+    /// RE4Rocket raises its pitch as the rocket speeds up.</summary>
     public static AudioClip RocketMotor()
     {
         var r = new System.Random(995);
-        const float len = 1f;
-        var d = New(len + 0.1f);
-        Noise(d, r, 0f, 0f, 0.8f, 150f, 3500f, 0.0001f);
-        Noise(d, r, 0f, 0f, 0.25f, 3000f, 9000f, 0.0001f);
-        for (int i = 0; i < d.Length; i++)
-            d[i] *= 0.8f + 0.2f * Mathf.Sin(2f * Mathf.PI * 23f * i / Rate); // sputter
-        return Finish("RocketMotor", Loop(d, len, 0.1f), Level.RocketMotor, 1.5f);
+        const float len = 1.5f;
+        var d = New(len + 0.15f);
+        Noise(d, r, 0f, 0f, 0.8f, 120f, 3000f, 0.0001f);                // roar
+        Noise(d, r, 0f, 0f, 0.2f, 3000f, 9000f, 0.0001f);               // hiss
+        var flutter = Drift(r, 8f, 25f);
+        for (int i = 0; i < d.Length; i++) d[i] *= 0.75f + 0.25f * flutter(i / (float)Rate); // rough burn
+        var hp = Biquad.HighPass(1200f);
+        for (int i = 0; i < d.Length; i++)                                // crackle: random pops of all sizes
+        {
+            float pop = r.NextDouble() < 0.004 ? Rnd(r) * Range(r, 0.5f, 3f) : 0f;
+            d[i] += hp.Process(pop) * 0.6f;
+        }
+        return Finish("RocketMotor", Loop(d, len, 0.15f), Level.RocketMotor, 1.5f);
     }
+
+    /// <summary>
+    /// Rocket launcher reload, timed to the viewmodel (the rocket shows in the tube at 60%): rear cover flipped
+    /// open, the next rocket pulled from the back, slid scraping down the tube, then seated with a clunk.
+    /// </summary>
+    public static Bank RocketLoad(float reloadTime) => new Bank(2, v =>
+    {
+        var r = new System.Random(1040 + v);
+        var d = New(reloadTime * 0.75f);
+        float T(float f) => f * reloadTime;
+        Clack(d, r, T(0.04f), 1300f, 0.6f);                                 // rear cover latch
+        Thock(d, r, T(0.08f), 260f, 0.3f);
+        Sweep(d, r, T(0.15f), T(0.18f), 600f, 1500f, 1f, 0.35f);            // reaching back, pack and sling
+        Thock(d, r, T(0.33f), 200f, 0.35f);                                  // rocket pulled free
+        Sweep(d, r, T(0.42f), T(0.17f), 700f, 1900f, 2f, 0.4f);             // sliding down the tube...
+        Metal(d, r, T(0.45f), 330f, 14f, 0.06f, 3);                          // ...tube resonating
+        Thock(d, r, T(0.6f), 180f, 0.6f);                                    // seated
+        Clack(d, r, T(0.6f), 1100f, 0.7f);
+        Reverb(d, 0.5f, 0.08f, 4000f);
+        return Finish("RocketLoad" + v, d, Level.Reload);
+    });
+
+    /// <summary>End of the rocket reload: cover shut and the firing switch armed.</summary>
+    public static Bank RocketArm() => new Bank(2, v =>
+    {
+        var r = new System.Random(1050 + v);
+        var d = New(0.35f);
+        Clack(d, r, 0f, 1500f, 0.6f);
+        Click(d, r, 0.14f, 3200f, 0.7f);                                     // arming switch
+        return Finish("RocketArm" + v, d, Level.Reload + 3f);
+    });
 
     public static Bank Swish() => new Bank(4, v =>
     {

@@ -348,6 +348,14 @@ public class RE4Player : MonoBehaviour
         return AttackResult.Hit;
     }
 
+    /// <summary>Restores health up to max. Returns how much was actually healed.</summary>
+    public int Heal(int amount)
+    {
+        int healed = Mathf.Clamp(maxHealth - Health, 0, Mathf.Max(0, amount));
+        Health += healed;
+        return healed;
+    }
+
     /// <summary>Raw damage (enemy hits, fall damage). Respawns at the start on death.</summary>
     public void TakeDamage(int damage)
     {
