@@ -52,7 +52,7 @@ public static class GameInput
     /// <summary>0-based slot of a weapon key pressed this frame, or -1.</summary>
     public static int WeaponSlotPressed =>
         P(GameAction.Weapon1) ? 0 : P(GameAction.Weapon2) ? 1 : P(GameAction.Weapon3) ? 2 : P(GameAction.Weapon4) ? 3 :
-        P(GameAction.Weapon5) ? 4 : P(GameAction.Weapon6) ? 5 : P(GameAction.Weapon7) ? 6 : -1;
+        P(GameAction.Weapon5) ? 4 : P(GameAction.Weapon6) ? 5 : P(GameAction.Weapon7) ? 6 : P(GameAction.Weapon8) ? 7 : -1;
 
 #if ENABLE_INPUT_SYSTEM && !ENABLE_LEGACY_INPUT_MANAGER
     static Vector2 RawLook => Mouse.current == null ? Vector2.zero : Mouse.current.delta.ReadValue() * 0.1f;

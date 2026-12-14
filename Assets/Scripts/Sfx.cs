@@ -38,6 +38,7 @@ public static class Sfx
         public const float BoltShot = -6f, BoltCrank = -10f, BoltThud = -5f, MineBeep = -14f, Explosion = -0.5f;
         // Rocket: launch is loud (backblast), the motor roar is a 3D loop on the rocket.
         public const float RocketLaunch = -1f, RocketMotor = -8f;
+        public const float GrenadePin = -12f, GrenadeBounce = -8f;
     }
 
     // ------------------------------------------------------------------ variant banks
@@ -571,6 +572,27 @@ public static class Sfx
             d[i] *= 0.8f + 0.2f * Mathf.Sin(2f * Mathf.PI * 23f * i / Rate); // sputter
         return Finish("RocketMotor", Loop(d, len, 0.1f), Level.RocketMotor, 1.5f);
     }
+
+    /// <summary>Grenade drawn: pin pulled (ring scrape, click), spoon held.</summary>
+    public static Bank GrenadePin() => new Bank(2, v =>
+    {
+        var r = new System.Random(1100 + v);
+        var d = New(0.5f);
+        Sweep(d, r, 0.02f, 0.08f, 2500f, 4200f, 3f, 0.25f);   // pin sliding out
+        Click(d, r, 0.1f, 3400f, 0.6f);                        // pin free
+        Metal(d, r, 0.12f, 2900f, 40f, 0.08f, 3);              // ring jingle
+        return Finish("GrenadePin" + v, d, Level.GrenadePin);
+    });
+
+    /// <summary>Grenade body hitting the ground: dull steel clunk with a short ring.</summary>
+    public static Bank GrenadeBounce() => new Bank(3, v =>
+    {
+        var r = new System.Random(1150 + v);
+        var d = New(0.35f);
+        Thock(d, r, 0f, Range(r, 280f, 360f), 0.6f);
+        Metal(d, r, 0f, Range(r, 1300f, 1700f), 45f, 0.2f, 3);
+        return Finish("GrenadeBounce" + v, d, Level.GrenadeBounce);
+    });
 
     public static Bank Swish() => new Bank(4, v =>
     {

@@ -21,6 +21,9 @@ using UnityEngine;
 ///       or corpses can be picked back up. Reload while loaded swaps to proximity mine bolts and back.
 ///       Almost silent: barely draws zombies.
 ///
+/// Grenade – thrown, not fired: aiming shows the arc and where it lands; it bounces and goes off after a
+///       2.5 s fuse (<see cref="RE4Grenade"/>). The next one is drawn from your belt automatically.
+///
 /// Rocket launcher – one rocket, long reload, tiny reserve. The rocket (<see cref="RE4Rocket"/>) speeds up,
 ///       flies straight and explodes on contact: a huge blast that flattens a crowd and hurts you up close.
 ///
@@ -29,7 +32,7 @@ using UnityEngine;
 /// </summary>
 public class RE4Gun : MonoBehaviour
 {
-    public enum Kind { Pistol, Shotgun, Sniper, TMP, BoltThrower, RocketLauncher }
+    public enum Kind { Pistol, Shotgun, Sniper, TMP, BoltThrower, RocketLauncher, Grenade }
 
     public Kind kind = Kind.Pistol;
     [Tooltip("When added in the Inspector: overwrite the values below with the preset for Kind on Start.")]
@@ -124,6 +127,10 @@ public class RE4Gun : MonoBehaviour
     Transform model, muzzle, laserOrigin, laserDot, pump;
     Transform railBolt, railMine, bowString; // bolt thrower: the loaded bolt, and the string (moves when cocked)
     Transform loadedRocket;                  // rocket launcher: warhead sticking out of the tube
+    Transform heldGrenade;                   // grenade: the one in your hand
+    LineRenderer arc;                        // grenade: throw arc preview
+    Transform arcMarker;                     // grenade: landing ring
+    static readonly Vector3[] arcPoints = new Vector3[64];
     Vector3 stringCocked;
     bool loadedMine;
     float pickupFlash;
@@ -209,6 +216,18 @@ public class RE4Gun : MonoBehaviour
             recoilKick = 1.6f; recoilPermanent = 0.3f; recoilYaw = 0.3f; modelKick = 1.1f;
             mineReserve = 3;
         }
+        else if (k == Kind.Grenade)
+        {
+            displayName = "HAND GRENADE";
+            magazineSize = 1; reserveAmmo = 4; reloadPerShell = false; reloadTime = 0.7f;
+            fireInterval = 0.5f; automatic = false; pellets = 1; range = 0f; bodyDamage = 0f; headDamage = 0f;
+            falloffStart = falloffEnd = 0f; falloffMinMultiplier = 1f; impactForce = 0f;
+            knockdownPellets = 0; knockdownRange = 0f; staggerPellets = 0; pierceTargets = 1;
+            hasScope = false; lockMovementWhenAimed = false; raiseTime = 0.2f;
+            maxSpread = 0f; minSpread = 0f; focusRate = 5f; moveSpreadPenalty = 0f; turnSpreadPenalty = 0f;
+            shotBloom = 0f; hasLaser = false; wobbleAmount = 0f;
+            recoilKick = 0.6f; recoilPermanent = 0f; recoilYaw = 0.2f; modelKick = 0f;
+        }
         else if (k == Kind.RocketLauncher)
         {
             displayName = "ROCKET LAUNCHER";
@@ -255,6 +274,7 @@ public class RE4Gun : MonoBehaviour
         else if (kind == Kind.TMP) BuildTmpModel();
         else if (kind == Kind.BoltThrower) BuildBoltThrowerModel();
         else if (kind == Kind.RocketLauncher) BuildRocketLauncherModel();
+        else if (kind == Kind.Grenade) BuildGrenadeModel();
         else BuildShotgunModel();
         BuildEffects();
         BuildAudio();
@@ -474,6 +494,100 @@ public class RE4Gun : MonoBehaviour
         laserOrigin = muzzle;
     }
 
+    void BuildGrenadeModel()
+    {
+        // Held low in the right hand; raised to shoulder height, ready to throw, when aiming.
+        lowPos = new Vector3(0.2f, -0.26f, 0.36f);
+        lowRot = Quaternion.Euler(10f, -10f, 0f);
+        aimPos = new Vector3(0.22f, -0.08f, 0.22f);
+        model = NewModelRoot("GrenadeModel");
+        var skin = Prims.Lit(new Color(0.55f, 0.42f, 0.34f));
+        NoShadows(new[]
+        {
+            // Fist wrapped around the body
+            Prims.Make(PrimitiveType.Cube, model, new Vector3(0.012f, -0.02f, -0.01f), new Vector3(0.07f, 0.06f, 0.09f), skin, false),
+        });
+        heldGrenade = RE4Grenade.BuildMesh(model, out _, live: false);
+        heldGrenade.localPosition = new Vector3(-0.01f, 0.03f, 0.01f);
+
+        muzzle = new GameObject("ReleasePoint").transform;
+        muzzle.SetParent(model, false);
+        muzzle.localPosition = new Vector3(0f, 0.04f, 0.05f);
+        laserOrigin = muzzle;
+
+        arc = new GameObject("GrenadeArc").AddComponent<LineRenderer>();
+        arc.sharedMaterial = Prims.Unlit(new Color(1f, 0.85f, 0.3f, 0.45f));
+        arc.useWorldSpace = true;
+        arc.startWidth = 0.02f;
+        arc.endWidth = 0.05f;
+        arc.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        arc.enabled = false;
+        arcMarker = Prims.Make(PrimitiveType.Cylinder, null, Vector3.zero, new Vector3(1.2f, 0.005f, 1.2f),
+                               Prims.Unlit(new Color(1f, 0.5f, 0.15f, 0.35f)), false).transform;
+        arcMarker.name = "GrenadeLanding";
+        arcMarker.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        arcMarker.gameObject.SetActive(false);
+    }
+
+    /// <summary>Grenade: simulate the throw and draw the arc up to where it first lands.</summary>
+    void UpdateArc(Transform cam, bool show)
+    {
+        if (!arc) return;
+        arc.enabled = show;
+        if (!show) { arcMarker.gameObject.SetActive(false); return; }
+
+        Vector3 p = GrenadeRelease(cam), v = RE4Grenade.ThrowVelocity(cam.forward, cam.right), g = Physics.gravity;
+        const float step = 0.04f;
+        int count = 0;
+        arcPoints[count++] = muzzle.position;
+        bool landed = false;
+        RaycastHit hit = default;
+        for (int i = 0; i < arcPoints.Length - 1; i++)
+        {
+            Vector3 next = p + v * step + 0.5f * g * step * step;
+            Vector3 seg = next - p;
+            if (Physics.Raycast(p, seg, out hit, seg.magnitude, IgnoreRaycastMask, QueryTriggerInteraction.Ignore))
+            {
+                arcPoints[count++] = hit.point;
+                landed = true;
+                break;
+            }
+            v += g * step;
+            p = next;
+            // Start drawn from the hand, blend onto the true (camera) path over the first few points.
+            arcPoints[count++] = Vector3.Lerp(muzzle.position, p, Mathf.Clamp01(i / 6f));
+            if (count >= arcPoints.Length) break;
+        }
+        arc.positionCount = count;
+        arc.SetPositions(arcPoints);
+        arcMarker.gameObject.SetActive(landed);
+        if (landed)
+        {
+            arcMarker.position = hit.point + hit.normal * 0.02f;
+            arcMarker.up = hit.normal;
+        }
+    }
+
+    /// <summary>Where the grenade leaves your hand: just in front of the eyes, never inside a wall you're up against.</summary>
+    static Vector3 GrenadeRelease(Transform cam)
+    {
+        const float reach = 0.3f;
+        if (Physics.Raycast(cam.position, cam.forward, out RaycastHit h, reach + 0.1f, IgnoreRaycastMask, QueryTriggerInteraction.Ignore))
+            return cam.position + cam.forward * Mathf.Max(0f, h.distance - 0.1f);
+        return cam.position + cam.forward * reach;
+    }
+
+    void FireGrenade(Transform cam)
+    {
+        Ammo--;
+        nextFire = Time.time + fireInterval;
+        lastShot = Time.time;
+        RE4Grenade.Throw(this, GrenadeRelease(cam), RE4Grenade.ThrowVelocity(cam.forward, cam.right));
+        player.AddRecoil(recoilKick, Random.Range(-recoilYaw, recoilYaw), recoilPermanent);
+        audioSrc.PlayOneShot(shotSfx.Next());
+        StartReload(); // pull the next one off the belt
+    }
+
     void BuildEffects()
     {
         if (hasLaser)
@@ -530,6 +644,12 @@ public class RE4Gun : MonoBehaviour
             reloadStartSfx = Sfx.MagOut(1.1f);
             reloadEndSfx = Sfx.MagIn(1.1f);
         }
+        else if (kind == Kind.Grenade)
+        {
+            shotSfx = Sfx.Swish();          // the throw
+            reloadStartSfx = Sfx.GrenadePin();
+            reloadEndSfx = Sfx.GrenadePin();
+        }
         else if (kind == Kind.RocketLauncher)
         {
             shotSfx = Sfx.RocketLaunch();
@@ -579,6 +699,7 @@ public class RE4Gun : MonoBehaviour
         aimBlend = 0f;
         if (model) model.gameObject.SetActive(false);
         if (laser) laser.enabled = false;
+        if (arc) { arc.enabled = false; arcMarker.gameObject.SetActive(false); }
         if (laserDot) laserDot.gameObject.SetActive(false);
         if (flashLight) flashLight.enabled = false;
         if (flashMesh) flashMesh.SetActive(false);
@@ -698,6 +819,8 @@ public class RE4Gun : MonoBehaviour
 
         UpdateViewmodel(dt, cam);
         if (pickupFlash > 0f) pickupFlash -= dt;
+
+        UpdateArc(cam, aimBlend > 0.9f && !IsReloading && Ammo > 0);
 
         // ---- Laser ----
         if (laser)
@@ -858,6 +981,20 @@ public class RE4Gun : MonoBehaviour
             railMine.gameObject.SetActive(onRail && mineShown);
         }
 
+        if (heldGrenade)
+        {
+            bool inHand = Ammo > 0 || (IsReloading && Time.time - reloadStart > reloadTime * 0.4f);
+            heldGrenade.gameObject.SetActive(inHand);
+            // Throw: whip the arm forward and down right after release.
+            float since = Time.time - lastShot;
+            if (since < 0.35f)
+            {
+                float w = Mathf.Sin(Mathf.Clamp01(since / 0.35f) * Mathf.PI);
+                pos += new Vector3(-0.08f, -0.05f, 0.12f) * w;
+                rot *= Quaternion.Euler(45f * w, 0f, 0f);
+            }
+        }
+
         if (loadedRocket)
             loadedRocket.gameObject.SetActive(Ammo > 0 || (IsReloading && Time.time - reloadStart > reloadTime * 0.6f));
 
@@ -911,6 +1048,7 @@ public class RE4Gun : MonoBehaviour
     {
         if (kind == Kind.BoltThrower) { FireBolt(cam); return; }
         if (kind == Kind.RocketLauncher) { FireRocket(cam); return; }
+        if (kind == Kind.Grenade) { FireGrenade(cam); return; }
         Ammo--;
         nextFire = Time.time + fireInterval;
         lastShot = Time.time;
@@ -1072,7 +1210,7 @@ public class RE4Gun : MonoBehaviour
             DrawScope();
         }
         // Reticle (only when aimed)
-        else if (aimBlend > 0.95f && !IsReloading)
+        else if (aimBlend > 0.95f && !IsReloading && kind != Kind.Grenade) // grenade: the arc is the reticle
         {
             Vector3 sp = cam.WorldToScreenPoint(aimPoint);
             if (sp.z > 0f)
@@ -1121,7 +1259,7 @@ public class RE4Gun : MonoBehaviour
         string L(GameAction a) => KeyBindings.Label(a);
         string move = L(GameAction.MoveForward) + L(GameAction.MoveLeft) + L(GameAction.MoveBack) + L(GameAction.MoveRight);
         return $"{move} move · {L(GameAction.Sprint)} sprint · {L(GameAction.MoveBack)}+{L(GameAction.Sprint)} quick turn · {L(GameAction.Reload)} reload · " +
-               $"{L(GameAction.Weapon1)}/{L(GameAction.Weapon2)}/{L(GameAction.Weapon3)}/{L(GameAction.Weapon5)}/{L(GameAction.Weapon6)}/{L(GameAction.Weapon7)}/{L(GameAction.Weapon4)} or wheel switch weapon ({L(GameAction.Weapon5)} = TMP, {L(GameAction.Weapon6)} = bolt thrower, {L(GameAction.Weapon7)} = rocket launcher, {L(GameAction.Weapon4)} = knife) · {L(GameAction.Crouch)} crouch (tap = dodge) · {L(GameAction.Dash)} dash · Esc pause / controls\n" +
+               $"{L(GameAction.Weapon1)}/{L(GameAction.Weapon2)}/{L(GameAction.Weapon3)}/{L(GameAction.Weapon5)}/{L(GameAction.Weapon6)}/{L(GameAction.Weapon7)}/{L(GameAction.Weapon8)}/{L(GameAction.Weapon4)} or wheel switch weapon ({L(GameAction.Weapon5)} = TMP, {L(GameAction.Weapon6)} = bolt thrower, {L(GameAction.Weapon7)} = rocket launcher, {L(GameAction.Weapon8)} = grenade, {L(GameAction.Weapon4)} = knife) · {L(GameAction.Crouch)} crouch (tap = dodge) · {L(GameAction.Dash)} dash · Esc pause / controls\n" +
                $"Gun: {L(GameAction.Aim)} aim + {L(GameAction.Fire)} fire (hold for TMP) · Knife: {L(GameAction.Fire)} slash · {L(GameAction.Guard)} guard/parry (any weapon; tap right before a hit = perfect) · {L(GameAction.Melee)} melee kick\n" +
                $"PARKOUR: {L(GameAction.Jump)} jump / climb / vault · hold {L(GameAction.Jump)} in air to grab ledges · run along a wall to wall-run, {L(GameAction.Jump)} to wall-jump · " +
                $"{L(GameAction.Crouch)} while sprinting = slide · {L(GameAction.Crouch)} before landing = safety roll · hold {L(GameAction.Grapple)} = grappling hook (green marker = in range)";
@@ -1185,5 +1323,7 @@ public class RE4Gun : MonoBehaviour
     {
         if (laser) Destroy(laser.gameObject);
         if (laserDot) Destroy(laserDot.gameObject);
+        if (arc) Destroy(arc.gameObject);
+        if (arcMarker) Destroy(arcMarker.gameObject);
     }
 }

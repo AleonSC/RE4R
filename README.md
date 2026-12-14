@@ -17,7 +17,7 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 | RMB (hold) | Aim (slow walk, zoom, laser) |
 | LMB | Fire (only while aiming; hold for the TMP) |
 | R | Reload (bolt thrower, loaded: swap bolt / mine bolt) |
-| 1 / 2 / 3 / 5 / 6 / 7 / 4 / mouse wheel | Switch pistol / shotgun / sniper / TMP / bolt thrower / rocket launcher / knife (wheel zooms while scoped) |
+| 1 / 2 / 3 / 5 / 6 / 7 / 8 / 4 / mouse wheel | Switch pistol / shotgun / sniper / TMP / bolt thrower / rocket launcher / grenade / knife (wheel zooms while scoped) |
 | LMB (knife equipped) | Knife slash (tap up to 3× for a combo) |
 | V (hold) | Knife guard / parry (works with any weapon) |
 | Space | Jump / climb / vault (parkour) |
@@ -87,6 +87,12 @@ Defaults listed; every key except Esc can be rebound.
 - Blast: 20 damage at the centre falling to 5 at 6.5 m. Everything within 4.5 m is **knocked down**, the rest staggered; corpses and loose props are thrown. Zombies within 80 m hear it.
 - **It will hurt you**: up to 60 damage within 5 m. Don't fire at a zombie in your face.
 - Code: `RE4Gun` (`Kind.RocketLauncher`), `RE4Rocket` (flight), `RE4Explosion` (the blast, shared with the mine bolt).
+
+## Hand grenade
+- **Key 8.** 1 in hand, 4 on the belt. Aim to raise it: a yellow **arc** shows the throw and an orange ring marks where it lands. Fire to throw (16 m/s, a little above your aim line).
+- It bounces and rolls (with clunks), and goes off **2.5 s after the throw**, not on impact; the fuse cap flickers faster near the end. The next one is drawn automatically (pin pull, 0.7 s).
+- Blast: 15 damage at the centre falling to 4 at 5.5 m, **knockdown within 3.5 m**, stagger further out, corpses thrown, heard 70 m away. Up to 45 damage to you within 4 m.
+- Code: `RE4Gun` (`Kind.Grenade`, arc preview) and `RE4Grenade` (physics, fuse).
 
 ## Dash (RE3R-style)
 - **Q** bursts ~2.6 m in your movement direction (backwards with no input). Can't aim mid-dash; 0.6 s cooldown.
