@@ -26,7 +26,7 @@ public static class Sfx
         public const float Reload = -10f;  // magazine, shells
         public const float Swish = -12f, DryFire = -4f, Impact = -4f, Ui = -7f;
         // Movement: steps are scaled further by gait in RE4Footsteps (crouch quiet, sprint full).
-        public const float Step = -6f, Land = -6f, Scuff = -16f;
+        public const float Step = -6f, Land = -6f, Scuff = -16f, ZombieDrag = -10f, CrawlSlap = -8f;
         public const float GrappleFire = -6f, GrappleBite = -4f, GrappleTaut = -10f, GrappleReel = -16f, GrappleRelease = -11f;
         // Ambience beds sit well under everything; distant events are faint.
         public const float Wind = -24f, Crickets = -26f, WindRush = -8f, Distant = -24f;
@@ -721,6 +721,44 @@ public static class Sfx
         }
         Reverb(d, 0.35f, 0.05f, 5000f);
         return Finish("Step" + surf + v, d, Level.Step, 1.3f);
+    });
+
+    static Bank[] sharedSteps;
+
+    /// <summary>Footstep banks shared by everyone (built once).</summary>
+    public static Bank SharedFootstep(Surface surf)
+    {
+        if (sharedSteps == null)
+        {
+            var kinds = (Surface[])System.Enum.GetValues(typeof(Surface));
+            sharedSteps = new Bank[kinds.Length];
+            foreach (var k in kinds) sharedSteps[(int)k] = Footstep(k);
+        }
+        return sharedSteps[(int)surf];
+    }
+
+    /// <summary>A zombie's dragged foot: a long, uneven scrape of sole and toe along the ground.</summary>
+    public static Bank ZombieDrag() => new Bank(4, v =>
+    {
+        var r = new System.Random(3200 + v);
+        float len = Range(r, 0.25f, 0.4f);
+        var d = New(len + 0.1f);
+        Sweep(d, r, 0f, len, Range(r, 350f, 500f), Range(r, 800f, 1200f), 1.2f, 0.5f);   // sole scraping
+        Sweep(d, r, len * 0.2f, len * 0.7f, 2200f, 3500f, 1.5f, 0.12f);                 // grit
+        for (int i = 0; i < 6; i++) Noise(d, r, Range(r, 0f, len), 500f, Range(r, 0.04f, 0.1f), 1500f, 8000f, 0.0003f, 0.01f); // catches
+        Thump(d, len * 0.8f, 100f, 70f, 40f, 50f, 0.2f);                                 // foot settles
+        return Finish("ZombieDrag" + v, d, Level.ZombieDrag);
+    });
+
+    /// <summary>A crawling zombie hauling itself along: palm slap on the ground, then the body dragged after it.</summary>
+    public static Bank CrawlSlap() => new Bank(4, v =>
+    {
+        var r = new System.Random(3250 + v);
+        var d = New(0.5f);
+        Noise(d, r, 0f, 110f, 1f, 300f, 5000f, 0.0005f);                                 // palm slap
+        Thump(d, 0f, 170f, 110f, 40f, 45f, 0.45f);
+        Sweep(d, r, 0.06f, Range(r, 0.25f, 0.35f), 650f, 280f, 1f, 0.45f);              // clothes and body sliding
+        return Finish("CrawlSlap" + v, d, Level.CrawlSlap, 1.3f);
     });
 
     /// <summary>Both feet hitting the ground after a fall, with gear rattling.</summary>

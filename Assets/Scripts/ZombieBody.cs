@@ -22,6 +22,10 @@ public class ZombieBody : MonoBehaviour
     AudioSource voice;
     static AudioClip[] groanClips, shriekClips;
     AudioClip myGroan, myShriek; // each zombie keeps one voice
+    AudioSource feet;            // made the first time this zombie is close enough to be heard walking
+    int footStep;
+    static Sfx.Bank dragSfx, crawlSfx;
+    const float FeetRange = 18f;
     static MaterialPropertyBlock mpb;
 
     // LOD: far / off-screen zombies animate less often, settled corpses not at all.
@@ -112,6 +116,7 @@ public class ZombieBody : MonoBehaviour
         myShriek = shriekClips[Random.Range(0, shriekClips.Length)];
         nextGroan = Time.time + Random.Range(1f, 6f);
         lastPos = transform.position;
+        if (dragSfx == null) { dragSfx = Sfx.ZombieDrag(); crawlSfx = Sfx.CrawlSlap(); }
     }
 
     /// <summary>Resets everything for a pooled zombie coming back as a new one (RE4Target.ReviveAsZombie).</summary>
@@ -122,6 +127,7 @@ public class ZombieBody : MonoBehaviour
         seed = timeOffset * 13.7f;
         lastState = RE4Target.State.Active;
         stateT = flinch = phase = pendingDt = 0f;
+        footStep = 0;
         wRun = vRun = wFly = vFly = wDive = vDive = wWalk = wSwing = wGrab = wStagger = wKneel = wFall = 0f;
         vWalk = vSwing = vGrab = vStagger = vKneel = vFall = 0f;
         System.Array.Clear(O, 0, N);
@@ -164,6 +170,44 @@ public class ZombieBody : MonoBehaviour
     {
         if (lightFrame != Time.frameCount) { lightFrame = Time.frameCount; lightsUsed = 0; }
         return lightsUsed++ < MaxGlowLights;
+    }
+
+    /// <summary>Footfalls share a budget of ~24 a second across the horde (the nearest get heard; a crowd still sounds like a crowd).</summary>
+    static float stepTokens = 12f, stepTokenTime;
+    static bool TakeStep()
+    {
+        float now = Time.time;
+        stepTokens = Mathf.Min(12f, stepTokens + (now - stepTokenTime) * 24f);
+        stepTokenTime = now;
+        if (stepTokens < 1f) return false;
+        stepTokens -= 1f;
+        return true;
+    }
+
+    /// <summary>Shamblers plant one foot and drag the other; sprinters pound; crawlers slap the ground hand over hand.</summary>
+    void Footfall(int step, bool running)
+    {
+        if (!TakeStep()) return;
+        if (!feet)
+        {
+            feet = gameObject.AddComponent<AudioSource>();
+            feet.playOnAwake = false;
+            feet.spatialBlend = 1f;
+            feet.rolloffMode = AudioRolloffMode.Logarithmic;
+            feet.minDistance = 1f;
+            feet.maxDistance = FeetRange;
+            feet.dopplerLevel = 0f;
+            feet.priority = 220;                      // dropped before groans and anything of the player's
+            feet.pitch = Random.Range(0.85f, 1.02f);  // heavier bodies, lower footfalls
+        }
+        if (target.Crawling) { feet.PlayOneShot(crawlSfx.Next(), 0.8f); return; }
+        if (!running && (step & 1) == 1) { feet.PlayOneShot(dragSfx.Next(), 0.6f); return; } // the dragged left leg
+
+        Vector3 o = transform.position + Vector3.up * 0.1f;
+        var surf = Physics.Raycast(o, Vector3.down, out var h, 0.5f, ~(1 << 2), QueryTriggerInteraction.Ignore)
+                   && !h.collider.GetComponent<TargetHitbox>()
+            ? Sfx.SurfaceOf(h.collider, h.point) : Sfx.SurfaceOf(null, o);
+        feet.PlayOneShot(Sfx.SharedFootstep(surf).Next(), running ? 1f : 0.55f);
     }
 
     /// <summary>Idle groans share a budget of ~6 a second across the whole horde.</summary>
@@ -302,6 +346,12 @@ public class ZombieBody : MonoBehaviour
         bool running = !flying && st == RE4Target.State.Active && speed >= 2.5f;
         if (walking) phase += dt * (2.2f + speed * 3.2f);
         else if (running) phase += dt * (5f + speed * 1.4f);
+        int fs = Mathf.FloorToInt(phase / Mathf.PI);   // a foot (or hand) lands each half cycle
+        if (fs != footStep)
+        {
+            footStep = fs;
+            if ((walking || running) && d2 < FeetRange * FeetRange) Footfall(fs, running);
+        }
 
         if (!eyesSet)
         {

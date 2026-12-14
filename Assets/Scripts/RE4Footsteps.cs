@@ -31,7 +31,7 @@ public class RE4Footsteps : MonoBehaviour
 
         var kinds = (Sfx.Surface[])System.Enum.GetValues(typeof(Sfx.Surface));
         steps = new Sfx.Bank[kinds.Length];
-        foreach (var k in kinds) steps[(int)k] = Sfx.Footstep(k);
+        foreach (var k in kinds) steps[(int)k] = Sfx.SharedFootstep(k); // zombies use the same banks
         land = Sfx.Land();
         scuff = Sfx.Scuff();
     }
