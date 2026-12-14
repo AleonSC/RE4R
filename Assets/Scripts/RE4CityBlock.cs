@@ -290,7 +290,7 @@ public static class RE4CityBlock
 
         // Rooftop clutter: AC unit, vent, and a water tank on the taller ones
         Box(x + w * 0.25f, s + d * 0.3f, 2f, 1.5f, 1.2f, unit, h);
-        Box(x + w * 0.65f, s + d * 0.6f, 1f, 1f, 0.8f, dark, h);
+        RoofVent(x + w * 0.65f, s + d * 0.6f, h);
         if (h >= 12f) Box(x + w * 0.5f, s + d * 0.2f, 2.5f, 2.5f, 2.5f, water, h + 0.6f);
         // Parapet on the street edge
         switch (face)
@@ -524,6 +524,33 @@ public static class RE4CityBlock
         // Fire-escape stack in the wall-run alley: 2.2 m steps up to the B3 roof
         for (int i = 0; i < 5; i++)
             FireEscapeStep(95.5f, 26f - i * 1.5f, 2.2f * (i + 1), 1f, 0f, 0f, 1f);
+    }
+
+    /// <summary>
+    /// 1 m rooftop vent at (x, s) on a roof at height y. Same 0.8 m collider as before (hidden, still works as
+    /// cover); drawn as a louvred steel housing on a curb with an overhanging cap and a small exhaust stack.
+    /// </summary>
+    static void RoofVent(float x, float s, float y)
+    {
+        Box(x, s, 1f, 1f, 0.8f, dark, y).GetComponent<Renderer>().enabled = false;
+
+        Box(x - 0.05f, s - 0.05f, 1.1f, 1.1f, 0.12f, unit, y, false);                 // curb
+        Box(x + 0.05f, s + 0.05f, 0.9f, 0.9f, 0.6f, dark, y + 0.12f, false);          // housing
+        for (int k = 0; k < 4; k++)                                                   // louvres, all four sides
+        {
+            float ly = y + 0.2f + k * 0.12f;
+            Box(x + 0.1f, s + 0.01f, 0.8f, 0.06f, 0.04f, steel, ly, false);
+            Box(x + 0.1f, s + 0.93f, 0.8f, 0.06f, 0.04f, steel, ly, false);
+            Box(x + 0.01f, s + 0.1f, 0.06f, 0.8f, 0.04f, steel, ly, false);
+            Box(x + 0.93f, s + 0.1f, 0.06f, 0.8f, 0.04f, steel, ly, false);
+        }
+        Box(x - 0.05f, s - 0.05f, 1.1f, 1.1f, 0.06f, steel, y + 0.72f, false);       // cap
+        Box(x + 0.25f, s + 0.25f, 0.5f, 0.5f, 0.02f, unit, y + 0.78f, false);         // cap ridge
+
+        // Exhaust stack with a rain hat
+        var pipe = P(x + 0.75f, s + 0.75f, y + 1.05f);
+        Prims.Make(PrimitiveType.Cylinder, null, pipe, new Vector3(0.14f, 0.25f, 0.14f), steel, false).name = "CityBlock";
+        Prims.Make(PrimitiveType.Cylinder, null, pipe + Vector3.up * 0.3f, new Vector3(0.28f, 0.02f, 0.28f), steel, false).name = "CityBlock";
     }
 
     /// <summary>
