@@ -41,11 +41,24 @@ public class RE4AmmoBox : MonoBehaviour
         if (!t || !FindPlayerGuns()) return;
         if (Random.value < DropChance)
         {
-            var gun = guns[Random.Range(0, guns.Length)];
+            var gun = PickGun();
             Spawn(t.transform.position, gun.kind, AmountFor(gun.kind));
         }
         if (Random.value < HealthDropChance)
             SpawnHealth(t.transform.position, Random.Range(HealMin, HealMax + 1));
+    }
+
+    /// <summary>Relative odds of each gun's ammo when a box drops (rockets are rare).</summary>
+    static float WeightFor(RE4Gun.Kind k) => k == RE4Gun.Kind.RocketLauncher ? RocketWeight : 1f;
+    public const float RocketWeight = 0.2f;
+
+    static RE4Gun PickGun()
+    {
+        float total = 0f;
+        foreach (var g in guns) total += WeightFor(g.kind);
+        float r = Random.value * total;
+        foreach (var g in guns) { r -= WeightFor(g.kind); if (r <= 0f) return g; }
+        return guns[guns.Length - 1];
     }
 
     static bool FindPlayerGuns()
