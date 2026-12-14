@@ -132,6 +132,8 @@ public class RE4Target : MonoBehaviour
     /// the object is deactivated and handed back for reuse (see ReviveAsZombie).
     /// </summary>
     public System.Action<RE4Target> Expired;
+    /// <summary>Raised the moment a swing (false) or grab lunge (true) is thrown, hit or miss.</summary>
+    public event System.Action<bool> Striking;
     /// <summary>Raised when a kick/blast knocks it off its feet (after it has been shoved back).</summary>
     public event System.Action KnockedDown;
     /// <summary>The hit that landed last: damage, and whether it was a kick/point-blank blast.</summary>
@@ -791,6 +793,7 @@ public class RE4Target : MonoBehaviour
     void Strike(Vector3 toPlayer, float dist)
     {
         if (Flies) { StartDive(); return; }
+        Striking?.Invoke(isGrab);
         state = State.Recover;
         stateUntil = Time.time + recoverTime;
         nextAttack = Time.time + attackCooldown;

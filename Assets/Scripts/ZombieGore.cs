@@ -17,6 +17,7 @@ public class ZombieGore : MonoBehaviour
     ZombieRig rig;
     ZombieRagdoll ragdoll;
     Vector3 lastPos, vel;
+    static Sfx.Bank limbOffSfx;
 
     public void Init(RE4Target owner, ZombieRig bones, ZombieRagdoll body)
     {
@@ -56,6 +57,8 @@ public class ZombieGore : MonoBehaviour
     {
         // everything below the cut goes with it
         foreach (var o in limbs.Values) if (o.bone.IsChildOf(l.bone)) o.off = true;
+        if (limbOffSfx == null) limbOffSfx = Sfx.LimbOff();
+        Sfx.PlayAt(limbOffSfx.Next(), l.bone.position, 1f, 2f);
 
         // --- the flying piece: a physics copy of the segment and its children
         var src = l.bone;

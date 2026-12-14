@@ -10,6 +10,11 @@ public class RE4WeaponSwitcher : MonoBehaviour
     RE4Gun[] guns;
     RE4Knife knife;
     int current;
+    AudioSource audioSrc;
+    Sfx.Bank holsterSfx;
+    readonly System.Collections.Generic.Dictionary<Sfx.Draw, Sfx.Bank> equipSfx = new System.Collections.Generic.Dictionary<Sfx.Draw, Sfx.Bank>();
+    AudioClip pendingEquip;
+    float equipAt;
 
     int SlotCount => guns.Length + (knife ? 1 : 0);
     bool KnifeSlot(int i) => knife && i == guns.Length;
@@ -18,14 +23,48 @@ public class RE4WeaponSwitcher : MonoBehaviour
     {
         guns = GetComponents<RE4Gun>();
         knife = GetComponent<RE4Knife>();
-        Select(0);
+        audioSrc = gameObject.AddComponent<AudioSource>();
+        audioSrc.playOnAwake = false;
+        audioSrc.spatialBlend = 0f;
+        audioSrc.priority = 20;
+        holsterSfx = Sfx.Holster();
+        foreach (var g in guns) EquipBank(DrawOf(g));
+        if (knife) EquipBank(Sfx.Draw.Knife);
+        Select(0, silent: true);
     }
 
-    public void Select(int index)
+    static Sfx.Draw DrawOf(RE4Gun g) =>
+        g.kind == RE4Gun.Kind.Pistol ? Sfx.Draw.Pistol
+        : g.kind == RE4Gun.Kind.TMP ? Sfx.Draw.Smg
+        : g.kind == RE4Gun.Kind.BoltThrower ? Sfx.Draw.Crossbow
+        : Sfx.Draw.Long;
+
+    Sfx.Bank EquipBank(Sfx.Draw d)
+    {
+        if (!equipSfx.TryGetValue(d, out var b)) equipSfx[d] = b = Sfx.Equip(d);
+        return b;
+    }
+
+    /// <summary>Put the old weapon away (rustle now), bring the new one up (its draw sound a beat later).
+    /// Flicking through weapons cuts the previous sounds so they don't pile up.</summary>
+    void PlaySwitch()
+    {
+        audioSrc.Stop();
+        audioSrc.PlayOneShot(holsterSfx.Next());
+        pendingEquip = EquipBank(KnifeSlot(current) ? Sfx.Draw.Knife : DrawOf(guns[current])).Next();
+        equipAt = Time.time + 0.08f;
+    }
+
+    public void Select(int index) => Select(index, false);
+
+    void Select(int index, bool silent)
     {
         if (guns == null || SlotCount == 0) return;
         int n = SlotCount;
-        current = (index % n + n) % n;
+        int next = (index % n + n) % n;
+        bool changed = next != current;
+        current = next;
+        if (changed && !silent && audioSrc) PlaySwitch();
         for (int i = 0; i < guns.Length; i++) guns[i].enabled = i == current;
         if (knife) knife.Equipped = KnifeSlot(current);
     }
@@ -41,6 +80,8 @@ public class RE4WeaponSwitcher : MonoBehaviour
 
     void Update()
     {
+        if (pendingEquip && Time.time >= equipAt) { audioSrc.PlayOneShot(pendingEquip); pendingEquip = null; }
+
         if (guns == null || SlotCount < 2 || Cursor.lockState != CursorLockMode.Locked) return;
 
         int slot = KeyToSlot(GameInput.WeaponSlotPressed);

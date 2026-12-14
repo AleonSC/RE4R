@@ -24,7 +24,7 @@ public class ZombieBody : MonoBehaviour
     AudioClip myGroan, myShriek; // each zombie keeps one voice
     AudioSource feet;            // made the first time this zombie is close enough to be heard walking
     int footStep;
-    static Sfx.Bank dragSfx, crawlSfx;
+    static Sfx.Bank dragSfx, crawlSfx, swingSfx, lungeSfx, bodyFallSfx;
     const float FeetRange = 18f;
     static MaterialPropertyBlock mpb;
 
@@ -69,6 +69,7 @@ public class ZombieBody : MonoBehaviour
         t = timeOffset;
         seed = timeOffset * 13.7f;
         target.Damaged += OnDamaged;
+        target.Striking += OnStriking;
         target.Noticed += OnNoticed;
         target.Died += OnDied;
         target.KnockedDown += OnKnockedDown;
@@ -116,7 +117,11 @@ public class ZombieBody : MonoBehaviour
         myShriek = shriekClips[Random.Range(0, shriekClips.Length)];
         nextGroan = Time.time + Random.Range(1f, 6f);
         lastPos = transform.position;
-        if (dragSfx == null) { dragSfx = Sfx.ZombieDrag(); crawlSfx = Sfx.CrawlSlap(); }
+        if (dragSfx == null)
+        {
+            dragSfx = Sfx.ZombieDrag(); crawlSfx = Sfx.CrawlSlap();
+            swingSfx = Sfx.ZombieSwing(); lungeSfx = Sfx.ZombieLunge(); bodyFallSfx = Sfx.BodyFall();
+        }
     }
 
     /// <summary>Resets everything for a pooled zombie coming back as a new one (RE4Target.ReviveAsZombie).</summary>
@@ -224,13 +229,29 @@ public class ZombieBody : MonoBehaviour
     void OnDestroy()
     {
         if (!target) return;
-        target.Damaged -= OnDamaged; target.Noticed -= OnNoticed; target.Died -= OnDied; target.KnockedDown -= OnKnockedDown;
+        target.Damaged -= OnDamaged; target.Striking -= OnStriking; target.Noticed -= OnNoticed; target.Died -= OnDied; target.KnockedDown -= OnKnockedDown;
     }
 
     void OnNoticed() { if (!target.sprinter) Groan(1.1f); } // sprinters shriek instead
 
+    /// <summary>The swing / lunge carries a snarl, so it goes out on the voice (cutting off any groan).</summary>
+    void OnStriking(bool grab)
+    {
+        if (!voice) return;
+        Speak(grab ? lungeSfx.Next() : swingSfx.Next(), Random.Range(0.94f, 1.06f));
+    }
+
+    float fellAt = -10f;
+    void FallSound()
+    {
+        if (Time.time - fellAt < 1.5f) return; // a kick that kills raises both KnockedDown and Died
+        fellAt = Time.time;
+        Sfx.PlayAt(bodyFallSfx.Next(), transform.position + Vector3.up * 0.3f, 1f, 2f);
+    }
+
     void OnDied(RE4Target _)
     {
+        if (lastState != RE4Target.State.Knockdown) FallSound(); // already on the ground: no second fall
         // Go ragdoll, keeping the walk's momentum and thrown along the killing blow
         bool kicked = target.LastHitKnockdown;
         Vector3 dir = hitDir; dir.y = 0f;
@@ -261,6 +282,7 @@ public class ZombieBody : MonoBehaviour
     /// so the springs carry it back through the air instead of teleporting.</summary>
     void OnKnockedDown()
     {
+        FallSound();
         if (!springsReady) return;
         Vector3 local = transform.InverseTransformPoint(hitPos);
         O[HipsF] += local.z;
