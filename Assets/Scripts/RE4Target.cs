@@ -23,6 +23,11 @@ public class RE4Target : MonoBehaviour
 
     [Header("Movement")]
     public bool chasePlayer = false;
+    [Tooltip("Sprinter: runs at you, turns fast, frail, red eyes, shrieks when it spots you.")]
+    public bool sprinter = false;
+    public float turnRate = 120f;
+    /// <summary>True once it has noticed the player (it never forgets).</summary>
+    public bool Aggro { get; private set; }
     public float moveSpeed = 0.9f;
     public float aggroRange = 35f;
     public float stopDistance = 1.5f;
@@ -134,7 +139,7 @@ public class RE4Target : MonoBehaviour
     }
 
     /// <summary>Villager AI wearing the procedurally built zombie body (see ZombieBuilder / ZombieBody).</summary>
-    public static RE4Target CreateZombie(Vector3 pos, float yaw, int variant)
+    public static RE4Target CreateZombie(Vector3 pos, float yaw, int variant, bool sprinter = false)
     {
         var root = new GameObject("Zombie");
         root.transform.SetPositionAndRotation(pos, Quaternion.Euler(0f, yaw, 0f));
@@ -147,6 +152,17 @@ public class RE4Target : MonoBehaviour
         var rnd = new System.Random(variant * 7919 + 13);
         t.moveSpeed *= 0.75f + 0.3f * (float)rnd.NextDouble();
         t.visual.localScale = Vector3.one * (0.95f + 0.1f * (float)rnd.NextDouble());
+        if (sprinter)
+        {
+            t.sprinter = true;
+            t.moveSpeed = 4.9f + 0.4f * (float)rnd.NextDouble(); // just under your 5.5 m/s sprint
+            t.turnRate = 320f;
+            t.maxHealth = 5;
+            t.windupTime = 0.6f;
+            t.attackCooldown = 1.6f;
+            t.grabChance = 0.15f;
+            t.visual.localScale = Vector3.Scale(t.visual.localScale, new Vector3(0.9f, 1.03f, 0.9f)); // gaunt
+        }
         var rig = ZombieBuilder.Build(t.visual, t, variant);
         root.AddComponent<ZombieBody>().Init(t, rig, (float)rnd.NextDouble() * 50f);
         return t;
@@ -343,8 +359,11 @@ public class RE4Target : MonoBehaviour
             case State.Active:
                 if (chasePlayer && player && dist < aggroRange)
                 {
-                    Turn(toP, 120f);
-                    if (dist > stopDistance) StepAround(transform.forward, moveSpeed * dt);
+                    Aggro = true;
+                    Turn(toP, turnRate);
+                    // Sprinters ease off close in so they don't overshoot and orbit you.
+                    float speed = sprinter && dist < 3.5f ? moveSpeed * 0.45f : moveSpeed;
+                    if (dist > stopDistance) StepAround(transform.forward, speed * dt);
                     sway = Mathf.Sin(now * 3f + spawnPos.x) * 4f;
                     if (canAttack && dist < attackRange && now >= nextAttack && Vector3.Angle(transform.forward, toP) < 30f)
                     {

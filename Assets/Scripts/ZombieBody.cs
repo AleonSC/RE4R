@@ -22,6 +22,8 @@ public class ZombieBody : MonoBehaviour
 
     RE4Target.State lastState;
     float t, phase, stateT, flinch, nextGroan;
+    float wRun, vRun;
+    bool eyesSet, shrieked;
     float wWalk, wSwing, wGrab, wStagger, wKneel, wLimp;
     float vWalk, vSwing, vGrab, vStagger, vKneel, vLimp;
     Vector3 lastPos;
@@ -127,8 +129,22 @@ public class ZombieBody : MonoBehaviour
         lastYaw = yaw;
         accel = Mathf.Lerp(accel, dt > 0f ? (speed - lastSpeed) / dt : 0f, 1f - Mathf.Exp(-8f * dt));
         lastSpeed = speed;
-        bool walking = st == RE4Target.State.Active && speed > 0.15f && speed < 3f;
+        bool walking = st == RE4Target.State.Active && speed > 0.15f && speed < 2.5f;
+        bool running = st == RE4Target.State.Active && speed >= 2.5f;
         if (walking) phase += dt * (2.2f + speed * 3.2f);
+        else if (running) phase += dt * (5f + speed * 1.4f);
+
+        if (!eyesSet)
+        {
+            eyesSet = true;
+            if (target.sprinter)
+                for (int i = 0; i < eyeMats.Length; i++)
+                {
+                    eyeMats[i].EnableKeyword("_EMISSION");
+                    eyeEmis[i] = new Color(1f, 0.1f, 0.05f) * 2.5f; // red eyes
+                }
+        }
+        if (target.sprinter && target.Aggro && !shrieked) { shrieked = true; Groan(2.1f); } // shriek
 
         if (target.IsAlive && Time.time > nextGroan)
         {
@@ -176,6 +192,22 @@ public class ZombieBody : MonoBehaviour
             Q[NkZ] += sp * 5f; Q[NkX] += Mathf.Cos(2f * ph) * 3f; Q[HdX] -= Mathf.Cos(2f * ph) * 4f;
             Q[Jaw] += Mathf.Abs(sp) * 6f;
             Blend(P, Q, wWalk);
+        }
+
+        // sprint: hard forward lean, long strides, arms flailing out ahead, mouth wide
+        W(ref wRun, ref vRun, running, 5f, 4f, dt);
+        if (wRun > 0f)
+        {
+            System.Array.Copy(P, Q, N);
+            float ph = phase, sp = Mathf.Sin(ph), cp = Mathf.Cos(ph);
+            Q[HipsY] = 0.94f + 0.03f * Mathf.Cos(2f * ph);
+            Q[HipsYaw] += sp * 8f; Q[SpY] -= sp * 10f; Q[SpX] = 32f + Mathf.Cos(2f * ph) * 3f; Q[SpZ] = -sp * 4f;
+            Q[HpAX] = -45f * sp - 10f; Q[KnA] = 15f + 70f * Mathf.Max(0f, cp); Q[AnA] = -(Q[HpAX] + Q[KnA]) * 0.5f;
+            Q[HpBX] = 45f * sp - 10f; Q[KnB] = 15f + 70f * Mathf.Max(0f, -cp); Q[AnB] = -(Q[HpBX] + Q[KnB]) * 0.5f;
+            Q[ShAX] = -85f + sp * 35f; Q[ShBX] = -85f - sp * 35f; Q[ShAZ] = 15f; Q[ShBZ] = -15f;
+            Q[ElA] = -25f + cp * 15f; Q[ElB] = -25f - cp * 15f;
+            Q[NkX] = -10f; Q[HdX] = -15f + Mathf.Cos(2f * ph) * 5f; Q[Jaw] = 30f + Mathf.Abs(sp) * 8f; Q[Curl] = 30f;
+            Blend(P, Q, wRun);
         }
 
         // overhead swing: arms rear back during the windup (parry cue), slam down on the strike

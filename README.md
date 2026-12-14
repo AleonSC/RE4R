@@ -65,6 +65,7 @@ Defaults listed; every key except Esc can be rebound.
 ## Endless zombies
 `RE4ZombieSpawner` keeps zombies coming forever. They appear on open street-level ground 18–32 m away (behind or beside you when possible) and head straight for you.
 - Starts at 6 alive, one spawn every 3 s. Every 30 s is a new wave: +1 max alive (up to 24) and spawns 10% faster (down to one every 0.8 s).
+- **Sprinters** join from wave 2 (10% of spawns, +5% a wave, up to 35%). Gaunt, red eyes, a shriek when they spot you, then a full sprint at ~5 m/s, just under your own sprint. Only 5 HP and a quicker swing (0.6 s windup), so drop them before they close or parry the swing. Spawn one yourself with `RE4Target.CreateZombie(pos, yaw, variant, sprinter: true)`.
 - Spawned bodies disappear 6 s after death. The hand-placed zombies still respawn where they started.
 - Top-right shows wave, zombies alive / max, and kills. All numbers are tunable on the spawner.
 
