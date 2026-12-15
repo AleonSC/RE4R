@@ -13,7 +13,7 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 |---|---|
 | WASD | Move |
 | Shift | Sprint |
-| Q Q (double-tap) | 180° quick turn |
+| Alt Alt (double-tap) | 180° quick turn |
 | RMB (hold) | Aim (slow walk, zoom, laser) |
 | LMB | Fire (only while aiming; hold for the TMP) |
 | R | Reload (bolt thrower, loaded: swap bolt / mine bolt) |
@@ -24,7 +24,7 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 | E (hold) | Grappling hook |
 | F | Melee kick (when prompted) |
 | C / Ctrl | Crouch (hold) / dodge (tap) |
-| Q | Dash (RE3R-style) |
+| Left Alt | Dash (RE3R-style) |
 | T | Flashlight on / off |
 | Tab / I | Open the case (inventory) |
 | G | Take a weapon from a weapon case |
@@ -135,8 +135,8 @@ Defaults listed; every key except Esc can be rebound.
 - Code: `RE4Fire` (pool + `RE4Fire.Burning`), `RE4Grenade` (`fire` variant), `RE4Gun` (`Kind.IncendiaryGrenade`).
 
 ## Dash (RE3R-style)
-- **Q** bursts ~2.6 m in your movement direction (backwards with no input). Can't aim mid-dash; 0.6 s cooldown.
-- **Double-tap Q** (within 0.3 s) for a 180° quick turn; the second tap cuts the dash short.
+- **Left Alt** bursts ~2.6 m in your movement direction (backwards with no input). Can't aim mid-dash; 0.6 s cooldown.
+- **Double-tap Alt** (within 0.3 s) for a 180° quick turn; the second tap cuts the dash short.
 - **Perfect dodge:** if an attack (any kind, even a grab) lands within 0.2 s of starting the dash, it misses, time slows, and your reticle snaps to full focus for 1.5 s — line up the counter-headshot.
 - A mistimed dash only helps if it carries you out of reach.
 

@@ -37,7 +37,7 @@ public static class KeyBindings
         { GameAction.Sprint,      new[] { KeyCode.LeftShift, KeyCode.None } },
         { GameAction.Jump,        new[] { KeyCode.Space, KeyCode.None } },
         { GameAction.Crouch,      new[] { KeyCode.C, KeyCode.LeftControl } },
-        { GameAction.Dash,        new[] { KeyCode.Q, KeyCode.None } },
+        { GameAction.Dash,        new[] { KeyCode.LeftAlt, KeyCode.None } },
         { GameAction.Aim,         new[] { KeyCode.Mouse1, KeyCode.None } },
         { GameAction.Fire,        new[] { KeyCode.Mouse0, KeyCode.None } },
         { GameAction.Reload,      new[] { KeyCode.R, KeyCode.None } },
