@@ -90,6 +90,8 @@ public class RE4Player : MonoBehaviour
     [System.NonSerialized] public float AimFovOverride;
     [System.NonSerialized] public float AimMoveMultiplier = 1f;
     [System.NonSerialized] public Vector2 ViewSway;
+    // Set by RE4MapEditor while build mode is on (no aiming; RMB selects).
+    [System.NonSerialized] public bool BuildMode;
     public RE4Knife Knife { get; private set; }
     public RE4Parkour Parkour { get; private set; }
     public bool IsGrounded => cc.enabled && cc.isGrounded;
@@ -159,6 +161,7 @@ public class RE4Player : MonoBehaviour
         Parkour = GetComponent<RE4Parkour>();
         if (!GetComponent<RE4PauseMenu>()) gameObject.AddComponent<RE4PauseMenu>();
         if (!GetComponent<RE4Footsteps>()) gameObject.AddComponent<RE4Footsteps>();
+        if (!GetComponent<RE4MapEditor>()) gameObject.AddComponent<RE4MapEditor>();
         LockCursor(true);
     }
 
@@ -182,7 +185,7 @@ public class RE4Player : MonoBehaviour
 
         JustLockedCursor = false;
         // Esc opens the pause menu (RE4PauseMenu). If the mouse got freed some other way, a click recaptures it.
-        if (!RE4PauseMenu.IsPaused && !RE4Inventory.IsOpen && !InputLocked && GameInput.ClickPressed) { LockCursor(true); JustLockedCursor = true; }
+        if (!RE4PauseMenu.IsPaused && !RE4Inventory.IsOpen && !RE4MapEditor.WantsCursor && !InputLocked && GameInput.ClickPressed) { LockCursor(true); JustLockedCursor = true; }
         DamageFlash = Mathf.MoveTowards(DamageFlash, 0f, dt * 2f);
 
         Vector2 move = InputLocked && !ActionLocked ? GameInput.Move : Vector2.zero;
@@ -227,7 +230,7 @@ public class RE4Player : MonoBehaviour
         }
         if (IsDashing) IsCrouching = false;
 
-        IsAiming = InputLocked && GameInput.Aim && !NoAimWeapon && qtLeft <= 0f && !AimBlocked && !ActionLocked && !IsDashing && !parkourBusy;
+        IsAiming = InputLocked && GameInput.Aim && !BuildMode && !NoAimWeapon && qtLeft <= 0f && !AimBlocked && !ActionLocked && !IsDashing && !parkourBusy;
         IsSprinting = !IsAiming && !AimBlocked && !IsCrouching && qtLeft <= 0f && GameInput.Sprint && move.y > 0.1f;
 
         if (qtLeft > 0f)

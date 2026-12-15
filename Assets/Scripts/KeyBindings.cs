@@ -141,6 +141,9 @@ public static class KeyBindings
 
     // ---------------- Queries ----------------
 
+    public static bool RawDown(KeyCode k) => KeyDown(k);
+    public static bool RawHeld(KeyCode k) => KeyHeld(k);
+
     public static bool Held(GameAction a)
     {
         var k = Map[a];

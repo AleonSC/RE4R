@@ -166,7 +166,7 @@ public class RE4Inventory : MonoBehaviour
         if (!ready || !player) return;
         if (open) { UpdateOpen(); return; }
         prompt = null;
-        if (RE4PauseMenu.IsPaused) return;
+        if (RE4PauseMenu.IsPaused || RE4MapEditor.WantsCursor) return;
         prompt = RE4WeaponCase.Nearest(player.transform.position, player.Cam.transform.forward);
         if (GameInput.InventoryPressed) Open();
         else if (prompt && player.InputLocked && GameInput.InteractPressed) Take(prompt);

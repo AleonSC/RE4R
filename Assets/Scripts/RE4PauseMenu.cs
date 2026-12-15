@@ -52,6 +52,7 @@ public class RE4PauseMenu : MonoBehaviour
 
         if (!GameInput.EscapePressed) return;
         if (RE4Inventory.IsOpen || RE4Inventory.ClosedFrame == Time.frameCount) return; // Esc closes the case first
+        if (RE4MapEditor.WantsCursor || RE4MapEditor.ClosedFrame == Time.frameCount) return; // ...and the build menu / axis move
         if (!IsPaused) Pause();
         else if (page == Page.Controls) page = Page.Main;
         else Resume();
@@ -65,7 +66,7 @@ public class RE4PauseMenu : MonoBehaviour
 
     void OnApplicationFocus(bool focus)
     {
-        if (!focus && !IsPaused && !RE4Inventory.IsOpen && Application.isPlaying) Pause();
+        if (!focus && !IsPaused && !RE4Inventory.IsOpen && !RE4MapEditor.WantsCursor && Application.isPlaying) Pause();
     }
 
     void OnDisable()
@@ -182,6 +183,8 @@ public class RE4PauseMenu : MonoBehaviour
         if (Mathf.RoundToInt(mz) != RE4ZombieSpawner.MaxZombies) RE4ZombieSpawner.MaxZombies = Mathf.RoundToInt(mz);
         bool day = GUILayout.Toggle(RE4TimeOfDay.Daytime, "  Daytime", GUILayout.Height(26));
         if (day != RE4TimeOfDay.Daytime) RE4TimeOfDay.Daytime = day;
+        bool ed = GUILayout.Toggle(RE4MapEditor.Enabled, "  Map editor (build mode: weapons holstered, place / shape / move meshes)", GUILayout.Height(26));
+        if (ed != RE4MapEditor.Enabled) RE4MapEditor.Enabled = ed;
 
         GUILayout.Space(8);
         GUILayout.BeginHorizontal();

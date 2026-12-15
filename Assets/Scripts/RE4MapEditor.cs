@@ -1,0 +1,995 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using UnityEngine;
+
+/// <summary>
+/// In-game map editor ("build mode"). Turn it on in Pause → Controls → GAME → Map editor.
+/// Weapons are holstered; a see-through ghost of the chosen mesh follows the crosshair and sits flush
+/// on any surface. Place, select, resize / rotate / recolour, and drag placed meshes along X / Y / Z.
+/// Placed meshes are saved to persistentDataPath/RE4R_map_edits.json and loaded on start (editor on or off).
+/// Added automatically by RE4Player.
+/// </summary>
+public class RE4MapEditor : MonoBehaviour
+{
+    // ------------------------------------------------------------------ settings toggle
+
+    const string PrefKey = "RE4R.MapEditor";
+    static int enabledState = -1; // -1 = not loaded
+
+    /// <summary>Build mode on/off (pause menu toggle, saved).</summary>
+    public static bool Enabled
+    {
+        get { if (enabledState < 0) enabledState = PlayerPrefs.GetInt(PrefKey, 0); return enabledState == 1; }
+        set { enabledState = value ? 1 : 0; PlayerPrefs.SetInt(PrefKey, enabledState); PlayerPrefs.Save(); }
+    }
+
+    static RE4MapEditor instance;
+    /// <summary>Build menu or axis-move is open: the mouse is free and belongs to the editor.</summary>
+    public static bool WantsCursor => instance && instance.building && (instance.panelOpen || instance.moving);
+    /// <summary>Frame on which Esc closed the build menu / axis move (so the pause menu doesn't open too).</summary>
+    public static int ClosedFrame { get; private set; } = -1;
+
+    // ------------------------------------------------------------------ shapes
+
+    public enum Shape { Cube, Sphere, Cylinder, Capsule, Wedge, Pyramid, Cone, Stairs, HexPrism, Arch }
+    static readonly string[] shapeNames = { "Cube", "Sphere", "Cylinder", "Capsule", "Wedge", "Pyramid", "Cone", "Stairs", "Hex prism", "Arch" };
+    static readonly int ShapeCount = shapeNames.Length;
+
+    static readonly Color[] palette =
+    {
+        new Color(0.55f, 0.55f, 0.53f), new Color(0.88f, 0.87f, 0.84f), new Color(0.18f, 0.18f, 0.19f), new Color(0.55f, 0.22f, 0.17f),
+        new Color(0.45f, 0.30f, 0.18f), new Color(0.78f, 0.69f, 0.50f), new Color(0.40f, 0.43f, 0.25f), new Color(0.18f, 0.33f, 0.20f),
+        new Color(0.30f, 0.37f, 0.45f), new Color(0.70f, 0.38f, 0.15f), new Color(0.85f, 0.70f, 0.15f), new Color(0.15f, 0.50f, 0.50f),
+    };
+
+    static Mesh[] meshes;
+    static Vector3[][] meshVerts;
+    static Material[] mats;
+
+    // ------------------------------------------------------------------ data
+
+    [Serializable] class Entry { public int shape, color; public Vector3 pos, size; public Quaternion rot; }
+    [Serializable] class SaveData { public List<Entry> items = new List<Entry>(); }
+
+    class Placed
+    {
+        public GameObject go;
+        public int shape, color;
+        public Vector3 size;
+    }
+
+    struct Brush { public int shape, color; public Vector3 size, rot; }
+
+    const float GridStep = 0.5f, MoveSnap = 0.25f, RotStep = 15f, MinSize = 0.05f, MaxSize = 40f, Reach = 80f;
+
+    RE4Player player;
+    Transform root;
+    readonly List<Placed> placed = new List<Placed>();
+    readonly Dictionary<GameObject, Placed> byGo = new Dictionary<GameObject, Placed>();
+    Brush brush = new Brush { shape = 0, color = 0, size = Vector3.one, rot = Vector3.zero };
+    bool alignToSurface = true, gridSnap, localAxes;
+
+    bool building, panelOpen, moving;
+    Placed selected;
+    bool dirty;
+    float dirtyAt;
+    bool confirmClear;
+    string notice;
+    float noticeUntil;
+
+    // ghost
+    GameObject ghost;
+    MeshFilter ghostMf;
+    Material ghostMat;
+    bool ghostValid;
+
+    // axis drag
+    int hoverAxis = -1, dragAxis = -1;
+    Vector3 dragStartPos, dragAxisDir;
+    float dragT0;
+
+    readonly RaycastHit[] hits = new RaycastHit[32];
+
+    // GUI
+    GUIStyle titleStyle, headStyle, labelStyle, smallStyle, btnStyle, btnOnStyle, hudStyle, chipStyle, chipOnStyle;
+    Texture2D panelTex;
+    Vector2 scroll;
+
+    static string SavePath => Path.Combine(Application.persistentDataPath, "RE4R_map_edits.json");
+
+    // ------------------------------------------------------------------ lifecycle
+
+    void Awake()
+    {
+        instance = this;
+        player = GetComponent<RE4Player>();
+        BuildMeshes();
+        root = new GameObject("MapEdits").transform;
+    }
+
+    void Start() => Load();
+
+    void OnDisable()
+    {
+        if (dirty) Save();
+        if (building) SetBuilding(false);
+    }
+
+    void OnApplicationQuit() { if (dirty) Save(); }
+
+    void OnDestroy() { if (instance == this) instance = null; }
+
+    RE4WeaponSwitcher Switcher => player && player.Cam ? player.Cam.GetComponent<RE4WeaponSwitcher>() : null;
+
+    void SetBuilding(bool on)
+    {
+        building = on;
+        if (player) player.BuildMode = on;
+        var sw = Switcher;
+        if (sw) sw.Holstered = on;
+        if (!on)
+        {
+            if (panelOpen || moving) { panelOpen = moving = false; ReleaseCursor(); }
+            selected = null;
+            if (ghost) ghost.SetActive(false);
+            if (dirty) Save();
+        }
+    }
+
+    void Update()
+    {
+        if (Enabled != building) SetBuilding(Enabled);
+        if (dirty && Time.unscaledTime > dirtyAt + 1f) Save();
+        if (!building || !player) { if (ghost) ghost.SetActive(false); return; }
+
+        if (RE4PauseMenu.IsPaused || RE4Inventory.IsOpen) { if (ghost) ghost.SetActive(false); return; }
+
+        // Something else took the mouse back (e.g. resumed from a focus-loss pause): drop our cursor modes.
+        if ((panelOpen || moving) && Cursor.lockState == CursorLockMode.Locked) { panelOpen = moving = false; dragAxis = -1; ReleaseCursor(false); }
+
+        if (GameInput.EscapePressed && (panelOpen || moving))
+        {
+            ClosedFrame = Time.frameCount;
+            ClosePanelAndMove();
+            return;
+        }
+
+        if (moving) { UpdateMove(); UpdateGhost(false); return; }
+
+        if (GameInput.KeyDown(KeyCode.B)) { if (panelOpen) ClosePanelAndMove(); else OpenPanel(); }
+        if (GameInput.KeyDown(KeyCode.M) && selected != null) BeginMove();
+
+        if (panelOpen) { UpdateGhost(true); return; } // live preview of brush edits; clicks belong to the menu
+
+        if (!player.InputLocked) { UpdateGhost(false); return; }
+
+        // ---- free-look build controls ----
+        for (int i = 0; i < ShapeCount; i++)
+            if (GameInput.KeyDown(i == 9 ? KeyCode.Alpha0 : KeyCode.Alpha1 + i)) brush.shape = i;
+        float wheel = GameInput.Scroll;
+        if (wheel > 0.01f) brush.shape = (brush.shape + ShapeCount - 1) % ShapeCount;
+        else if (wheel < -0.01f) brush.shape = (brush.shape + 1) % ShapeCount;
+
+        if (GameInput.KeyDown(KeyCode.Q)) brush.rot.y = Wrap(brush.rot.y - RotStep);
+        if (GameInput.KeyDown(KeyCode.Z)) brush.rot.y = Wrap(brush.rot.y + RotStep);
+        if (GameInput.KeyDown(KeyCode.RightBracket)) brush.size = ClampSize(brush.size * 1.15f);
+        if (GameInput.KeyDown(KeyCode.LeftBracket)) brush.size = ClampSize(brush.size / 1.15f);
+        if (GameInput.KeyDown(KeyCode.X)) { alignToSurface = !alignToSurface; Notice(alignToSurface ? "Align to surface ON" : "Align to surface OFF"); }
+        if (GameInput.KeyDown(KeyCode.N)) { gridSnap = !gridSnap; Notice(gridSnap ? "Grid snap ON (0.5 m)" : "Grid snap OFF"); }
+        if (selected != null && (GameInput.KeyDown(KeyCode.Delete) || GameInput.KeyDown(KeyCode.Backspace))) DeleteSelected();
+
+        UpdateGhost(true);
+
+        if (GameInput.KeyDown(KeyCode.Mouse0) && !player.JustLockedCursor && ghostValid) PlaceFromGhost();
+        if (GameInput.KeyDown(KeyCode.Mouse1))
+        {
+            Placed p = RaycastPlaced(player.Cam.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f)));
+            selected = p;
+        }
+    }
+
+    void LateUpdate()
+    {
+        // The game is frozen while the build menu / axis move has the mouse (slow-mo coroutines would restore it).
+        if (building && (panelOpen || moving) && !RE4PauseMenu.IsPaused) Time.timeScale = 0f;
+    }
+
+    // ------------------------------------------------------------------ cursor modes
+
+    void OpenPanel()
+    {
+        panelOpen = true;
+        confirmClear = false;
+        TakeCursor();
+    }
+
+    void BeginMove()
+    {
+        if (selected == null) return;
+        panelOpen = false;
+        moving = true;
+        dragAxis = hoverAxis = -1;
+        TakeCursor();
+    }
+
+    void ClosePanelAndMove()
+    {
+        if (moving && dragAxis >= 0) EndDrag();
+        panelOpen = moving = false;
+        ReleaseCursor();
+    }
+
+    void TakeCursor()
+    {
+        Time.timeScale = 0f;
+        AudioListener.pause = true;
+        RE4Player.LockCursor(false);
+    }
+
+    void ReleaseCursor(bool relock = true)
+    {
+        Time.timeScale = 1f;
+        AudioListener.pause = false;
+        if (relock) RE4Player.LockCursor(true);
+        if (dirty) Save();
+    }
+
+    // ------------------------------------------------------------------ ghost / placement
+
+    void EnsureGhost()
+    {
+        if (ghost) return;
+        ghost = new GameObject("BuildGhost");
+        ghostMf = ghost.AddComponent<MeshFilter>();
+        var mr = ghost.AddComponent<MeshRenderer>();
+        ghostMat = Prims.Unlit(Color.white);
+        mr.sharedMaterial = ghostMat;
+        mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        mr.receiveShadows = false;
+    }
+
+    void UpdateGhost(bool show)
+    {
+        EnsureGhost();
+        ghostValid = false;
+        if (!show) { ghost.SetActive(false); return; }
+
+        Ray ray = player.Cam.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
+        if (!RaycastWorld(ray, out RaycastHit hit)) { ghost.SetActive(false); return; }
+
+        Mesh mesh = meshes[brush.shape];
+        Vector3 n = hit.normal;
+        Quaternion baseRot = alignToSurface ? Quaternion.FromToRotation(Vector3.up, n) : Quaternion.identity;
+        Quaternion rot = baseRot * Quaternion.Euler(brush.rot);
+        Vector3 scale = ScaleFor(brush.shape, brush.size);
+
+        Vector3 pos = hit.point;
+        if (gridSnap) pos = SnapAcross(pos, n);
+        pos += n * SupportDistance(brush.shape, scale, rot, n);
+
+        ghost.SetActive(true);
+        ghostMf.sharedMesh = mesh;
+        ghost.transform.SetPositionAndRotation(pos, rot);
+        ghost.transform.localScale = scale;
+        Color c = palette[brush.color];
+        float pulse = 0.38f + 0.08f * Mathf.Sin(Time.unscaledTime * 5f);
+        ghostMat.color = new Color(Mathf.Lerp(c.r, 0.4f, 0.35f), Mathf.Lerp(c.g, 0.9f, 0.35f), Mathf.Lerp(c.b, 1f, 0.35f), pulse);
+        ghostValid = true;
+    }
+
+    /// <summary>Snap the two axes that run along the surface; the axis facing the normal stays flush.</summary>
+    static Vector3 SnapAcross(Vector3 p, Vector3 n)
+    {
+        Vector3 a = new Vector3(Mathf.Abs(n.x), Mathf.Abs(n.y), Mathf.Abs(n.z));
+        int keep = a.x > a.y ? (a.x > a.z ? 0 : 2) : (a.y > a.z ? 1 : 2);
+        for (int i = 0; i < 3; i++) if (i != keep) p[i] = Mathf.Round(p[i] / GridStep) * GridStep;
+        return p;
+    }
+
+    /// <summary>How far the pivot must sit from the surface along n so the mesh just touches it.</summary>
+    static float SupportDistance(int shape, Vector3 scale, Quaternion rot, Vector3 n)
+    {
+        float best = 0f;
+        var verts = meshVerts[shape];
+        for (int i = 0; i < verts.Length; i++)
+        {
+            float d = -Vector3.Dot(rot * Vector3.Scale(verts[i], scale), n);
+            if (d > best) best = d;
+        }
+        return best;
+    }
+
+    void PlaceFromGhost()
+    {
+        var p = Spawn(brush.shape, brush.color, brush.size, ghost.transform.position, ghost.transform.rotation);
+        selected = p;
+        Physics.SyncTransforms();
+        MarkDirty();
+    }
+
+    bool RaycastWorld(Ray ray, out RaycastHit best)
+    {
+        best = default;
+        int count = Physics.RaycastNonAlloc(ray, hits, Reach, ~0, QueryTriggerInteraction.Ignore);
+        float bestD = float.MaxValue;
+        bool found = false;
+        for (int i = 0; i < count; i++)
+        {
+            var h = hits[i];
+            if (h.collider.transform.IsChildOf(player.transform)) continue;
+            if (h.distance < bestD) { bestD = h.distance; best = h; found = true; }
+        }
+        return found;
+    }
+
+    Placed RaycastPlaced(Ray ray)
+    {
+        if (!RaycastWorld(ray, out RaycastHit h)) return null;
+        byGo.TryGetValue(h.collider.gameObject, out Placed p);
+        return p;
+    }
+
+    // ------------------------------------------------------------------ placed objects
+
+    Placed Spawn(int shape, int color, Vector3 size, Vector3 pos, Quaternion rot)
+    {
+        var go = new GameObject($"Built {shapeNames[shape]}");
+        go.transform.SetParent(root, false);
+        go.AddComponent<MeshFilter>();
+        go.AddComponent<MeshRenderer>();
+        go.AddComponent<MeshCollider>();
+        go.transform.SetPositionAndRotation(pos, rot);
+        var p = new Placed { go = go, shape = shape, color = color, size = size };
+        Apply(p);
+        placed.Add(p);
+        byGo[go] = p;
+        return p;
+    }
+
+    static void Apply(Placed p)
+    {
+        Mesh m = meshes[p.shape];
+        p.go.GetComponent<MeshFilter>().sharedMesh = m;
+        p.go.GetComponent<MeshRenderer>().sharedMaterial = Mat(p.color);
+        p.go.transform.localScale = ScaleFor(p.shape, p.size);
+        var col = p.go.GetComponent<MeshCollider>();
+        col.sharedMesh = null; // re-cook after a scale change
+        col.sharedMesh = m;
+    }
+
+    void DeleteSelected()
+    {
+        if (selected == null) return;
+        placed.Remove(selected);
+        byGo.Remove(selected.go);
+        Destroy(selected.go);
+        selected = null;
+        if (moving) ClosePanelAndMove();
+        MarkDirty();
+    }
+
+    void Duplicate()
+    {
+        if (selected == null) return;
+        var t = selected.go.transform;
+        Vector3 off = (localAxes ? t.right : Vector3.right) * Mathf.Max(0.5f, selected.size.x);
+        selected = Spawn(selected.shape, selected.color, selected.size, t.position + off, t.rotation);
+        Physics.SyncTransforms();
+        MarkDirty();
+    }
+
+    void ClearAll()
+    {
+        foreach (var p in placed) if (p.go) Destroy(p.go);
+        placed.Clear();
+        byGo.Clear();
+        selected = null;
+        if (moving) ClosePanelAndMove();
+        MarkDirty();
+    }
+
+    static Vector3 ScaleFor(int shape, Vector3 size)
+    {
+        Vector3 b = meshes[shape].bounds.size;
+        return new Vector3(size.x / Mathf.Max(b.x, 1e-4f), size.y / Mathf.Max(b.y, 1e-4f), size.z / Mathf.Max(b.z, 1e-4f));
+    }
+
+    static Vector3 ClampSize(Vector3 s) =>
+        new Vector3(Mathf.Clamp(s.x, MinSize, MaxSize), Mathf.Clamp(s.y, MinSize, MaxSize), Mathf.Clamp(s.z, MinSize, MaxSize));
+
+    static float Wrap(float a) { a = Mathf.Repeat(a + 180f, 360f) - 180f; return Mathf.Abs(a + 180f) < 0.01f ? 180f : a; }
+
+    static Material Mat(int i)
+    {
+        if (mats == null) mats = new Material[palette.Length];
+        if (!mats[i]) mats[i] = Prims.Lit(palette[i]);
+        return mats[i];
+    }
+
+    void MarkDirty() { dirty = true; dirtyAt = Time.unscaledTime; }
+
+    void Notice(string s) { notice = s; noticeUntil = Time.unscaledTime + 2.5f; }
+
+    // ------------------------------------------------------------------ axis move
+
+    Vector3 AxisDir(int i)
+    {
+        Transform t = selected.go.transform;
+        if (localAxes) return i == 0 ? t.right : i == 1 ? t.up : t.forward;
+        return i == 0 ? Vector3.right : i == 1 ? Vector3.up : Vector3.forward;
+    }
+
+    float GizmoLength(Vector3 origin) => Mathf.Max(0.4f, Vector3.Distance(player.Cam.transform.position, origin) * 0.16f);
+
+    void UpdateMove()
+    {
+        if (selected == null || !selected.go) { ClosePanelAndMove(); return; }
+        Vector2 mouse = GameInput.MousePosition;
+        Ray ray = player.Cam.ScreenPointToRay(mouse);
+        Vector3 o = selected.go.transform.position;
+
+        if (dragAxis >= 0)
+        {
+            if (!GameInput.KeyHeld(KeyCode.Mouse0)) { EndDrag(); return; }
+            if (AxisParam(ray, dragStartPos, dragAxisDir, out float t))
+            {
+                float d = Mathf.Clamp(t - dragT0, -200f, 200f);
+                if (gridSnap) d = Mathf.Round(d / MoveSnap) * MoveSnap;
+                selected.go.transform.position = dragStartPos + dragAxisDir * d;
+            }
+            return;
+        }
+
+        // Hover: nearest arrow on screen.
+        hoverAxis = -1;
+        float bestPx = 14f, len = GizmoLength(o);
+        Vector2 m = new Vector2(mouse.x, Screen.height - mouse.y);
+        for (int i = 0; i < 3; i++)
+        {
+            if (!ToGui(o, out Vector2 a) || !ToGui(o + AxisDir(i) * len, out Vector2 b)) continue;
+            float px = DistToSegment(m, a, b);
+            if (px < bestPx) { bestPx = px; hoverAxis = i; }
+        }
+
+        if (GameInput.KeyDown(KeyCode.Mouse0))
+        {
+            if (hoverAxis >= 0)
+            {
+                dragAxis = hoverAxis;
+                dragAxisDir = AxisDir(dragAxis);
+                dragStartPos = o;
+                if (!AxisParam(ray, o, dragAxisDir, out dragT0)) dragAxis = -1;
+            }
+            else
+            {
+                Placed p = RaycastPlaced(ray); // click another built mesh to move that one instead
+                if (p != null) selected = p;
+            }
+        }
+        if (GameInput.KeyDown(KeyCode.L)) localAxes = !localAxes;
+        if (GameInput.KeyDown(KeyCode.Delete) || GameInput.KeyDown(KeyCode.Backspace)) { DeleteSelected(); return; }
+        if (GameInput.KeyDown(KeyCode.M) || GameInput.KeyDown(KeyCode.Return) || GameInput.KeyDown(KeyCode.Mouse1)) ClosePanelAndMove();
+    }
+
+    void EndDrag()
+    {
+        dragAxis = -1;
+        Physics.SyncTransforms();
+        MarkDirty();
+    }
+
+    /// <summary>Parameter t of the point on line (o + a·t) closest to the ray.</summary>
+    static bool AxisParam(Ray r, Vector3 o, Vector3 a, out float t)
+    {
+        Vector3 w0 = o - r.origin;
+        float b = Vector3.Dot(a, r.direction), d = Vector3.Dot(a, w0), e = Vector3.Dot(r.direction, w0);
+        float denom = 1f - b * b;
+        if (denom < 1e-4f) { t = 0f; return false; }
+        t = (b * e - d) / denom;
+        return true;
+    }
+
+    static float DistToSegment(Vector2 p, Vector2 a, Vector2 b)
+    {
+        Vector2 ab = b - a;
+        float t = ab.sqrMagnitude < 1e-4f ? 0f : Mathf.Clamp01(Vector2.Dot(p - a, ab) / ab.sqrMagnitude);
+        return Vector2.Distance(p, a + ab * t);
+    }
+
+    bool ToGui(Vector3 world, out Vector2 p)
+    {
+        Vector3 s = player.Cam.WorldToScreenPoint(world);
+        p = new Vector2(s.x, Screen.height - s.y);
+        return s.z > 0.05f;
+    }
+
+    // ------------------------------------------------------------------ save / load
+
+    void Save()
+    {
+        dirty = false;
+        var data = new SaveData();
+        foreach (var p in placed)
+        {
+            if (!p.go) continue;
+            data.items.Add(new Entry { shape = p.shape, color = p.color, size = p.size, pos = p.go.transform.position, rot = p.go.transform.rotation });
+        }
+        try { File.WriteAllText(SavePath, JsonUtility.ToJson(data)); }
+        catch (Exception e) { Debug.LogWarning("Map editor: couldn't save edits: " + e.Message); }
+    }
+
+    void Load()
+    {
+        if (!File.Exists(SavePath)) return;
+        try
+        {
+            var data = JsonUtility.FromJson<SaveData>(File.ReadAllText(SavePath));
+            if (data?.items == null) return;
+            foreach (var e in data.items)
+                if (e.shape >= 0 && e.shape < ShapeCount)
+                    Spawn(e.shape, Mathf.Clamp(e.color, 0, palette.Length - 1), ClampSize(e.size), e.pos, e.rot);
+            Physics.SyncTransforms();
+        }
+        catch (Exception e) { Debug.LogWarning("Map editor: couldn't load edits: " + e.Message); }
+    }
+
+    // ------------------------------------------------------------------ GUI
+
+    void InitStyles()
+    {
+        if (titleStyle != null) return;
+        panelTex = new Texture2D(1, 1);
+        panelTex.SetPixel(0, 0, new Color(0.06f, 0.06f, 0.07f, 0.9f));
+        panelTex.Apply();
+        titleStyle = new GUIStyle(GUI.skin.label) { fontSize = 26, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+        titleStyle.normal.textColor = new Color(0.85f, 0.12f, 0.1f);
+        headStyle = new GUIStyle(GUI.skin.label) { fontSize = 13, fontStyle = FontStyle.Bold };
+        headStyle.normal.textColor = new Color(1f, 1f, 1f, 0.55f);
+        labelStyle = new GUIStyle(GUI.skin.label) { fontSize = 14 };
+        smallStyle = new GUIStyle(GUI.skin.label) { fontSize = 13, wordWrap = true };
+        btnStyle = new GUIStyle(GUI.skin.button) { fontSize = 14 };
+        btnOnStyle = new GUIStyle(btnStyle) { fontStyle = FontStyle.Bold };
+        btnOnStyle.normal.textColor = btnOnStyle.hover.textColor = new Color(1f, 0.8f, 0.2f);
+        hudStyle = new GUIStyle(GUI.skin.label) { fontSize = 14, richText = true };
+        chipStyle = new GUIStyle(GUI.skin.label) { fontSize = 13, alignment = TextAnchor.MiddleCenter };
+        chipOnStyle = new GUIStyle(chipStyle) { fontStyle = FontStyle.Bold };
+        chipOnStyle.normal.textColor = new Color(1f, 0.8f, 0.2f);
+    }
+
+    void OnGUI()
+    {
+        if (!building || !player || RE4PauseMenu.IsPaused || RE4Inventory.IsOpen) return;
+        GUI.depth = -80;
+        InitStyles();
+
+        if (selected != null && selected.go) DrawSelection();
+        if (moving && selected != null) DrawGizmo();
+
+        if (!panelOpen && !moving)
+        {
+            // crosshair
+            float cx = Screen.width * 0.5f, cy = Screen.height * 0.5f;
+            Fill(cx - 8, cy - 1, 16, 2, Color.white);
+            Fill(cx - 1, cy - 8, 2, 16, Color.white);
+        }
+
+        DrawHud();
+        if (panelOpen) DrawPanel();
+    }
+
+    void DrawHud()
+    {
+        string help = moving
+            ? "<b>MOVE ON AXIS</b>  —  drag an arrow  ·  click another built mesh to switch  ·  L local/world axes  ·  N grid snap  ·  Del delete  ·  M / RMB / Enter / Esc done"
+            : panelOpen
+            ? "<b>BUILD MENU</b>  —  B / Esc close"
+            : "<b>MAP EDITOR</b>  —  LMB place  ·  RMB select / deselect  ·  Wheel / 1-0 mesh  ·  Q / Z rotate  ·  [ ] size  ·  X align to surface  ·  N grid snap  ·  B build menu  ·  M move selected  ·  Del delete";
+        GUI.color = new Color(0f, 0f, 0f, 0.55f);
+        GUI.DrawTexture(new Rect(10, 8, Screen.width - 20, 26), Texture2D.whiteTexture);
+        GUI.color = Color.white;
+        GUI.Label(new Rect(16, 10, Screen.width - 30, 24), help, hudStyle);
+
+        string state = $"Mesh: <b>{shapeNames[brush.shape]}</b>   Size {brush.size.x:0.##} × {brush.size.y:0.##} × {brush.size.z:0.##} m   Rot {brush.rot.y:0}°" +
+                       $"   Align {(alignToSurface ? "ON" : "off")}   Grid {(gridSnap ? "ON" : "off")}   Axes {(localAxes ? "local" : "world")}   Built: {placed.Count}";
+        GUI.Label(new Rect(16, 36, Screen.width - 30, 24), state, hudStyle);
+        if (Time.unscaledTime < noticeUntil) GUI.Label(new Rect(16, 58, 600, 24), $"<color=#ffc040>{notice}</color>", hudStyle);
+
+        if (panelOpen) return;
+        // Mesh strip along the bottom
+        float w = 92f, h = 30f, x0 = (Screen.width - w * ShapeCount) * 0.5f, y = Screen.height - 96f;
+        for (int i = 0; i < ShapeCount; i++)
+        {
+            bool on = i == brush.shape;
+            Fill(x0 + i * w + 2, y, w - 4, h, on ? new Color(0.85f, 0.6f, 0.1f, 0.6f) : new Color(0f, 0f, 0f, 0.5f));
+            GUI.Label(new Rect(x0 + i * w, y, w, h), $"{(i + 1) % 10} {shapeNames[i]}", on ? chipOnStyle : chipStyle);
+        }
+    }
+
+    void DrawSelection()
+    {
+        Transform t = selected.go.transform;
+        Bounds b = meshes[selected.shape].bounds;
+        var c = new Vector3[8];
+        for (int i = 0; i < 8; i++)
+        {
+            Vector3 l = b.center + Vector3.Scale(b.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+            c[i] = t.TransformPoint(l);
+        }
+        Color col = new Color(1f, 0.85f, 0.2f, 0.9f);
+        int[] e = { 0, 1, 2, 3, 4, 5, 6, 7, 0, 2, 1, 3, 4, 6, 5, 7, 0, 4, 1, 5, 2, 6, 3, 7 };
+        for (int i = 0; i < e.Length; i += 2)
+            if (ToGui(c[e[i]], out Vector2 a) && ToGui(c[e[i + 1]], out Vector2 bb)) Line(a, bb, col, 2f);
+    }
+
+    void DrawGizmo()
+    {
+        Vector3 o = selected.go.transform.position;
+        float len = GizmoLength(o);
+        if (!ToGui(o, out Vector2 a)) return;
+        Color[] cols = { new Color(0.95f, 0.25f, 0.2f), new Color(0.3f, 0.9f, 0.3f), new Color(0.3f, 0.55f, 1f) };
+        string[] names = { "X", "Y", "Z" };
+        for (int i = 0; i < 3; i++)
+        {
+            if (!ToGui(o + AxisDir(i) * len, out Vector2 b)) continue;
+            bool hot = i == dragAxis || (dragAxis < 0 && i == hoverAxis);
+            Color c = hot ? Color.Lerp(cols[i], Color.white, 0.5f) : cols[i];
+            Line(a, b, c, hot ? 6f : 4f);
+            Fill(b.x - 9, b.y - 9, 18, 18, c);
+            GUI.color = Color.black;
+            GUI.Label(new Rect(b.x - 9, b.y - 10, 18, 20), names[i], chipOnStyle);
+            GUI.color = Color.white;
+        }
+        Fill(a.x - 4, a.y - 4, 8, 8, Color.white);
+        if (dragAxis >= 0)
+        {
+            Vector3 d = selected.go.transform.position - dragStartPos;
+            GUI.Label(new Rect(a.x + 14, a.y + 10, 260, 22), $"<b>{names[dragAxis]}</b> {Vector3.Dot(d, dragAxisDir):+0.00;-0.00} m", hudStyle);
+        }
+    }
+
+    void DrawPanel()
+    {
+        float w = 400f, h = Screen.height - 120f;
+        var r = new Rect(Screen.width - w - 14f, 90f, w, h);
+        GUI.DrawTexture(r, panelTex);
+        GUILayout.BeginArea(new Rect(r.x + 14, r.y + 8, w - 28, h - 16));
+        GUILayout.Label("BUILD", titleStyle, GUILayout.Height(36));
+        scroll = GUILayout.BeginScrollView(scroll);
+
+        // ---- brush ----
+        GUILayout.Label("MESH", headStyle);
+        for (int row = 0; row < ShapeCount; row += 3)
+        {
+            GUILayout.BeginHorizontal();
+            for (int i = row; i < Mathf.Min(row + 3, ShapeCount); i++)
+                if (GUILayout.Button(shapeNames[i], i == brush.shape ? btnOnStyle : btnStyle, GUILayout.Height(28))) brush.shape = i;
+            GUILayout.EndHorizontal();
+        }
+
+        GUILayout.Space(4);
+        GUILayout.Label("NEW MESH SIZE (m)", headStyle);
+        brush.size = SizeSliders(brush.size);
+        if (GUILayout.Button("Reset size (1 × 1 × 1)", btnStyle)) brush.size = Vector3.one;
+        GUILayout.Label("NEW MESH ROTATION (°)", headStyle);
+        brush.rot = RotSliders(brush.rot);
+        GUILayout.Label("COLOUR", headStyle);
+        brush.color = Swatches(brush.color);
+
+        GUILayout.Space(4);
+        GUILayout.Label("PLACEMENT", headStyle);
+        alignToSurface = GUILayout.Toggle(alignToSurface, "  Align to surface (stand on walls / slopes)");
+        gridSnap = GUILayout.Toggle(gridSnap, "  Grid snap (0.5 m place, 0.25 m move)");
+        localAxes = GUILayout.Toggle(localAxes, "  Move along the mesh's own axes (local)");
+
+        // ---- selection ----
+        GUILayout.Space(8);
+        if (selected != null && selected.go)
+        {
+            GUILayout.Label($"SELECTED: {shapeNames[selected.shape].ToUpper()}", headStyle);
+            Vector3 ns = SizeSliders(selected.size);
+            if (ns != selected.size) { selected.size = ns; Apply(selected); MarkDirty(); }
+            Vector3 eul = selected.go.transform.eulerAngles;
+            eul = new Vector3(Wrap(eul.x), Wrap(eul.y), Wrap(eul.z));
+            Vector3 ne = RotSliders(eul);
+            if ((ne - eul).sqrMagnitude > 1e-4f) { selected.go.transform.rotation = Quaternion.Euler(ne); Physics.SyncTransforms(); MarkDirty(); }
+            int nc = Swatches(selected.color);
+            if (nc != selected.color) { selected.color = nc; Apply(selected); MarkDirty(); }
+            int nshape = selected.shape;
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("Move on axis (M)", btnOnStyle, GUILayout.Height(30))) BeginMove();
+            if (GUILayout.Button("Duplicate", btnStyle, GUILayout.Height(30))) Duplicate();
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("Use as new mesh", btnStyle, GUILayout.Height(28)))
+            {
+                brush.shape = selected.shape; brush.color = selected.color; brush.size = selected.size;
+                Notice("Copied to the new-mesh settings");
+            }
+            if (GUILayout.Button($"Make it a {shapeNames[brush.shape]}", btnStyle, GUILayout.Height(28)) && brush.shape != nshape)
+            {
+                selected.shape = brush.shape; selected.go.name = $"Built {shapeNames[brush.shape]}"; Apply(selected); MarkDirty();
+            }
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("Deselect", btnStyle, GUILayout.Height(28))) selected = null;
+            if (GUILayout.Button("Delete (Del)", btnStyle, GUILayout.Height(28))) DeleteSelected();
+            GUILayout.EndHorizontal();
+        }
+        else GUILayout.Label("Nothing selected — RMB a built mesh (or place one) to edit it here.", smallStyle);
+
+        // ---- map ----
+        GUILayout.Space(8);
+        GUILayout.Label($"MAP  ({placed.Count} built, saved automatically)", headStyle);
+        GUILayout.BeginHorizontal();
+        if (GUILayout.Button("Save now", btnStyle, GUILayout.Height(28))) { Save(); Notice("Saved"); }
+        if (GUILayout.Button(confirmClear ? "Click again to clear ALL" : "Clear all built", confirmClear ? btnOnStyle : btnStyle, GUILayout.Height(28)))
+        {
+            if (confirmClear) { ClearAll(); confirmClear = false; Notice("Cleared"); }
+            else confirmClear = true;
+        }
+        GUILayout.EndHorizontal();
+        GUILayout.EndScrollView();
+
+        if (GUILayout.Button("Close (B)", btnStyle, GUILayout.Height(32))) ClosePanelAndMove();
+        GUILayout.EndArea();
+    }
+
+    Vector3 SizeSliders(Vector3 s)
+    {
+        s.x = SliderRow("Width X", s.x, MinSize, 20f, 0.05f, "0.00");
+        s.y = SliderRow("Height Y", s.y, MinSize, 20f, 0.05f, "0.00");
+        s.z = SliderRow("Depth Z", s.z, MinSize, 20f, 0.05f, "0.00");
+        return s;
+    }
+
+    Vector3 RotSliders(Vector3 e)
+    {
+        float step = gridSnap ? RotStep : 1f;
+        e.x = SliderRow("Pitch X", e.x, -180f, 180f, step, "0");
+        e.y = SliderRow("Yaw Y", e.y, -180f, 180f, step, "0");
+        e.z = SliderRow("Roll Z", e.z, -180f, 180f, step, "0");
+        return e;
+    }
+
+    float SliderRow(string label, float v, float min, float max, float step, string fmt)
+    {
+        GUILayout.BeginHorizontal();
+        GUILayout.Label($"{label}  {v.ToString(fmt)}", labelStyle, GUILayout.Width(120));
+        float nv = GUILayout.HorizontalSlider(v, min, max, GUILayout.ExpandWidth(true));
+        if (GUILayout.Button("-", btnStyle, GUILayout.Width(24))) nv = v - step;
+        if (GUILayout.Button("+", btnStyle, GUILayout.Width(24))) nv = v + step;
+        GUILayout.EndHorizontal();
+        if (Mathf.Approximately(nv, v)) return v;
+        return Mathf.Clamp(Mathf.Round(nv / step) * step, min, max);
+    }
+
+    int Swatches(int current)
+    {
+        GUILayout.BeginHorizontal();
+        for (int i = 0; i < palette.Length; i++)
+        {
+            Rect rr = GUILayoutUtility.GetRect(26, 22, GUILayout.ExpandWidth(true));
+            if (i == current) Fill(rr.x, rr.y, rr.width, rr.height, new Color(1f, 0.8f, 0.2f));
+            Fill(rr.x + 2, rr.y + 2, rr.width - 4, rr.height - 4, palette[i]);
+            if (GUI.Button(rr, GUIContent.none, GUIStyle.none)) current = i;
+        }
+        GUILayout.EndHorizontal();
+        return current;
+    }
+
+    static void Fill(float x, float y, float w, float h, Color c)
+    {
+        GUI.color = c;
+        GUI.DrawTexture(new Rect(x, y, w, h), Texture2D.whiteTexture);
+        GUI.color = Color.white;
+    }
+
+    static void Line(Vector2 a, Vector2 b, Color c, float width)
+    {
+        Vector2 d = b - a;
+        float len = d.magnitude;
+        if (len < 0.5f || len > 20000f) return;
+        Matrix4x4 m = GUI.matrix;
+        GUIUtility.RotateAroundPivot(Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg, a);
+        GUI.color = c;
+        GUI.DrawTexture(new Rect(a.x, a.y - width * 0.5f, len, width), Texture2D.whiteTexture);
+        GUI.color = Color.white;
+        GUI.matrix = m;
+    }
+
+    // ------------------------------------------------------------------ meshes
+
+    static void BuildMeshes()
+    {
+        if (meshes != null && meshes[0] && meshes[(int)Shape.Arch]) return; // (statics can outlive their meshes without a domain reload)
+        meshes = new Mesh[ShapeCount];
+        meshes[(int)Shape.Cube] = PrimMesh(PrimitiveType.Cube);
+        meshes[(int)Shape.Sphere] = PrimMesh(PrimitiveType.Sphere);
+        meshes[(int)Shape.Cylinder] = PrimMesh(PrimitiveType.Cylinder);
+        meshes[(int)Shape.Capsule] = PrimMesh(PrimitiveType.Capsule);
+        meshes[(int)Shape.Wedge] = Wedge();
+        meshes[(int)Shape.Pyramid] = Pyramid();
+        meshes[(int)Shape.Cone] = Frustum(28, 0.5f, 0f, "Cone");
+        meshes[(int)Shape.Stairs] = Stairs(5);
+        meshes[(int)Shape.HexPrism] = Frustum(6, 0.5f, 0.5f, "HexPrism");
+        meshes[(int)Shape.Arch] = Arch(18);
+        meshVerts = new Vector3[ShapeCount][];
+        for (int i = 0; i < ShapeCount; i++) meshVerts[i] = meshes[i].vertices;
+    }
+
+    static Mesh PrimMesh(PrimitiveType t)
+    {
+        var go = GameObject.CreatePrimitive(t);
+        Mesh m = go.GetComponent<MeshFilter>().sharedMesh;
+        DestroyImmediate(go);
+        return m;
+    }
+
+    /// <summary>Flat-shaded mesh builder; faces are wound to point away from a given inside point (convex pieces).</summary>
+    class MB
+    {
+        readonly List<Vector3> v = new List<Vector3>();
+        readonly List<int> t = new List<int>();
+
+        public void Face(Vector3 inside, params Vector3[] p)
+        {
+            Vector3 fc = Vector3.zero;
+            foreach (var q in p) fc += q;
+            fc /= p.Length;
+            Vector3 n = Vector3.Cross(p[1] - p[0], p[2] - p[0]);
+            if (n.sqrMagnitude < 1e-10f && p.Length > 3) n = Vector3.Cross(p[2] - p[0], p[3] - p[0]);
+            bool flip = Vector3.Dot(n, fc - inside) < 0f;
+            int b = v.Count;
+            v.AddRange(p);
+            for (int i = 1; i < p.Length - 1; i++)
+            {
+                if (flip) { t.Add(b); t.Add(b + i + 1); t.Add(b + i); }
+                else { t.Add(b); t.Add(b + i); t.Add(b + i + 1); }
+            }
+        }
+
+        public void Box(Vector3 min, Vector3 max)
+        {
+            Vector3 c = (min + max) * 0.5f;
+            Vector3 P(int x, int y, int z) => new Vector3(x == 0 ? min.x : max.x, y == 0 ? min.y : max.y, z == 0 ? min.z : max.z);
+            Face(c, P(0, 0, 0), P(1, 0, 0), P(1, 0, 1), P(0, 0, 1));
+            Face(c, P(0, 1, 0), P(1, 1, 0), P(1, 1, 1), P(0, 1, 1));
+            Face(c, P(0, 0, 0), P(1, 0, 0), P(1, 1, 0), P(0, 1, 0));
+            Face(c, P(0, 0, 1), P(1, 0, 1), P(1, 1, 1), P(0, 1, 1));
+            Face(c, P(0, 0, 0), P(0, 0, 1), P(0, 1, 1), P(0, 1, 0));
+            Face(c, P(1, 0, 0), P(1, 0, 1), P(1, 1, 1), P(1, 1, 0));
+        }
+
+        public Mesh Build(string name)
+        {
+            var m = new Mesh { name = name };
+            m.SetVertices(v);
+            m.SetTriangles(t, 0);
+            m.RecalculateNormals();
+            m.RecalculateBounds();
+            return m;
+        }
+    }
+
+    static Mesh Wedge()
+    {
+        var mb = new MB();
+        Vector3 c = new Vector3(0f, -1f / 6f, 1f / 6f);
+        Vector3 a = new Vector3(-.5f, -.5f, -.5f), b = new Vector3(.5f, -.5f, -.5f), d = new Vector3(.5f, -.5f, .5f), e = new Vector3(-.5f, -.5f, .5f);
+        Vector3 f = new Vector3(-.5f, .5f, .5f), g = new Vector3(.5f, .5f, .5f);
+        mb.Face(c, a, b, d, e);     // bottom
+        mb.Face(c, e, d, g, f);     // back
+        mb.Face(c, a, b, g, f);     // slope
+        mb.Face(c, a, e, f);        // left
+        mb.Face(c, b, d, g);        // right
+        return mb.Build("Wedge");
+    }
+
+    static Mesh Pyramid()
+    {
+        var mb = new MB();
+        Vector3 c = new Vector3(0f, -0.25f, 0f), top = new Vector3(0f, .5f, 0f);
+        Vector3 a = new Vector3(-.5f, -.5f, -.5f), b = new Vector3(.5f, -.5f, -.5f), d = new Vector3(.5f, -.5f, .5f), e = new Vector3(-.5f, -.5f, .5f);
+        mb.Face(c, a, b, d, e);
+        mb.Face(c, a, b, top);
+        mb.Face(c, b, d, top);
+        mb.Face(c, d, e, top);
+        mb.Face(c, e, a, top);
+        return mb.Build("Pyramid");
+    }
+
+    static Mesh Frustum(int segs, float rBottom, float rTop, string name)
+    {
+        var mb = new MB();
+        Vector3 c = new Vector3(0f, rTop > 0f ? 0f : -0.25f, 0f);
+        var bot = new Vector3[segs];
+        var top = new Vector3[segs];
+        for (int i = 0; i < segs; i++)
+        {
+            float ang = (i + 0.5f) / segs * Mathf.PI * 2f;
+            Vector3 dir = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
+            bot[i] = dir * rBottom + Vector3.down * 0.5f;
+            top[i] = dir * rTop + Vector3.up * 0.5f;
+        }
+        mb.Face(c, bot);
+        if (rTop > 0f) mb.Face(c, top);
+        for (int i = 0; i < segs; i++)
+        {
+            int j = (i + 1) % segs;
+            if (rTop > 0f) mb.Face(c, bot[i], bot[j], top[j], top[i]);
+            else mb.Face(c, bot[i], bot[j], top[i]);
+        }
+        Mesh m = mb.Build(name);
+        if (rTop <= 0f || segs > 12) SmoothSides(m, rTop <= 0f);
+        return m;
+    }
+
+    /// <summary>Round shapes: smooth the side normals (caps stay flat).</summary>
+    static void SmoothSides(Mesh m, bool cone)
+    {
+        var verts = m.vertices;
+        var norms = m.normals;
+        float slope = cone ? 0.5f : 0f; // radius change per unit height
+        for (int i = 0; i < verts.Length; i++)
+        {
+            if (Mathf.Abs(norms[i].y) > 0.99f) continue; // caps
+            Vector3 p = verts[i];
+            Vector3 radial = new Vector3(p.x, 0f, p.z);
+            if (radial.sqrMagnitude < 1e-6f) continue;   // cone apex: keep the face normal
+            norms[i] = (radial.normalized + Vector3.up * slope).normalized;
+        }
+        m.normals = norms;
+    }
+
+    static Mesh Stairs(int steps)
+    {
+        var mb = new MB();
+        float d = 1f / steps;
+        for (int i = 0; i < steps; i++)
+            mb.Box(new Vector3(-.5f, -.5f, -.5f + i * d), new Vector3(.5f, -.5f + (i + 1) * d, -.5f + (i + 1) * d));
+        return mb.Build("Stairs");
+    }
+
+    /// <summary>1 × 1 × 1 block with a round-topped opening (radius 0.3, springing at y = -0.1).</summary>
+    static Mesh Arch(int segs)
+    {
+        var mb = new MB();
+        const float r = 0.3f, cy = -0.1f;
+        // legs
+        mb.Box(new Vector3(-.5f, -.5f, -.5f), new Vector3(-r, cy, .5f));
+        mb.Box(new Vector3(r, -.5f, -.5f), new Vector3(.5f, cy, .5f));
+        // top: wedge-shaped pieces between the arc and the block's outline (corners included so each piece is convex)
+        var angles = new List<float>();
+        for (int i = 0; i <= segs; i++) angles.Add(Mathf.PI * i / segs);
+        float corner = Mathf.Atan2(.5f - cy, .5f);
+        angles.Add(corner);
+        angles.Add(Mathf.PI - corner);
+        angles.Sort();
+        Vector2 C = new Vector2(0f, cy);
+        Vector2 Outer(float a)
+        {
+            Vector2 dir = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+            float t = float.MaxValue;
+            if (dir.x > 1e-5f) t = Mathf.Min(t, .5f / dir.x);
+            if (dir.x < -1e-5f) t = Mathf.Min(t, -.5f / dir.x);
+            if (dir.y > 1e-5f) t = Mathf.Min(t, (.5f - cy) / dir.y);
+            return C + dir * t;
+        }
+        for (int i = 0; i < angles.Count - 1; i++)
+        {
+            float a0 = angles[i], a1 = angles[i + 1];
+            if (a1 - a0 < 1e-4f) continue;
+            Vector2 i0 = C + new Vector2(Mathf.Cos(a0), Mathf.Sin(a0)) * r, i1 = C + new Vector2(Mathf.Cos(a1), Mathf.Sin(a1)) * r;
+            Vector2 o0 = Outer(a0), o1 = Outer(a1);
+            Vector3 F(Vector2 p, float z) => new Vector3(p.x, p.y, z);
+            Vector2 mid2 = (i0 + i1 + o0 + o1) * 0.25f;
+            Vector3 inside = F(mid2, 0f);
+            mb.Face(inside, F(i0, -.5f), F(i1, -.5f), F(o1, -.5f), F(o0, -.5f)); // front
+            mb.Face(inside, F(i0, .5f), F(i1, .5f), F(o1, .5f), F(o0, .5f));     // back
+            mb.Face(inside, F(i0, -.5f), F(i1, -.5f), F(i1, .5f), F(i0, .5f));   // underside of the arch
+            mb.Face(inside, F(o0, -.5f), F(o1, -.5f), F(o1, .5f), F(o0, .5f));   // outside
+        }
+        return mb.Build("Arch");
+    }
+}

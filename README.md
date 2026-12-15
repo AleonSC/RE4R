@@ -54,6 +54,28 @@ Defaults listed; every key except Esc can be rebound.
 - **Flashlight** (T): a shadow-casting beam ~25 m long that trails your aim slightly. On at start.
 - Street lamps cast a small pool under the head; interior lamps light a few metres. Muzzle flashes and glowing zombie eyes show in the dark.
 
+## Map editor (build mode)
+- Turn on in **Esc → Controls → GAME → Map editor** (saved). Weapons are holstered while it's on; movement / parkour still work.
+- **Ghost placement**: a see-through copy of the mesh follows the crosshair and sits flush on any surface (floors, walls, roofs, other built meshes).
+- **Meshes**: Cube, Sphere, Cylinder, Capsule, Wedge, Pyramid, Cone, Stairs, Hex prism, Arch.
+
+| Input | Action |
+|---|---|
+| LMB | Place (the new mesh becomes selected) |
+| RMB | Select a built mesh / deselect |
+| Wheel / 1–0 | Pick mesh |
+| Q / Z | Rotate 15° |
+| [ / ] | Smaller / bigger |
+| X | Align to surface on/off |
+| N | Grid snap on/off (0.5 m place, 0.25 m move, 15° rotation sliders) |
+| B | Build menu: mesh, size X/Y/Z, rotation, colour, and the same for the selected mesh (duplicate, delete, change shape) |
+| M | Move selected on axis: drag the X / Y / Z arrows with the mouse (L = local / world axes; M, RMB, Enter or Esc = done) |
+| Del / Backspace | Delete selected |
+
+- The game freezes while the build menu or axis move is open.
+- Built meshes are solid (mesh colliders), saved to `persistentDataPath/RE4R_map_edits.json` automatically and loaded on start. **Clear all built** in the build menu removes them.
+- Code: `RE4MapEditor` (auto-added by `RE4Player`).
+
 ## RE4R feel
 - Can only shoot while aiming; gun sits at low-ready otherwise.
 - Aiming slows you to a crawl and lowers look sensitivity.

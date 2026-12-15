@@ -63,6 +63,8 @@ public static class GameInput
     public static bool EscapePressed => Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame;
     /// <summary>Raw left click, used to recapture the mouse regardless of bindings.</summary>
     public static bool ClickPressed => Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame;
+    /// <summary>Mouse position in screen pixels (origin bottom-left).</summary>
+    public static Vector2 MousePosition => Mouse.current == null ? Vector2.zero : Mouse.current.position.ReadValue();
 #else
     static Vector2 RawLook => new Vector2(Input.GetAxisRaw("Mouse X"), Input.GetAxisRaw("Mouse Y"));
     public static float Scroll => Input.mouseScrollDelta.y;
@@ -70,5 +72,10 @@ public static class GameInput
     public static bool EscapePressed => Input.GetKeyDown(KeyCode.Escape);
     /// <summary>Raw left click, used to recapture the mouse regardless of bindings.</summary>
     public static bool ClickPressed => Input.GetMouseButtonDown(0);
+    /// <summary>Mouse position in screen pixels (origin bottom-left).</summary>
+    public static Vector2 MousePosition => Input.mousePosition;
 #endif
+    /// <summary>Fixed (non-rebindable) key or mouse button, e.g. map editor keys.</summary>
+    public static bool KeyDown(KeyCode k) => KeyBindings.RawDown(k);
+    public static bool KeyHeld(KeyCode k) => KeyBindings.RawHeld(k);
 }

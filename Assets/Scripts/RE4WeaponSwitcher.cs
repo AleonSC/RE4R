@@ -17,6 +17,21 @@ public class RE4WeaponSwitcher : MonoBehaviour
     float equipAt;
 
     float unusableSince = -1f;
+    bool holstered;
+
+    /// <summary>Put every weapon away (map editor build mode); false draws the current one again.</summary>
+    public bool Holstered
+    {
+        get => holstered;
+        set
+        {
+            if (holstered == value) return;
+            holstered = value;
+            if (guns == null) return;
+            Select(current, silent: true);
+            if (!value && audioSrc) PlaySwitch();
+        }
+    }
 
     int SlotCount => guns.Length + (knife ? 1 : 0);
     bool KnifeSlot(int i) => knife && i == guns.Length;
@@ -88,8 +103,9 @@ public class RE4WeaponSwitcher : MonoBehaviour
         bool changed = next != current;
         current = next;
         if (changed && !silent && audioSrc) PlaySwitch();
-        for (int i = 0; i < guns.Length; i++) guns[i].enabled = i == current;
-        if (knife) knife.Equipped = KnifeSlot(current);
+        for (int i = 0; i < guns.Length; i++) guns[i].enabled = i == current && !holstered;
+        if (knife) knife.Equipped = KnifeSlot(current) && !holstered;
+        if (holstered) pendingEquip = null;
     }
 
     /// <summary>Weapon key index (0 = key 1) to slot index. Key 4 is always the knife.</summary>
@@ -105,7 +121,7 @@ public class RE4WeaponSwitcher : MonoBehaviour
     {
         if (pendingEquip && Time.time >= equipAt) { audioSrc.PlayOneShot(pendingEquip); pendingEquip = null; }
 
-        if (guns == null || SlotCount < 2) return;
+        if (guns == null || SlotCount < 2 || holstered) return;
 
         // Weapon left the case (dropped, or the last grenade thrown): after a beat, go to the next one.
         if (Usable(current)) unusableSince = -1f;
