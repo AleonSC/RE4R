@@ -312,6 +312,7 @@ public class RE4Parkour : MonoBehaviour
 
     // Momentum: ground speed held above run speed, easing back down
     float carrySpeed;
+    Vector3 airPlanar; // horizontal velocity on the last airborne frame (landing momentum)
 
     // Grab blending (cables, bars): offset from the hang pose that eases away
     Vector3 grabOffset;
@@ -392,6 +393,7 @@ public class RE4Parkour : MonoBehaviour
     public Control Tick(Vector2 move, ref Vector3 planarVel, ref float vy, float dt)
     {
         Control c = TickInner(move, ref planarVel, ref vy, dt);
+        if (!(cc.enabled && cc.isGrounded)) airPlanar = new Vector3(planarVel.x, 0f, planarVel.z);
         UpdateCameraFx(dt);
         UpdateRope();
         UpdateGlider();
@@ -421,7 +423,7 @@ public class RE4Parkour : MonoBehaviour
         UpdateHookTarget();
         if (input && GameInput.GrapplePressed && HookTargetValid && !player.ActionLocked
             && State != Move.Climbing && State != Move.Vaulting && State != Move.Grappling
-            && State != Move.Ziplining && State != Move.Swinging)
+            && State != Move.Ziplining && State != Move.Swinging && State != Move.Hanging)
             FireHook();
 
         switch (State)
@@ -574,15 +576,21 @@ public class RE4Parkour : MonoBehaviour
         inward.y = 0f;
         inward.Normalize();
 
-        Vector3 origin = new Vector3(wall.point.x, feet.y + maxH + 0.3f, wall.point.z) + inward * 0.25f;
-        if (Physics.CheckSphere(origin, 0.05f, Mask, QueryTriggerInteraction.Ignore)) return false; // wall taller than reach
-        if (!Physics.Raycast(origin, Vector3.down, out var top, maxH + 0.3f, Mask, QueryTriggerInteraction.Ignore)
-            || top.normal.y < 0.7f || IsEnemy(top.collider))
-            return false;
+        // Look for the top a few depths in, nearest first, so thin walls (fences, railings) count too.
+        for (float d = 0.06f; d <= 0.3f; d += 0.08f)
+        {
+            Vector3 origin = new Vector3(wall.point.x, feet.y + maxH + 0.3f, wall.point.z) + inward * d;
+            if (Physics.CheckSphere(origin, 0.05f, Mask, QueryTriggerInteraction.Ignore)) return false; // wall taller than reach
+            if (!Physics.Raycast(origin, Vector3.down, out var top, maxH + 0.3f, Mask, QueryTriggerInteraction.Ignore)
+                || top.normal.y < 0.7f || IsEnemy(top.collider))
+                continue;
+            if (top.point.y < feet.y + minClimbHeight * 0.5f) continue; // past the wall, on the ground beyond
 
-        wallPoint = wall.point;
-        topY = top.point.y;
-        return true;
+            wallPoint = wall.point;
+            topY = top.point.y;
+            return true;
+        }
+        return false;
     }
 
     static bool HasHeadroom(Vector3 feet, float height = 1.8f)
@@ -765,7 +773,7 @@ public class RE4Parkour : MonoBehaviour
 
         // Space pressed during a vault or climb: launch once we're over the top / the lip.
         float overAt = State == Move.Vaulting ? 0.5f : climbDrop ? 0.45f : 0.65f;
-        if (jumpPressedAt > moveStart && p >= overAt && player.InputLocked)
+        if (jumpPressedAt > moveStart && Time.time - jumpPressedAt <= jumpBuffer && p >= overAt && player.InputLocked)
         {
             VaultLaunch(ref planarVel, ref vy);
             return Control.Normal;
@@ -1559,7 +1567,7 @@ public class RE4Parkour : MonoBehaviour
         // Pendulum, with W pumping the swing and a little friction.
         float g = -player.gravity;
         barOmega += -(g / barRadius) * Mathf.Sin(barAngle) * dt;
-        if (input) barOmega += move.y * barPump * dt;
+        if (input) barOmega += move.y * barPump * (barOmega >= 0f ? 1f : -1f) * dt;
         barOmega *= Mathf.Exp(-0.25f * dt);
         barAngle += barOmega * dt;
         if (barAngle > 2.2f) { barAngle = 2.2f; barOmega = Mathf.Min(barOmega, 0f); }
@@ -1640,7 +1648,8 @@ public class RE4Parkour : MonoBehaviour
             if (now - dkLandedAt >= dropKickRecover) State = Move.None;
             return Control.Normal;
         }
-        if ((grounded && t > 0.15f) || t > 1.5f)
+        if (t > 1.5f && !grounded) { State = Move.None; return Control.Normal; }
+        if (grounded && t > 0.15f)
         {
             dkLandedAt = now;
             landDip = Mathf.Max(landDip, 0.7f);
@@ -1830,6 +1839,9 @@ public class RE4Parkour : MonoBehaviour
             State = Move.None;
             Carry(slideSpd);
         }
+        else if (t > 0.15f && (cc.collisionFlags & CollisionFlags.Sides) != 0
+                 && new Vector3(cc.velocity.x, 0f, cc.velocity.z).magnitude < slideSpd * 0.3f)
+            State = Move.None; // slid into a wall
         return Control.Normal;
     }
 
@@ -1896,13 +1908,14 @@ public class RE4Parkour : MonoBehaviour
         {
             if (impact > 5f) landDip = Mathf.Max(landDip, 0.3f);
             // Momentum: land running and keep the speed you came in with.
-            if (State == Move.None) Carry(new Vector3(planarVel.x, 0f, planarVel.z).magnitude);
+            if (State == Move.None) Carry(airPlanar.magnitude);
             return;
         }
 
         if (Time.time - rollPressedAt <= rollBufferTime)
         {
-            Vector3 hv = new Vector3(planarVel.x, 0f, planarVel.z);
+            if (State == Move.Grappling) DetachHook(); // the roll replaces the swing
+            Vector3 hv = airPlanar;
             rollDir = hv.sqrMagnitude > 0.25f ? hv.normalized : transform.forward;
             rollSpeed = Mathf.Max(hv.magnitude, 4f);
             rollStart = Time.time;
@@ -1937,7 +1950,7 @@ public class RE4Parkour : MonoBehaviour
     void UpdateHookTarget()
     {
         HookTargetValid = false;
-        if (State == Move.Grappling || Time.time < hookReadyAt || player.IsAiming) return;
+        if (State == Move.Grappling || State == Move.Hanging || Time.time < hookReadyAt || player.IsAiming) return;
         Transform cam = player.Cam.transform;
 
         // Exact ray first, then a fat ray so near-misses on thin beams / edges still count.
@@ -2504,9 +2517,16 @@ public class RE4Parkour : MonoBehaviour
         GUI.color = Color.white;
     }
 
-    void OnDisable()
+    void OnDisable() => ResetState();
+
+    /// <summary>Drop whatever move is in progress (respawn, teleport): back to plain walking, controller on.</summary>
+    public void ResetState()
     {
         if (cc) cc.enabled = true;
+        if (reelSrc) reelSrc.Stop();
+        climbDrop = false;
+        carrySpeed = 0f;
+        prevGrounded = true;
         State = Move.None;
         hopping = false;
         launching = false;

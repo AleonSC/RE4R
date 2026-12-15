@@ -381,6 +381,7 @@ public class RE4Player : MonoBehaviour
         if (Health <= 0)
         {
             Health = maxHealth;
+            if (Parkour) Parkour.ResetState(); // off any ledge / cable / rope, or it would pull us back
             cc.enabled = false;
             transform.position = spawnPos;
             cc.enabled = true;
