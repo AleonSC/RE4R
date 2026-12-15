@@ -107,9 +107,15 @@ public class RE4MapEditor : MonoBehaviour
     bool ghostValid;
 
     // axis drag
+    // Gizmo handles: 0-2 = X/Y/Z move arrows, 3-5 = X/Y/Z rotation rings.
     int hoverAxis = -1, dragAxis = -1;
-    Vector3 dragStartPos, dragAxisDir;
-    float dragT0;
+    Vector3 dragStartPos, dragAxisDir, dragV0;
+    Quaternion dragStartRot;
+    float dragT0, dragAngle;
+    bool dragPlanar;
+    Vector2 dragMouse0;
+    const int RingSegs = 48;
+    const float RingScale = 0.7f; // ring radius relative to the arrow length
 
     readonly RaycastHit[] hits = new RaycastHit[32];
 
@@ -565,6 +571,17 @@ public class RE4MapEditor : MonoBehaviour
         Ray ray = player.Cam.ScreenPointToRay(mouse);
         Vector3 o = selected.go.transform.position;
 
+        if (dragAxis >= 3)
+        {
+            if (!GameInput.KeyHeld(KeyCode.Mouse0)) { EndDrag(); return; }
+            float ang = dragAngle;
+            if (dragPlanar && RingVector(ray, o, dragAxisDir, out Vector3 v)) ang = Vector3.SignedAngle(dragV0, v, dragAxisDir);
+            else if (!dragPlanar) ang = (mouse.x - dragMouse0.x) * 0.5f; // ring seen edge-on: drag sideways
+            if (gridSnap) ang = Mathf.Round(ang / RotStep) * RotStep;
+            dragAngle = ang;
+            selected.go.transform.rotation = Quaternion.AngleAxis(ang, dragAxisDir) * dragStartRot;
+            return;
+        }
         if (dragAxis >= 0)
         {
             if (!GameInput.KeyHeld(KeyCode.Mouse0)) { EndDrag(); return; }
@@ -587,10 +604,33 @@ public class RE4MapEditor : MonoBehaviour
             float px = DistToSegment(m, a, b);
             if (px < bestPx) { bestPx = px; hoverAxis = i; }
         }
+        var ring = new Vector2[RingSegs + 1];
+        var ok = new bool[RingSegs + 1];
+        for (int i = 0; i < 3; i++)
+        {
+            RingPoints(o, AxisDir(i), len * RingScale, ring, ok, null);
+            for (int k = 0; k < RingSegs; k++)
+            {
+                if (!ok[k] || !ok[k + 1]) continue;
+                float px = DistToSegment(m, ring[k], ring[k + 1]);
+                if (px < bestPx) { bestPx = px; hoverAxis = 3 + i; }
+            }
+        }
 
         if (GameInput.KeyDown(KeyCode.Mouse0))
         {
-            if (hoverAxis >= 0)
+            if (hoverAxis >= 3)
+            {
+                dragAxis = hoverAxis;
+                dragAxisDir = AxisDir(dragAxis - 3);
+                dragStartRot = selected.go.transform.rotation;
+                dragMouse0 = mouse;
+                dragAngle = 0f;
+                // Grab the ring in its own plane, unless it's seen nearly edge-on.
+                dragPlanar = Mathf.Abs(Vector3.Dot(ray.direction, dragAxisDir)) > 0.15f && RingVector(ray, o, dragAxisDir, out dragV0);
+                BeginEdit(selected, "rotate");
+            }
+            else if (hoverAxis >= 0)
             {
                 dragAxis = hoverAxis;
                 dragAxisDir = AxisDir(dragAxis);
@@ -615,6 +655,31 @@ public class RE4MapEditor : MonoBehaviour
         CommitEdit();
         Physics.SyncTransforms();
         MarkDirty();
+    }
+
+    /// <summary>Where the ray meets the ring's plane, as a direction from the centre (in that plane).</summary>
+    static bool RingVector(Ray r, Vector3 o, Vector3 axis, out Vector3 v)
+    {
+        v = Vector3.zero;
+        var plane = new Plane(axis, o);
+        if (!plane.Raycast(r, out float enter)) return false;
+        v = Vector3.ProjectOnPlane(r.GetPoint(enter) - o, axis);
+        return v.sqrMagnitude > 1e-6f;
+    }
+
+    /// <summary>Screen points of a ring around axis; facing[k] = that point is on the camera's side of the centre.</summary>
+    void RingPoints(Vector3 o, Vector3 axis, float radius, Vector2[] pts, bool[] ok, bool[] facing)
+    {
+        Vector3 u = Vector3.Cross(axis, Mathf.Abs(axis.y) < 0.9f ? Vector3.up : Vector3.right).normalized;
+        Vector3 w = Vector3.Cross(axis, u);
+        Vector3 toCam = player.Cam.transform.position - o;
+        for (int k = 0; k <= RingSegs; k++)
+        {
+            float a = k * Mathf.PI * 2f / RingSegs;
+            Vector3 d = u * Mathf.Cos(a) + w * Mathf.Sin(a);
+            ok[k] = ToGui(o + d * radius, out pts[k]);
+            if (facing != null) facing[k] = Vector3.Dot(d, toCam) >= 0f;
+        }
     }
 
     /// <summary>Parameter t of the point on line (o + a·t) closest to the ray.</summary>
@@ -720,7 +785,7 @@ public class RE4MapEditor : MonoBehaviour
     void DrawHud()
     {
         string help = moving
-            ? "<b>MOVE ON AXIS</b>  —  drag an arrow  ·  click another built mesh to switch  ·  L local/world axes  ·  N grid snap  ·  Del delete  ·  Ctrl+Z / Y undo / redo  ·  M / RMB / Enter / Esc done"
+            ? "<b>MOVE / ROTATE</b>  —  drag an arrow to move, a ring to rotate (N snaps 0.25 m / 15°)  ·  click another built mesh to switch  ·  L local/world axes  ·  Del delete  ·  Ctrl+Z / Y undo / redo  ·  M / RMB / Enter / Esc done"
             : panelOpen
             ? "<b>BUILD MENU</b>  —  B / Esc close"
             : "<b>MAP EDITOR</b>  —  LMB place  ·  RMB select / deselect  ·  Wheel / 1-0 mesh  ·  Q / Z rotate  ·  [ ] size  ·  X align to surface  ·  N grid snap  ·  B build menu  ·  M move selected  ·  Del delete  ·  Ctrl+Z / Ctrl+Y undo / redo";
@@ -768,8 +833,27 @@ public class RE4MapEditor : MonoBehaviour
         if (!ToGui(o, out Vector2 a)) return;
         Color[] cols = { new Color(0.95f, 0.25f, 0.2f), new Color(0.3f, 0.9f, 0.3f), new Color(0.3f, 0.55f, 1f) };
         string[] names = { "X", "Y", "Z" };
+        // rotation rings (back half dimmed)
+        var ring = new Vector2[RingSegs + 1];
+        var ok = new bool[RingSegs + 1];
+        var front = new bool[RingSegs + 1];
         for (int i = 0; i < 3; i++)
         {
+            if (dragAxis >= 0 && dragAxis != 3 + i) continue; // only the grabbed handle while dragging
+            bool hot = dragAxis == 3 + i || (dragAxis < 0 && hoverAxis == 3 + i);
+            Color c = hot ? Color.Lerp(cols[i], Color.white, 0.5f) : cols[i];
+            Vector3 axis = dragAxis == 3 + i ? dragAxisDir : AxisDir(i);
+            RingPoints(o, axis, len * RingScale, ring, ok, front);
+            for (int k = 0; k < RingSegs; k++)
+            {
+                if (!ok[k] || !ok[k + 1]) continue;
+                bool f = front[k] || front[k + 1] || hot;
+                Line(ring[k], ring[k + 1], new Color(c.r, c.g, c.b, f ? 1f : 0.3f), hot ? 4f : 2.5f);
+            }
+        }
+        for (int i = 0; i < 3; i++)
+        {
+            if (dragAxis >= 0 && dragAxis != i) continue;
             if (!ToGui(o + AxisDir(i) * len, out Vector2 b)) continue;
             bool hot = i == dragAxis || (dragAxis < 0 && i == hoverAxis);
             Color c = hot ? Color.Lerp(cols[i], Color.white, 0.5f) : cols[i];
@@ -780,7 +864,9 @@ public class RE4MapEditor : MonoBehaviour
             GUI.color = Color.white;
         }
         Fill(a.x - 4, a.y - 4, 8, 8, Color.white);
-        if (dragAxis >= 0)
+        if (dragAxis >= 3)
+            GUI.Label(new Rect(a.x + 14, a.y + 10, 260, 22), $"<b>Rotate {names[dragAxis - 3]}</b> {dragAngle:+0.#;-0.#}°", hudStyle);
+        else if (dragAxis >= 0)
         {
             Vector3 d = selected.go.transform.position - dragStartPos;
             GUI.Label(new Rect(a.x + 14, a.y + 10, 260, 22), $"<b>{names[dragAxis]}</b> {Vector3.Dot(d, dragAxisDir):+0.00;-0.00} m", hudStyle);
@@ -836,7 +922,7 @@ public class RE4MapEditor : MonoBehaviour
             if (nc != selected.color) { BeginEdit(selected, "recolour"); selected.color = nc; Apply(selected); MarkDirty(); }
             int nshape = selected.shape;
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("Move on axis (M)", btnOnStyle, GUILayout.Height(30))) BeginMove();
+            if (GUILayout.Button("Move / rotate (M)", btnOnStyle, GUILayout.Height(30))) BeginMove();
             if (GUILayout.Button("Duplicate", btnStyle, GUILayout.Height(30))) Duplicate();
             GUILayout.EndHorizontal();
             GUILayout.BeginHorizontal();
