@@ -61,7 +61,22 @@ public class RE4MapEditor : MonoBehaviour
 
     /// <summary>One undoable step: meshes that were added (place / duplicate) or removed (delete / clear all).
     /// Removed meshes are only hidden, so undo / redo just shows or hides them.</summary>
-    class Step { public bool added; public List<Placed> items; }
+    class Step
+    {
+        public bool added, edit;        // edit: a move / resize / rotate / recolour / reshape of one mesh
+        public List<Placed> items;
+        public State before, after;
+        public string what;
+    }
+    struct State
+    {
+        public int shape, color; public Vector3 size, pos; public Quaternion rot;
+        public bool Same(State o) => shape == o.shape && color == o.color && size == o.size && pos == o.pos && rot == o.rot;
+    }
+    // Edit in progress (one slider drag / axis drag = one undo step).
+    Placed editTarget;
+    State editBefore;
+    string editWhat;
     const int MaxUndo = 200;
     readonly List<Step> undo = new List<Step>();
     readonly List<Step> redo = new List<Step>();
@@ -232,6 +247,7 @@ public class RE4MapEditor : MonoBehaviour
     void ClosePanelAndMove()
     {
         if (moving && dragAxis >= 0) EndDrag();
+        CommitEdit();
         panelOpen = moving = false;
         ReleaseCursor();
     }
@@ -415,39 +431,84 @@ public class RE4MapEditor : MonoBehaviour
         else { placed.Remove(p); byGo.Remove(p.go); if (selected == p) selected = null; }
     }
 
+    static State Snap(Placed p) => new State
+    {
+        shape = p.shape, color = p.color, size = p.size,
+        pos = p.go.transform.position, rot = p.go.transform.rotation,
+    };
+
+    static void Restore(Placed p, State st)
+    {
+        if (!p.go) return;
+        p.shape = st.shape; p.color = st.color; p.size = st.size;
+        p.go.transform.SetPositionAndRotation(st.pos, st.rot);
+        p.go.name = $"Built {shapeNames[st.shape]}";
+        Apply(p);
+    }
+
+    /// <summary>Call before changing a mesh; consecutive changes of the same kind merge until CommitEdit.</summary>
+    void BeginEdit(Placed p, string what)
+    {
+        if (editTarget == p && editWhat == what) return;
+        CommitEdit();
+        editTarget = p;
+        editWhat = what;
+        editBefore = Snap(p);
+    }
+
+    void CommitEdit()
+    {
+        var p = editTarget;
+        editTarget = null;
+        if (p == null || !p.go) return;
+        State after = Snap(p);
+        if (after.Same(editBefore)) return;
+        PushStep(new Step { edit = true, items = new List<Placed> { p }, before = editBefore, after = after, what = editWhat });
+    }
+
     void Record(bool added, params Placed[] items)
+    {
+        CommitEdit();
+        PushStep(new Step { added = added, items = new List<Placed>(items) });
+    }
+
+    void PushStep(Step step)
     {
         // A new edit drops the redo history; meshes that only lived there (undone placements) are gone for good.
         foreach (var st in redo) if (st.added) foreach (var p in st.items) if (p.go && !placed.Contains(p)) Destroy(p.go);
         redo.Clear();
-        undo.Add(new Step { added = added, items = new List<Placed>(items) });
+        undo.Add(step);
         if (undo.Count > MaxUndo)
         {
             var old = undo[0];
             undo.RemoveAt(0);
-            if (!old.added) foreach (var p in old.items) if (p.go && !placed.Contains(p)) Destroy(p.go); // deletion can't be undone any more
+            if (!old.added && !old.edit) foreach (var p in old.items) if (p.go && !placed.Contains(p)) Destroy(p.go); // deletion can't be undone any more
         }
     }
 
     void Undo()
     {
+        CommitEdit();
         if (undo.Count == 0) { Notice("Nothing to undo"); return; }
         var st = undo[undo.Count - 1];
         undo.RemoveAt(undo.Count - 1);
-        foreach (var p in st.items) SetPresent(p, !st.added);
+        if (st.edit) Restore(st.items[0], st.before);
+        else foreach (var p in st.items) SetPresent(p, !st.added);
         redo.Add(st);
-        AfterHistory(st, !st.added);
+        AfterHistory(st, st.edit || !st.added);
         Notice($"Undo {Describe(st)}");
     }
 
     void Redo()
     {
+        CommitEdit();
         if (redo.Count == 0) { Notice("Nothing to redo"); return; }
         var st = redo[redo.Count - 1];
         redo.RemoveAt(redo.Count - 1);
-        foreach (var p in st.items) SetPresent(p, st.added);
+        if (st.edit) Restore(st.items[0], st.after);
+        else foreach (var p in st.items) SetPresent(p, st.added);
         undo.Add(st);
-        AfterHistory(st, st.added);
+        AfterHistory(st, st.edit || st.added);
         Notice($"Redo {Describe(st)}");
     }
 
@@ -460,7 +521,8 @@ public class RE4MapEditor : MonoBehaviour
     }
 
     static string Describe(Step st) =>
-        st.items.Count == 1 ? $"{(st.added ? "place" : "delete")}: {shapeNames[st.items[0].shape]}"
+        st.edit ? $"{st.what}: {shapeNames[st.items[0].shape]}"
+        : st.items.Count == 1 ? $"{(st.added ? "place" : "delete")}: {shapeNames[st.items[0].shape]}"
                             : $"{(st.added ? "place" : "delete")}: {st.items.Count} meshes";
 
     static Vector3 ScaleFor(int shape, Vector3 size)
@@ -534,6 +596,7 @@ public class RE4MapEditor : MonoBehaviour
                 dragAxisDir = AxisDir(dragAxis);
                 dragStartPos = o;
                 if (!AxisParam(ray, o, dragAxisDir, out dragT0)) dragAxis = -1;
+                else BeginEdit(selected, "move");
             }
             else
             {
@@ -549,6 +612,7 @@ public class RE4MapEditor : MonoBehaviour
     void EndDrag()
     {
         dragAxis = -1;
+        CommitEdit();
         Physics.SyncTransforms();
         MarkDirty();
     }
@@ -650,6 +714,7 @@ public class RE4MapEditor : MonoBehaviour
 
         DrawHud();
         if (panelOpen) DrawPanel();
+        if (Event.current.rawType == EventType.MouseUp && editTarget != null && dragAxis < 0) CommitEdit();
     }
 
     void DrawHud()
@@ -762,13 +827,13 @@ public class RE4MapEditor : MonoBehaviour
         {
             GUILayout.Label($"SELECTED: {shapeNames[selected.shape].ToUpper()}", headStyle);
             Vector3 ns = SizeSliders(selected.size);
-            if (ns != selected.size) { selected.size = ns; Apply(selected); MarkDirty(); }
+            if (ns != selected.size) { BeginEdit(selected, "resize"); selected.size = ns; Apply(selected); MarkDirty(); }
             Vector3 eul = selected.go.transform.eulerAngles;
             eul = new Vector3(Wrap(eul.x), Wrap(eul.y), Wrap(eul.z));
             Vector3 ne = RotSliders(eul);
-            if ((ne - eul).sqrMagnitude > 1e-4f) { selected.go.transform.rotation = Quaternion.Euler(ne); Physics.SyncTransforms(); MarkDirty(); }
+            if ((ne - eul).sqrMagnitude > 1e-4f) { BeginEdit(selected, "rotate"); selected.go.transform.rotation = Quaternion.Euler(ne); Physics.SyncTransforms(); MarkDirty(); }
             int nc = Swatches(selected.color);
-            if (nc != selected.color) { selected.color = nc; Apply(selected); MarkDirty(); }
+            if (nc != selected.color) { BeginEdit(selected, "recolour"); selected.color = nc; Apply(selected); MarkDirty(); }
             int nshape = selected.shape;
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("Move on axis (M)", btnOnStyle, GUILayout.Height(30))) BeginMove();
@@ -782,6 +847,7 @@ public class RE4MapEditor : MonoBehaviour
             }
             if (GUILayout.Button($"Make it a {shapeNames[brush.shape]}", btnStyle, GUILayout.Height(28)) && brush.shape != nshape)
             {
+                BeginEdit(selected, "change shape");
                 selected.shape = brush.shape; selected.go.name = $"Built {shapeNames[brush.shape]}"; Apply(selected); MarkDirty();
             }
             GUILayout.EndHorizontal();
