@@ -332,11 +332,24 @@ public class RE4MapEditor : MonoBehaviour
         snapTargets.Clear();
         if (objectSnap)
         {
+            // Near a built mesh that's turned differently: twist about the surface normal (keeps the ghost
+            // on the surface) to the nearest 90° step of that mesh's rotation, so the two line up.
+            Placed near = NearestPlaced(pos, rot, brush.shape, scale, null);
+            if (near != null)
+            {
+                float twist = TwistToMatch(rot, near.go.transform.rotation, n);
+                if (Mathf.Abs(twist) > 0.01f)
+                {
+                    Quaternion q = Quaternion.AngleAxis(twist, n);
+                    pos = hit.point + q * (pos - hit.point);
+                    rot = q * rot;
+                }
+            }
             // Snap along the surface only; the axis facing the surface stays in contact.
             var allow = new bool[3];
             int contact = Dominant(Quaternion.Inverse(rot) * n);
             for (int k = 0; k < 3; k++) allow[k] = k != contact;
-            pos = SnapToObjects(pos, rot, brush.shape, scale, null, allow);
+            pos = SnapToObjects(pos, rot, brush.shape, scale, rot, null, allow);
         }
 
         ghost.SetActive(true);
@@ -355,19 +368,51 @@ public class RE4MapEditor : MonoBehaviour
         return a.x > a.y ? (a.x > a.z ? 0 : 2) : (a.y > a.z ? 1 : 2);
     }
 
-    /// <summary>Is `rot` the frame's rotation give or take 90° turns (so their boxes line up)?</summary>
-    static bool AxisAligned(Quaternion frame, Quaternion rot)
+    /// <summary>Built mesh whose box is within snap distance of this one's (nearest centre), or null.</summary>
+    Placed NearestPlaced(Vector3 pos, Quaternion rot, int shape, Vector3 scale, Placed exclude)
     {
-        Quaternion rel = Quaternion.Inverse(frame) * rot;
+        FrameBox(Quaternion.identity, shape, pos, rot, scale, out Vector3 gMin, out Vector3 gMax);
+        Placed best = null;
+        float bestD = float.MaxValue, T = ObjectSnapDist;
+        foreach (var p in placed)
+        {
+            if (p == exclude || !p.go) continue;
+            Transform t = p.go.transform;
+            FrameBox(Quaternion.identity, p.shape, t.position, t.rotation, t.localScale, out Vector3 tMin, out Vector3 tMax);
+            bool near = true;
+            for (int k = 0; k < 3; k++) if (gMin[k] > tMax[k] + T || gMax[k] < tMin[k] - T) { near = false; break; }
+            if (!near) continue;
+            float d = ((tMin + tMax) * 0.5f - pos).sqrMagnitude;
+            if (d < bestD) { bestD = d; best = p; }
+        }
+        return best;
+    }
+
+    /// <summary>Smallest turn about n (within ±45°) that lines one of rot's axes up with one of target's.</summary>
+    static float TwistToMatch(Quaternion rot, Quaternion target, Vector3 n)
+    {
+        // the mesh's axis lying flattest in the surface
+        Vector3 ga = Vector3.zero;
+        float flat = -1f;
         for (int i = 0; i < 3; i++)
         {
-            Vector3 e = Vector3.zero;
-            e[i] = 1f;
-            Vector3 v = rel * e;
-            if (Mathf.Abs(v[Dominant(v)]) < 0.995f) return false;
+            Vector3 a = Vector3.ProjectOnPlane(rot * Basis(i), n);
+            if (a.sqrMagnitude > flat) { flat = a.sqrMagnitude; ga = a; }
         }
-        return true;
+        if (flat < 0.25f) return 0f;
+        float best = float.MaxValue;
+        for (int i = 0; i < 3; i++)
+        {
+            Vector3 ta = Vector3.ProjectOnPlane(target * Basis(i), n);
+            if (ta.sqrMagnitude < 0.25f) continue; // that axis points (mostly) out of the surface
+            float ang = Vector3.SignedAngle(ga, ta, n);
+            ang -= 90f * Mathf.Round(ang / 90f);
+            if (Mathf.Abs(ang) < Mathf.Abs(best)) best = ang;
+        }
+        return best == float.MaxValue ? 0f : best;
     }
+
+    static Vector3 Basis(int i) { Vector3 e = Vector3.zero; e[i] = 1f; return e; }
 
     /// <summary>Box of a mesh in the frame's coordinates.</summary>
     static void FrameBox(Quaternion invFrame, int shape, Vector3 pos, Quaternion rot, Vector3 scale, out Vector3 min, out Vector3 max)
@@ -385,12 +430,13 @@ public class RE4MapEditor : MonoBehaviour
     }
 
     /// <summary>
-    /// Pull a mesh (at pos / rot / scale) onto nearby built meshes that line up with it: on each allowed axis of
-    /// its own frame, an edge or face within ObjectSnapDist goes flush against, level with, or centred on theirs.
+    /// Pull a mesh (at pos / rot / scale) onto nearby built meshes: on each allowed axis of `frame`, its extent
+    /// goes flush against, level with, or centred on theirs when within ObjectSnapDist. Meshes that share the
+    /// frame's axes (give or take 90°) meet face to face; others are measured by their furthest corner on that axis.
     /// </summary>
-    Vector3 SnapToObjects(Vector3 pos, Quaternion rot, int shape, Vector3 scale, Placed exclude, bool[] allow)
+    Vector3 SnapToObjects(Vector3 pos, Quaternion rot, int shape, Vector3 scale, Quaternion frame, Placed exclude, bool[] allow)
     {
-        Quaternion inv = Quaternion.Inverse(rot);
+        Quaternion inv = Quaternion.Inverse(frame);
         FrameBox(inv, shape, pos, rot, scale, out Vector3 gMin, out Vector3 gMax);
         Vector3 best = Vector3.one * float.MaxValue;
         var bestP = new Placed[3];
@@ -399,7 +445,6 @@ public class RE4MapEditor : MonoBehaviour
         {
             if (p == exclude || !p.go) continue;
             Transform t = p.go.transform;
-            if (!AxisAligned(rot, t.rotation)) continue;
             FrameBox(inv, p.shape, t.position, t.rotation, t.localScale, out Vector3 tMin, out Vector3 tMax);
             bool near = true;
             for (int k = 0; k < 3; k++) if (gMin[k] > tMax[k] + T || gMax[k] < tMin[k] - T) { near = false; break; }
@@ -420,7 +465,7 @@ public class RE4MapEditor : MonoBehaviour
                 delta[k] = best[k];
                 if (!snapTargets.Contains(bestP[k])) snapTargets.Add(bestP[k]);
             }
-        return pos + rot * delta;
+        return pos + frame * delta;
     }
 
     /// <summary>Snap the two axes that run along the surface; the axis facing the normal stays flush.</summary>
@@ -755,15 +800,9 @@ public class RE4MapEditor : MonoBehaviour
                 Transform st = selected.go.transform;
                 if (objectSnap)
                 {
-                    // Snap only along the dragged axis (when it's one of the mesh's own axes).
-                    Vector3 la = Quaternion.Inverse(st.rotation) * dragAxisDir;
-                    int k = Dominant(la);
-                    if (Mathf.Abs(la[k]) > 0.995f)
-                    {
-                        var allow = new bool[3];
-                        allow[k] = true;
-                        np = SnapToObjects(np, st.rotation, selected.shape, st.localScale, selected, allow);
-                    }
+                    // Snap only along the dragged direction (frame whose X is that direction).
+                    Quaternion frame = Quaternion.FromToRotation(Vector3.right, dragAxisDir);
+                    np = SnapToObjects(np, st.rotation, selected.shape, st.localScale, frame, selected, new[] { true, false, false });
                 }
                 st.position = np;
             }
