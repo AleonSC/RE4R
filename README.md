@@ -26,10 +26,19 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 | C / Ctrl | Crouch (hold) / dodge (tap) |
 | Q | Dash (RE3R-style) |
 | T | Flashlight on / off |
+| Tab / I | Open the case (inventory) |
+| G | Take a weapon from a weapon case |
 | Esc | Pause menu (rebind keys, mouse sensitivity, invert Y) |
 | Click | Recapture mouse (e.g. after alt-tab) |
 
 Defaults listed; every key except Esc can be rebound.
+
+## Case (inventory) & weapon cases
+- **Start**: handgun (200 spare rounds), knife, 3 frag, 3 flash and 3 incendiary grenades. Every other weapon lies in a **weapon case** (glowing hard case) with a box of its ammo: TMP on Mill Lane, shotgun in the plaza, bolt thrower in the market hall, magnum on the warehouse dock, rifle on tenement B3's roof, sniper on the clock tower roof, rocket launcher on top of the container stack.
+- **G** at a weapon case takes the weapon. No room: the case screen opens with it beside the grid; close without placing it and it stays on the ground.
+- **Tab / I** opens the case (game pauses): 10 x 7 grid, items take fixed blocks (handgun 3x2, shotgun 6x2, rifles 7x2, bolt thrower 4x3, rocket launcher 8x2, ammo 1x1 / 1x2). Click to pick up and put down (or drag), R / right-click turns, drop ammo on the same ammo to merge, **Equip**, **Drop on the ground**, **Auto-sort** (biggest first).
+- Only weapons in the case can be equipped; pickups only take what fits ("No room in the case"). Dropped weapons go back in a weapon case at your feet. The knife stays on the belt; medkits heal on pickup as before.
+- Code: `RE4Inventory` (grid, UI, follows each gun's ammo), `RE4WeaponCase`, loadout + placements in `RE4DemoBootstrap`.
 
 ## Pause menu & keybinds
 - **Esc** pauses (time and audio freeze) and frees the mouse; the game also pauses when the window loses focus.

@@ -1,0 +1,826 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+/// <summary>
+/// The player's case: a 10 x 7 grid that holds weapons and ammo, each item taking a fixed block of cells
+/// (handgun 3x2, rifles 7x2, a box of rounds 1x1 ...). Lives on the camera object next to the RE4Guns.
+///
+/// The guns keep their own counts (reserveAmmo, mineReserve; throwables Ammo + reserveAmmo) and the case
+/// follows them every frame: reloading empties stacks, pickups fill them. Pickups only take what fits
+/// (<see cref="RoomFor"/>). A gun can only be equipped while it is in the case (RE4Gun.owned).
+///
+/// Tab / I opens it (the game pauses): click an item to pick it up, click to put it down (dragging works too),
+/// R or right-click turns it, drop a stack on a stack of the same ammo to merge. Weapons dropped on the
+/// ground go in a <see cref="RE4WeaponCase"/>. G at a weapon case takes the weapon; if it doesn't fit,
+/// the case opens with the weapon waiting beside it.
+/// </summary>
+public class RE4Inventory : MonoBehaviour
+{
+    public const int Cols = 10, Rows = 7;
+
+    public static RE4Inventory Instance { get; private set; }
+    public static bool IsOpen => Instance && Instance.open;
+    /// <summary>Frame the case closed on, so the same Esc doesn't also open the pause menu.</summary>
+    public static int ClosedFrame { get; private set; } = -1;
+
+    class Item
+    {
+        public RE4Gun gun;
+        public bool weapon, mines;
+        public int count, x, y, w0, h0;
+        public bool rot;
+        public int W => rot ? h0 : w0;
+        public int H => rot ? w0 : h0;
+    }
+
+    readonly List<Item> items = new List<Item>();
+    readonly List<Item> scratch = new List<Item>();
+    RE4Gun[] guns;
+    RE4WeaponSwitcher switcher;
+    RE4Player player;
+    bool open, ready;
+
+    // Case screen state
+    Item selected, held, pending;     // held: lifted to move; pending: weapon waiting beside the case
+    int fromX, fromY, grabX, grabY;   // where `held` came from, and which of its cells the mouse holds
+    bool fromRot, dragging;
+    int dragCellX, dragCellY;
+    RE4WeaponCase pendingCase, prompt;
+    Sfx.Bank moveSfx, takeSfx;
+
+    // GUI
+    Rect gridRect, pendingRect;
+    float cell;
+    static Texture2D white;
+    GUIStyle titleStyle, nameStyle, countStyle, infoStyle, promptStyle, buttonStyle, hintStyle;
+
+    // ------------------------------------------------------------------ item table
+
+    static Vector2Int WeaponSize(RE4Gun.Kind k)
+    {
+        switch (k)
+        {
+            case RE4Gun.Kind.Shotgun: return new Vector2Int(6, 2);
+            case RE4Gun.Kind.Sniper: return new Vector2Int(7, 2);
+            case RE4Gun.Kind.Rifle: return new Vector2Int(7, 2);
+            case RE4Gun.Kind.BoltThrower: return new Vector2Int(4, 3);
+            case RE4Gun.Kind.RocketLauncher: return new Vector2Int(8, 2);
+            default: return new Vector2Int(3, 2); // handgun, magnum, TMP
+        }
+    }
+
+    static Vector2Int AmmoSize(RE4Gun.Kind k, bool mines)
+    {
+        if (mines) return new Vector2Int(1, 1);
+        switch (k)
+        {
+            case RE4Gun.Kind.TMP: case RE4Gun.Kind.BoltThrower:
+            case RE4Gun.Kind.Grenade: case RE4Gun.Kind.FlashGrenade: case RE4Gun.Kind.IncendiaryGrenade:
+                return new Vector2Int(1, 2);
+            case RE4Gun.Kind.RocketLauncher: return new Vector2Int(2, 1);
+            default: return new Vector2Int(1, 1);
+        }
+    }
+
+    /// <summary>Most of one kind that fits in one stack.</summary>
+    static int Cap(RE4Gun.Kind k, bool mines)
+    {
+        if (mines) return 5;
+        switch (k)
+        {
+            case RE4Gun.Kind.Pistol: return 50;
+            case RE4Gun.Kind.Shotgun: return 15;
+            case RE4Gun.Kind.Sniper: return 10;
+            case RE4Gun.Kind.TMP: return 100;
+            case RE4Gun.Kind.BoltThrower: return 10;
+            case RE4Gun.Kind.RocketLauncher: return 1;
+            case RE4Gun.Kind.Magnum: return 10;
+            case RE4Gun.Kind.Rifle: return 20;
+            default: return 3; // grenades
+        }
+    }
+
+    static string NameOf(Item it)
+    {
+        if (it.weapon || it.gun.IsThrowable) return it.gun.displayName;
+        if (it.mines) return "MINE BOLTS";
+        switch (it.gun.kind)
+        {
+            case RE4Gun.Kind.Pistol: return "HANDGUN AMMO";
+            case RE4Gun.Kind.Shotgun: return "SHOTGUN SHELLS";
+            case RE4Gun.Kind.Sniper: return "SNIPER ROUNDS";
+            case RE4Gun.Kind.TMP: return "SMG AMMO";
+            case RE4Gun.Kind.BoltThrower: return "BOLTS";
+            case RE4Gun.Kind.RocketLauncher: return "ROCKET";
+            case RE4Gun.Kind.Magnum: return "MAGNUM ROUNDS";
+            case RE4Gun.Kind.Rifle: return "RIFLE AMMO";
+        }
+        return "AMMO";
+    }
+
+    static string InfoOf(Item it)
+    {
+        var g = it.gun;
+        if (it.weapon) return $"Loaded {g.Ammo} / {g.magazineSize}.  Ammo in case: {g.CaseCount(false)}" +
+                              (g.kind == RE4Gun.Kind.BoltThrower ? $", mines {g.mineReserve}" : "");
+        if (g.IsThrowable) return $"{it.count} in this stack ({Cap(g.kind, false)} max).";
+        string forGun = it.mines ? "Bolt thrower, explodes on a timer." : "For the " + g.displayName + ".";
+        return $"{it.count} / {Cap(g.kind, it.mines)}.  {forGun}";
+    }
+
+    static Color ColorOf(Item it)
+    {
+        if (it.weapon) return new Color(0.27f, 0.3f, 0.34f);
+        if (it.mines) return new Color(0.42f, 0.16f, 0.14f);
+        return Color.Lerp(RE4AmmoBox.ColorFor(it.gun.kind), Color.black, 0.35f);
+    }
+
+    bool IsStack(Item it, RE4Gun g, bool mines) => !it.weapon && it.gun == g && it.mines == mines;
+
+    // ------------------------------------------------------------------ lifecycle
+
+    void Awake() => Instance = this;
+
+    void OnDestroy()
+    {
+        if (open) Close();
+        if (Instance == this) Instance = null;
+    }
+
+    void Start() => EnsureReady();
+
+    void EnsureReady()
+    {
+        if (ready) return;
+        player = GetComponentInParent<RE4Player>();
+        guns = GetComponents<RE4Gun>();
+        switcher = GetComponent<RE4WeaponSwitcher>();
+        moveSfx = Sfx.Holster();
+        takeSfx = Sfx.PickupSound(Sfx.Pickup.Rifle);
+        ready = true;
+        SyncAll();
+    }
+
+    void Update()
+    {
+        if (!ready || !player) return;
+        if (open) { UpdateOpen(); return; }
+        prompt = null;
+        if (RE4PauseMenu.IsPaused) return;
+        prompt = RE4WeaponCase.Nearest(player.transform.position, player.Cam.transform.forward);
+        if (GameInput.InventoryPressed) Open();
+        else if (prompt && player.InputLocked && GameInput.InteractPressed) Take(prompt);
+    }
+
+    void LateUpdate()
+    {
+        if (!ready) return;
+        if (open) Time.timeScale = 0f; // slow-mo coroutines restore it on real time
+        else SyncAll();
+    }
+
+    void Open()
+    {
+        open = true;
+        selected = held = null;
+        dragging = false;
+        Time.timeScale = 0f;
+        AudioListener.pause = true;
+        RE4Player.LockCursor(false);
+    }
+
+    void Close()
+    {
+        if (held != null) CancelHeld();
+        pending = null;        // a weapon that didn't fit stays in its case on the ground
+        pendingCase = null;
+        selected = null;
+        open = false;
+        ClosedFrame = Time.frameCount;
+        Time.timeScale = 1f;
+        AudioListener.pause = false;
+        RE4Player.LockCursor(true);
+    }
+
+    void UpdateOpen()
+    {
+        if (GameInput.InventoryPressed) { Close(); return; }
+        if (GameInput.EscapePressed)
+        {
+            if (held != null) CancelHeld(); // Esc puts back what you're holding first
+            else Close();
+            return;
+        }
+        if (held != null && GameInput.ReloadPressed) Turn(held);
+    }
+
+    // ------------------------------------------------------------------ grid
+
+    bool Fits(int x, int y, int w, int h, Item ignore = null)
+    {
+        if (x < 0 || y < 0 || x + w > Cols || y + h > Rows) return false;
+        foreach (var it in items)
+            if (it != ignore && x < it.x + it.W && it.x < x + w && y < it.y + it.H && it.y < y + h) return false;
+        return true;
+    }
+
+    /// <summary>First free spot, row by row from the top left; tries the item turned if it doesn't fit as is.</summary>
+    bool FindSpace(int w0, int h0, out int x, out int y, out bool rot)
+    {
+        for (int pass = 0; pass < (w0 == h0 ? 1 : 2); pass++)
+        {
+            int w = pass == 0 ? w0 : h0, h = pass == 0 ? h0 : w0;
+            for (y = 0; y < Rows; y++)
+                for (x = 0; x < Cols; x++)
+                    if (Fits(x, y, w, h)) { rot = pass == 1; return true; }
+        }
+        x = y = 0;
+        rot = false;
+        return false;
+    }
+
+    Item ItemAt(int cx, int cy)
+    {
+        foreach (var it in items)
+            if (cx >= it.x && cx < it.x + it.W && cy >= it.y && cy < it.y + it.H) return it;
+        return null;
+    }
+
+    Item WeaponItem(RE4Gun g)
+    {
+        foreach (var it in items) if (it.weapon && it.gun == g) return it;
+        return null;
+    }
+
+    RE4Gun GunOf(RE4Gun.Kind k)
+    {
+        foreach (var g in guns) if (g && g.kind == k) return g;
+        return null;
+    }
+
+    void Remove(Item it)
+    {
+        items.Remove(it);
+        if (selected == it) selected = null;
+    }
+
+    // ------------------------------------------------------------------ keeping in step with the guns
+
+    void SyncAll()
+    {
+        foreach (var g in guns) if (g && !g.IsThrowable) SyncWeapon(g); // weapons first: they get the top-left spots
+        foreach (var g in guns)
+        {
+            if (!g) continue;
+            Sync(g, false);
+            if (g.kind == RE4Gun.Kind.BoltThrower) Sync(g, true);
+        }
+    }
+
+    void SyncWeapon(RE4Gun g)
+    {
+        var it = WeaponItem(g);
+        if (g.owned && it == null)
+        {
+            var size = WeaponSize(g.kind);
+            if (FindSpace(size.x, size.y, out int x, out int y, out bool rot))
+                items.Add(new Item { gun = g, weapon = true, x = x, y = y, w0 = size.x, h0 = size.y, rot = rot });
+            else
+            {
+                g.owned = false;
+                DropToGround(g, true, false, 0);
+                Notice($"No room in the case for the {g.displayName}");
+            }
+        }
+        else if (!g.owned && it != null) Remove(it);
+    }
+
+    /// <summary>Make the stacks of g's ammo (or mine bolts) add up to what the gun has. What doesn't fit is dropped.</summary>
+    void Sync(RE4Gun g, bool mines)
+    {
+        int target = g.CaseCount(mines), have = 0;
+        var stacks = scratch;
+        stacks.Clear();
+        foreach (var it in items) if (IsStack(it, g, mines)) { stacks.Add(it); have += it.count; }
+        if (target == have) return;
+
+        if (target < have)
+        {
+            // Spent: take from the smallest stacks so full ones stay full.
+            stacks.Sort((a, b) => a.count.CompareTo(b.count));
+            int less = have - target;
+            foreach (var it in stacks)
+            {
+                int t = Mathf.Min(less, it.count);
+                it.count -= t;
+                less -= t;
+                if (it.count == 0) Remove(it);
+                if (less == 0) break;
+            }
+            return;
+        }
+
+        int extra = target - have, cap = Cap(g.kind, mines);
+        stacks.Sort((a, b) => b.count.CompareTo(a.count)); // top up the fullest first
+        foreach (var it in stacks)
+        {
+            int t = Mathf.Min(extra, cap - it.count);
+            if (t > 0) { it.count += t; extra -= t; }
+        }
+        var size = AmmoSize(g.kind, mines);
+        while (extra > 0 && FindSpace(size.x, size.y, out int x, out int y, out bool rot))
+        {
+            int t = Mathf.Min(extra, cap);
+            items.Add(new Item { gun = g, mines = mines, count = t, x = x, y = y, w0 = size.x, h0 = size.y, rot = rot });
+            extra -= t;
+        }
+        if (extra > 0)
+        {
+            g.SetCaseCount(mines, target - extra);
+            DropToGround(g, false, mines, extra);
+            Notice("No room in the case: left it on the ground");
+        }
+    }
+
+    /// <summary>
+    /// How many more of g's ammo (or mine bolts) the case can take: space left in its stacks plus new stacks
+    /// in the free cells. Unlimited without a case; nothing while the case screen is open.
+    /// </summary>
+    public static int RoomFor(RE4Gun g, bool mines)
+    {
+        var inv = Instance;
+        if (!inv || !g) return int.MaxValue;
+        if (inv.open) return 0;
+        inv.EnsureReady();
+        inv.Sync(g, mines);
+        int cap = Cap(g.kind, mines), room = 0;
+        foreach (var it in inv.items) if (inv.IsStack(it, g, mines)) room += cap - it.count;
+        var size = AmmoSize(g.kind, mines);
+        var temp = new List<Item>();
+        while (room < 10000 && inv.FindSpace(size.x, size.y, out int x, out int y, out bool rot))
+        {
+            var t = new Item { gun = g, mines = mines, x = x, y = y, w0 = size.x, h0 = size.y, rot = rot };
+            inv.items.Add(t);
+            temp.Add(t);
+            room += cap;
+        }
+        foreach (var t in temp) inv.items.Remove(t);
+        return room;
+    }
+
+    public static void NoRoom() => Notice("No room in the case");
+
+    public static void Notice(string text) => RE4AmmoBox.ShowNotice(text);
+
+    // ------------------------------------------------------------------ actions
+
+    /// <summary>G at a weapon case: in the case if it fits, otherwise open the case with the weapon beside it.</summary>
+    void Take(RE4WeaponCase c)
+    {
+        var g = GunOf(c.kind);
+        if (!g) return;
+        if (g.owned) { Notice($"You already carry the {g.displayName}"); return; }
+        var size = WeaponSize(g.kind);
+        var it = new Item { gun = g, weapon = true, w0 = size.x, h0 = size.y };
+        if (FindSpace(size.x, size.y, out int x, out int y, out bool rot))
+        {
+            it.x = x; it.y = y; it.rot = rot;
+            items.Add(it);
+            Received(g, c);
+            return;
+        }
+        Open();
+        pending = it;
+        pendingCase = c;
+        selected = it;
+        Notice($"No room for the {g.displayName}: make space, then put it in");
+    }
+
+    void Received(RE4Gun g, RE4WeaponCase c)
+    {
+        g.owned = true;
+        if (c) Destroy(c.gameObject);
+        Sfx.Play2D(takeSfx.Next());
+        if (g.kind == RE4Gun.Kind.BoltThrower && g.mineReserve == 0 && !open)
+            g.mineReserve = Mathf.Min(3, RoomFor(g, true)); // comes with a few mine bolts
+        int idx = System.Array.IndexOf(guns, g);
+        int key = idx < 3 ? idx : idx + 1; // key 4 is the knife
+        string label = key >= 0 && key < 12 ? KeyBindings.Label((GameAction)((int)GameAction.Weapon1 + key)) : "?";
+        Notice($"{g.displayName} in the case  ·  [{label}] to equip");
+    }
+
+    void Lift(Item it, int cx, int cy)
+    {
+        held = it;
+        selected = it;
+        fromX = it.x; fromY = it.y; fromRot = it.rot;
+        if (it == pending) { grabX = it.W / 2; grabY = it.H / 2; }
+        else
+        {
+            items.Remove(it);
+            grabX = Mathf.Clamp(cx - it.x, 0, it.W - 1);
+            grabY = Mathf.Clamp(cy - it.y, 0, it.H - 1);
+        }
+        Sfx.Play2D(moveSfx.Next(), 0.6f);
+    }
+
+    void CancelHeld()
+    {
+        if (held == null) return;
+        if (held != pending)
+        {
+            held.x = fromX; held.y = fromY; held.rot = fromRot;
+            items.Add(held);
+        }
+        held = null;
+        dragging = false;
+    }
+
+    /// <summary>Put `held` down at cell (cx, cy) under the mouse: place, or merge into a stack of the same ammo.</summary>
+    bool PutDown(int cx, int cy)
+    {
+        if (held == null) return false;
+        int ax = cx - grabX, ay = cy - grabY;
+        if (Fits(ax, ay, held.W, held.H))
+        {
+            held.x = ax; held.y = ay;
+            items.Add(held);
+            var placed = held;
+            held = null;
+            dragging = false;
+            selected = placed;
+            if (placed == pending)
+            {
+                pending = null;
+                var c = pendingCase;
+                pendingCase = null;
+                Received(placed.gun, c);
+            }
+            else Sfx.Play2D(moveSfx.Next(), 0.6f);
+            return true;
+        }
+        var under = ItemAt(cx, cy);
+        if (under != null && !held.weapon && IsStack(under, held.gun, held.mines))
+        {
+            int t = Mathf.Min(held.count, Cap(under.gun.kind, under.mines) - under.count);
+            if (t <= 0) return false;
+            under.count += t;
+            held.count -= t;
+            Sfx.Play2D(moveSfx.Next(), 0.6f);
+            if (held.count == 0) { held = null; dragging = false; selected = under; }
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>Turn an item a quarter: the held one freely, a placed one only if it still fits where it is.</summary>
+    void Turn(Item it)
+    {
+        if (it.w0 == it.h0) return;
+        if (it == held)
+        {
+            it.rot = !it.rot;
+            int gx = grabX; grabX = grabY; grabY = gx;
+            grabX = Mathf.Clamp(grabX, 0, it.W - 1);
+            grabY = Mathf.Clamp(grabY, 0, it.H - 1);
+            return;
+        }
+        it.rot = !it.rot;
+        if (!Fits(it.x, it.y, it.W, it.H, it)) { it.rot = !it.rot; Notice("No room to turn it there"); }
+        else Sfx.Play2D(moveSfx.Next(), 0.6f);
+    }
+
+    /// <summary>Out of the case onto the ground in front of the player.</summary>
+    void Discard(Item it)
+    {
+        if (it == pending) return;
+        if (it == held) { held = null; dragging = false; }
+        else Remove(it);
+        if (selected == it) selected = null;
+        var g = it.gun;
+        if (it.weapon)
+        {
+            g.owned = false;
+            DropToGround(g, true, false, 0);
+        }
+        else
+        {
+            g.SetCaseCount(it.mines, g.CaseCount(it.mines) - it.count);
+            DropToGround(g, false, it.mines, it.count);
+        }
+        Sfx.Play2D(moveSfx.Next(), 0.6f);
+    }
+
+    void DropToGround(RE4Gun g, bool weapon, bool mines, int count)
+    {
+        if (!player) return;
+        if (mines) { Notice("Mine bolts left behind"); return; }
+        Vector3 fwd = player.Cam.transform.forward;
+        fwd.y = 0f;
+        fwd = fwd.sqrMagnitude > 0.01f ? fwd.normalized : player.transform.forward;
+        Vector3 chest = player.transform.position + Vector3.up * 1f;
+        float dist = 1.6f;
+        if (Physics.Raycast(chest, fwd, out var hit, dist, ~(1 << 2), QueryTriggerInteraction.Ignore))
+            dist = Mathf.Max(0f, hit.distance - 0.4f); // not through a wall
+        Vector3 at = chest + fwd * dist;
+        if (weapon) RE4WeaponCase.Spawn(at, g.kind, Quaternion.LookRotation(fwd).eulerAngles.y + 90f);
+        else if (g.IsThrowable) RE4AmmoBox.SpawnGrenades(at, count, g.kind).Keep().HoldUntilLeft();
+        else RE4AmmoBox.Spawn(at, g.kind, count).Keep().HoldUntilLeft();
+    }
+
+    /// <summary>Repack: biggest first, row by row. Leaves everything where it was if it can't all fit.</summary>
+    void AutoSort()
+    {
+        if (held != null) return;
+        var list = new List<Item>(items);
+        list.Sort((a, b) =>
+        {
+            int c = (b.w0 * b.h0).CompareTo(a.w0 * a.h0);
+            if (c == 0) c = b.weapon.CompareTo(a.weapon);
+            if (c == 0) c = a.gun.kind.CompareTo(b.gun.kind);
+            if (c == 0) c = a.mines.CompareTo(b.mines);
+            if (c == 0) c = b.count.CompareTo(a.count);
+            return c;
+        });
+        var old = new int[list.Count * 3];
+        for (int i = 0; i < list.Count; i++) { old[i * 3] = list[i].x; old[i * 3 + 1] = list[i].y; old[i * 3 + 2] = list[i].rot ? 1 : 0; }
+        items.Clear();
+        foreach (var it in list)
+        {
+            if (FindSpace(it.w0, it.h0, out int x, out int y, out bool rot))
+            {
+                it.x = x; it.y = y; it.rot = rot;
+                items.Add(it);
+                continue;
+            }
+            items.Clear();
+            for (int i = 0; i < list.Count; i++)
+            {
+                list[i].x = old[i * 3]; list[i].y = old[i * 3 + 1]; list[i].rot = old[i * 3 + 2] == 1;
+                items.Add(list[i]);
+            }
+            Notice("Can't sort: it won't all fit that way");
+            return;
+        }
+        Sfx.Play2D(moveSfx.Next(), 0.6f);
+    }
+
+    // ------------------------------------------------------------------ GUI
+
+    void InitStyles()
+    {
+        if (titleStyle != null) return;
+        if (!white) { white = new Texture2D(1, 1); white.SetPixel(0, 0, Color.white); white.Apply(); }
+        titleStyle = new GUIStyle(GUI.skin.label) { fontSize = 26, fontStyle = FontStyle.Bold };
+        titleStyle.normal.textColor = new Color(0.9f, 0.82f, 0.6f);
+        nameStyle = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, wordWrap = true, alignment = TextAnchor.UpperLeft };
+        nameStyle.normal.textColor = new Color(1f, 1f, 1f, 0.9f);
+        countStyle = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, alignment = TextAnchor.LowerRight };
+        countStyle.normal.textColor = Color.white;
+        infoStyle = new GUIStyle(GUI.skin.label) { fontSize = 15, wordWrap = true };
+        infoStyle.normal.textColor = new Color(0.85f, 0.85f, 0.85f);
+        promptStyle = new GUIStyle(GUI.skin.label) { fontSize = 20, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+        buttonStyle = new GUIStyle(GUI.skin.button) { fontSize = 15, fontStyle = FontStyle.Bold };
+        hintStyle = new GUIStyle(GUI.skin.label) { fontSize = 13, wordWrap = true };
+        hintStyle.normal.textColor = new Color(1f, 1f, 1f, 0.5f);
+    }
+
+    static void Fill(Rect r, Color c)
+    {
+        var old = GUI.color;
+        GUI.color = c;
+        GUI.DrawTexture(r, white);
+        GUI.color = old;
+    }
+
+    static void Outline(Rect r, Color c, float t = 2f)
+    {
+        Fill(new Rect(r.x, r.y, r.width, t), c);
+        Fill(new Rect(r.x, r.yMax - t, r.width, t), c);
+        Fill(new Rect(r.x, r.y, t, r.height), c);
+        Fill(new Rect(r.xMax - t, r.y, t, r.height), c);
+    }
+
+    void OnGUI()
+    {
+        if (!ready) return;
+        InitStyles();
+        if (!open) { DrawPrompt(); return; }
+        GUI.depth = -90; // over the HUD, under the pause menu
+
+        cell = Mathf.Clamp(Mathf.Floor(Screen.height * 0.075f), 34f, 72f);
+        const float panelW = 300f, gap = 28f;
+        float gridW = Cols * cell, gridH = Rows * cell;
+        float ox = Mathf.Floor((Screen.width - gridW - gap - panelW) * 0.5f), oy = Mathf.Floor((Screen.height - gridH) * 0.5f + 10f);
+        gridRect = new Rect(ox, oy, gridW, gridH);
+        float px = ox + gridW + gap;
+
+        Fill(new Rect(0, 0, Screen.width, Screen.height), new Color(0f, 0f, 0f, 0.78f));
+        GUI.Label(new Rect(ox, oy - 46f, gridW, 36f), "CASE", titleStyle);
+
+        // Pending weapon slot (beside the panel's top)
+        pendingRect = Rect.zero;
+        float py = oy;
+        if (pending != null && held != pending)
+        {
+            float pc = Mathf.Min(cell * 0.6f, (panelW - 8f) / Mathf.Max(pending.W, 1));
+            pendingRect = new Rect(px, py + 22f, pending.W * pc, pending.H * pc);
+        }
+
+        HandleMouse(Event.current);
+
+        // Grid
+        Fill(new Rect(ox - 6f, oy - 6f, gridW + 12f, gridH + 12f), new Color(0.12f, 0.1f, 0.08f));
+        for (int y = 0; y < Rows; y++)
+            for (int x = 0; x < Cols; x++)
+                Fill(new Rect(ox + x * cell + 1f, oy + y * cell + 1f, cell - 2f, cell - 2f), new Color(0.2f, 0.19f, 0.17f));
+        foreach (var it in items)
+            DrawItem(it, new Rect(ox + it.x * cell, oy + it.y * cell, it.W * cell, it.H * cell), cell, it == selected && held == null ? 1f : 0f);
+
+        // Panel
+        if (pending != null && held != pending)
+        {
+            GUI.Label(new Rect(px, py, panelW, 22f), "ON THE GROUND – click it, then place it", hintStyle);
+            DrawItem(pending, pendingRect, pendingRect.width / pending.W, selected == pending ? 1f : 0f);
+            py = pendingRect.yMax + 14f;
+        }
+        DrawPanel(px, py, panelW);
+
+        // The held item follows the mouse, snapped to the grid with a green/red footprint
+        if (held != null)
+        {
+            Vector2 m = Event.current.mousePosition;
+            int cx = Mathf.FloorToInt((m.x - ox) / cell), cy = Mathf.FloorToInt((m.y - oy) / cell);
+            bool inGrid = gridRect.Contains(m);
+            if (inGrid)
+            {
+                int ax = cx - grabX, ay = cy - grabY;
+                var under = ItemAt(cx, cy);
+                bool ok = Fits(ax, ay, held.W, held.H)
+                          || (under != null && !held.weapon && IsStack(under, held.gun, held.mines) && under.count < Cap(under.gun.kind, under.mines));
+                for (int y = ay; y < ay + held.H; y++)
+                    for (int x = ax; x < ax + held.W; x++)
+                        if (x >= 0 && y >= 0 && x < Cols && y < Rows)
+                            Fill(new Rect(ox + x * cell + 1f, oy + y * cell + 1f, cell - 2f, cell - 2f),
+                                 ok ? new Color(0.3f, 0.9f, 0.4f, 0.35f) : new Color(0.95f, 0.2f, 0.15f, 0.4f));
+            }
+            var r = new Rect(m.x - (grabX + 0.5f) * cell, m.y - (grabY + 0.5f) * cell, held.W * cell, held.H * cell);
+            GUI.color = new Color(1f, 1f, 1f, 0.8f);
+            DrawItem(held, r, cell, 1f);
+            GUI.color = Color.white;
+        }
+
+        GUI.Label(new Rect(ox, oy + gridH + 12f, gridW, 40f),
+            "Click an item to pick it up, click to put it down (or drag)  ·  R / right-click turns it  ·  " +
+            "drop ammo on the same ammo to merge  ·  Tab / Esc closes", hintStyle);
+    }
+
+    void HandleMouse(Event e)
+    {
+        if (e.type != EventType.MouseDown && e.type != EventType.MouseUp) return;
+        Vector2 m = e.mousePosition;
+        int cx = Mathf.FloorToInt((m.x - gridRect.x) / cell), cy = Mathf.FloorToInt((m.y - gridRect.y) / cell);
+        bool inGrid = gridRect.Contains(m);
+
+        if (e.type == EventType.MouseDown && e.button == 1)
+        {
+            if (held != null) { Turn(held); e.Use(); }
+            return;
+        }
+        if (e.button != 0) return;
+
+        if (e.type == EventType.MouseUp)
+        {
+            // Drag and drop: let go somewhere else than where it was picked up
+            if (dragging && held != null && inGrid && (cx != dragCellX || cy != dragCellY)) PutDown(cx, cy);
+            dragging = false;
+            return;
+        }
+
+        if (held != null)
+        {
+            if (inGrid) { PutDown(cx, cy); e.Use(); }
+            return;
+        }
+        if (pending != null && pendingRect.Contains(m))
+        {
+            Lift(pending, 0, 0);
+            dragging = true;
+            dragCellX = dragCellY = -1;
+            e.Use();
+            return;
+        }
+        if (!inGrid) return;
+        var it = ItemAt(cx, cy);
+        if (it != null)
+        {
+            Lift(it, cx, cy);
+            dragging = true;
+            dragCellX = cx; dragCellY = cy;
+        }
+        else selected = null;
+        e.Use();
+    }
+
+    void DrawItem(Item it, Rect r, float c, float highlight)
+    {
+        var inner = new Rect(r.x + 2f, r.y + 2f, r.width - 4f, r.height - 4f);
+        Fill(inner, ColorOf(it));
+        Fill(new Rect(inner.x, inner.y, inner.width, Mathf.Max(2f, c * 0.06f)), new Color(1f, 1f, 1f, 0.12f)); // top sheen
+        if (it.weapon) DrawSilhouette(it, inner);
+        Outline(inner, highlight > 0f ? new Color(1f, 0.82f, 0.25f) : new Color(0f, 0f, 0f, 0.5f), highlight > 0f ? 3f : 1f);
+
+        int fs = Mathf.RoundToInt(Mathf.Clamp(c * 0.2f, 9f, 14f));
+        nameStyle.fontSize = fs;
+        countStyle.fontSize = fs + 3;
+        bool tiny = it.W * it.H <= 1;
+        if (!tiny) GUI.Label(new Rect(inner.x + 3f, inner.y + 1f, inner.width - 6f, inner.height - 4f), NameOf(it), nameStyle);
+        string count = it.weapon ? $"{it.gun.Ammo}/{it.gun.magazineSize}" : it.count.ToString();
+        GUI.Label(new Rect(inner.x + 2f, inner.y, inner.width - 5f, inner.height - 2f), count, countStyle);
+    }
+
+    /// <summary>Rough side view of the weapon in flat blocks, so items read at a glance.</summary>
+    static void DrawSilhouette(Item it, Rect r)
+    {
+        bool v = r.height > r.width * 1.2f; // turned: the long side runs down
+        switch (it.gun.kind)
+        {
+            case RE4Gun.Kind.Pistol: case RE4Gun.Kind.Magnum:
+                Block(r, v, 0.2f, 0.38f, 0.85f, 0.55f); Block(r, v, 0.22f, 0.55f, 0.38f, 0.85f); break;
+            case RE4Gun.Kind.TMP:
+                Block(r, v, 0.15f, 0.4f, 0.85f, 0.56f); Block(r, v, 0.35f, 0.56f, 0.45f, 0.88f); Block(r, v, 0.6f, 0.56f, 0.68f, 0.75f); break;
+            case RE4Gun.Kind.Shotgun:
+                Block(r, v, 0.05f, 0.45f, 0.3f, 0.62f); Block(r, v, 0.3f, 0.4f, 0.97f, 0.52f); Block(r, v, 0.55f, 0.52f, 0.75f, 0.6f); break;
+            case RE4Gun.Kind.Sniper: case RE4Gun.Kind.Rifle:
+                Block(r, v, 0.04f, 0.48f, 0.3f, 0.64f); Block(r, v, 0.3f, 0.44f, 0.97f, 0.54f); Block(r, v, 0.35f, 0.3f, 0.6f, 0.4f); Block(r, v, 0.4f, 0.54f, 0.46f, 0.7f); break;
+            case RE4Gun.Kind.BoltThrower:
+                Block(r, v, 0.08f, 0.45f, 0.92f, 0.56f); Block(r, v, 0.6f, 0.2f, 0.66f, 0.8f); Block(r, v, 0.25f, 0.56f, 0.35f, 0.82f); break;
+            case RE4Gun.Kind.RocketLauncher:
+                Block(r, v, 0.03f, 0.38f, 0.97f, 0.6f); Block(r, v, 0.4f, 0.6f, 0.46f, 0.82f); Block(r, v, 0.25f, 0.6f, 0.3f, 0.75f); break;
+        }
+    }
+
+    /// <summary>One block of a silhouette, in (along the length, across the height) fractions of the item.</summary>
+    static void Block(Rect r, bool vertical, float u0, float v0, float u1, float v1)
+    {
+        float len = vertical ? r.height : r.width, hgt = vertical ? r.width : r.height;
+        Rect q = vertical
+            ? new Rect(r.x + (1f - v1) * hgt, r.y + u0 * len, (v1 - v0) * hgt, (u1 - u0) * len)
+            : new Rect(r.x + u0 * len, r.y + v0 * hgt, (u1 - u0) * len, (v1 - v0) * hgt);
+        Fill(q, new Color(0.08f, 0.08f, 0.09f, 0.75f));
+    }
+
+    void DrawPanel(float px, float py, float w)
+    {
+        var it = held ?? selected;
+        if (it != null)
+        {
+            GUI.Label(new Rect(px, py, w, 26f), NameOf(it), titleStyle);
+            GUI.Label(new Rect(px, py + 34f, w, 60f), InfoOf(it), infoStyle);
+        }
+        else GUI.Label(new Rect(px, py, w, 60f), "Pick an item.", infoStyle);
+        btnX = px; btnY = py + 100f; btnW = w;
+
+        if (held != null)
+        {
+            if (held.w0 != held.h0 && Btn("Turn  [R]")) Turn(held);
+            if (held != pending && Btn("Drop on the ground")) Discard(held);
+            if (Btn(held == pending ? "Leave it beside the case" : "Put it back  [Esc]")) CancelHeld();
+        }
+        else
+        {
+            if (selected != null && selected != pending)
+            {
+                bool equippable = selected.weapon || selected.gun.IsThrowable;
+                if (equippable && switcher && Btn("Equip")) { var g = selected.gun; Close(); switcher.SelectGun(g); return; }
+                if (selected.w0 != selected.h0 && Btn("Turn")) Turn(selected);
+                if (Btn("Drop on the ground")) Discard(selected);
+            }
+            if (Btn("Auto-sort")) AutoSort();
+            if (Btn("Close  [Tab]")) { Close(); return; }
+        }
+
+        GUI.Label(new Rect(px, btnY + 10f, w, 40f), $"KNIFE – on your belt  [{KeyBindings.Label(GameAction.Weapon4)}]", infoStyle);
+    }
+
+    float btnX, btnY, btnW;
+
+    bool Btn(string label)
+    {
+        bool b = GUI.Button(new Rect(btnX, btnY, btnW, 32f), label, buttonStyle);
+        btnY += 38f;
+        return b;
+    }
+
+    void DrawPrompt()
+    {
+        if (!prompt || !player || !player.InputLocked || RE4PauseMenu.IsPaused) return;
+        var g = GunOf(prompt.kind);
+        string text = $"[{KeyBindings.Label(GameAction.Interact)}]  Take {(g ? g.displayName : prompt.kind.ToString())}";
+        var r = new Rect(0f, Screen.height * 0.62f, Screen.width, 30f);
+        promptStyle.normal.textColor = new Color(0f, 0f, 0f, 0.8f);
+        GUI.Label(new Rect(r.x + 2f, r.y + 2f, r.width, r.height), text, promptStyle);
+        promptStyle.normal.textColor = new Color(1f, 0.92f, 0.7f);
+        GUI.Label(r, text, promptStyle);
+    }
+}

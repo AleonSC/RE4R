@@ -13,7 +13,7 @@ public enum GameAction
     Sprint, Jump, Crouch, Dash,
     Aim, Fire, Reload, Guard, Melee, Grapple,
     Weapon1, Weapon2, Weapon3, Weapon4, Weapon5, Weapon6, Weapon7, Weapon8, Weapon9, Weapon10, Weapon11, Weapon12,
-    Flashlight,
+    Flashlight, Inventory, Interact,
 }
 
 /// <summary>
@@ -57,6 +57,8 @@ public static class KeyBindings
         { GameAction.Weapon11,    new[] { KeyCode.Minus, KeyCode.None } },
         { GameAction.Weapon12,    new[] { KeyCode.Equals, KeyCode.None } },
         { GameAction.Flashlight,  new[] { KeyCode.T, KeyCode.None } },
+        { GameAction.Inventory,   new[] { KeyCode.Tab, KeyCode.I } },
+        { GameAction.Interact,    new[] { KeyCode.G, KeyCode.None } },
     };
 
     public static readonly GameAction[] AllActions = (GameAction[])Enum.GetValues(typeof(GameAction));

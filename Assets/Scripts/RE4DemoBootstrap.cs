@@ -77,5 +77,35 @@ public static class RE4DemoBootstrap
         player.Cam.gameObject.AddComponent<RE4WeaponSwitcher>();
         player.Cam.gameObject.AddComponent<RE4Knife>();
         player.Cam.gameObject.AddComponent<RE4Flashlight>();
+
+        // Starting kit: the handgun with plenty of rounds, the knife, and three of each grenade.
+        // Every other weapon waits in a case somewhere in the block (PlaceWeaponCases).
+        foreach (var g in player.Cam.GetComponents<RE4Gun>())
+        {
+            if (g.IsThrowable) { g.reserveAmmo = 3 - g.Ammo; continue; }
+            g.owned = g.kind == RE4Gun.Kind.Pistol;
+            g.reserveAmmo = g.owned ? 200 : 0;
+            g.mineReserve = 0; // mine bolts come with the bolt thrower
+        }
+        player.Cam.gameObject.AddComponent<RE4Inventory>();
+        PlaceWeaponCases();
+    }
+
+    /// <summary>One weapon case per weapon, each with a box of its ammo beside it (plan coords, see RE4CityBlock.P).</summary>
+    static void PlaceWeaponCases()
+    {
+        Put(RE4Gun.Kind.TMP, 4f, 48f, 0f, 0f, 60);                  // Mill Lane
+        Put(RE4Gun.Kind.Shotgun, 19f, 41f, 0f, 90f, 10);            // plaza, north of the fountain
+        Put(RE4Gun.Kind.BoltThrower, 60f, 50f, 0f, 30f, 8);         // inside the market hall
+        Put(RE4Gun.Kind.Magnum, 106f, 52.25f, 1.2f, 0f, 6);         // warehouse loading dock
+        Put(RE4Gun.Kind.Rifle, 87f, 18f, 12f, -20f, 20);            // tenement B3 roof (fire escape)
+        Put(RE4Gun.Kind.Sniper, 14f, 20f, 23.4f, 45f, 10);          // clock tower roof
+        Put(RE4Gun.Kind.RocketLauncher, 103f, 67.25f, 6.6f, 0f, 1); // top of the container stack
+    }
+
+    static void Put(RE4Gun.Kind k, float x, float s, float y, float yaw, int ammo)
+    {
+        var c = RE4WeaponCase.Spawn(RE4CityBlock.P(x, s, y + 0.3f), k, yaw);
+        if (ammo > 0) RE4AmmoBox.Spawn(c.transform.position + c.transform.right * 0.9f + Vector3.up * 0.3f, k, ammo).Keep();
     }
 }

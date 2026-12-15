@@ -19,6 +19,13 @@ public class RE4AmmoBox : MonoBehaviour
     int amount;
     Transform visual;
     float born, groundY;
+    bool permanent;   // placed with a weapon case: never expires
+    bool waitForLeave; // dropped from the case at the player's feet: not picked up again until they walk off
+
+    /// <summary>Keep this drop until it's picked up (no timeout).</summary>
+    public RE4AmmoBox Keep() { permanent = true; return this; }
+    /// <summary>Don't pick it straight back up: wait until the player has stepped away once.</summary>
+    public RE4AmmoBox HoldUntilLeft() { waitForLeave = true; return this; }
 
     static readonly System.Collections.Generic.Dictionary<Sfx.Pickup, Sfx.Bank> pickupSfx =
         new System.Collections.Generic.Dictionary<Sfx.Pickup, Sfx.Bank>();
@@ -43,7 +50,7 @@ public class RE4AmmoBox : MonoBehaviour
         if (Random.value < DropChance)
         {
             var gun = PickGun();
-            Spawn(t.transform.position, gun.kind, AmountFor(gun.kind));
+            if (gun) Spawn(t.transform.position, gun.kind, AmountFor(gun.kind));
         }
         if (Random.value < HealthDropChance)
             SpawnHealth(t.transform.position, Random.Range(HealMin, HealMax + 1));
@@ -66,6 +73,7 @@ public class RE4AmmoBox : MonoBehaviour
         k == RE4Gun.Kind.Grenade || k == RE4Gun.Kind.FlashGrenade || k == RE4Gun.Kind.IncendiaryGrenade;
 
     /// <summary>Relative odds of each gun's ammo when a box drops (rockets are rare; grenades have their own drop).</summary>
+    static float WeightFor(RE4Gun g) => g && g.IsOwned ? WeightFor(g.kind) : 0f; // only ammo for guns in the case
     static float WeightFor(RE4Gun.Kind k) =>
         k == RE4Gun.Kind.RocketLauncher ? RocketWeight : k == RE4Gun.Kind.Magnum ? MagnumWeight : IsGrenadeKind(k) ? 0f : 1f;
     public const float RocketWeight = 0.2f, MagnumWeight = 0.4f;
@@ -79,10 +87,11 @@ public class RE4AmmoBox : MonoBehaviour
     static RE4Gun PickGun()
     {
         float total = 0f;
-        foreach (var g in guns) total += WeightFor(g.kind);
+        foreach (var g in guns) total += WeightFor(g);
+        if (total <= 0f) return null;
         float r = Random.value * total;
-        foreach (var g in guns) { float w = WeightFor(g.kind); r -= w; if (w > 0f && r <= 0f) return g; }
-        return guns[guns.Length - 1];
+        foreach (var g in guns) { float w = WeightFor(g); r -= w; if (w > 0f && r <= 0f) return g; }
+        return null;
     }
 
     static bool FindPlayerGuns()
@@ -100,7 +109,7 @@ public class RE4AmmoBox : MonoBehaviour
         return guns.Length > 0;
     }
 
-    static int AmountFor(RE4Gun.Kind k)
+    public static int AmountFor(RE4Gun.Kind k)
     {
         switch (k)
         {
@@ -119,7 +128,7 @@ public class RE4AmmoBox : MonoBehaviour
         return 5;
     }
 
-    static Color ColorFor(RE4Gun.Kind k)
+    public static Color ColorFor(RE4Gun.Kind k)
     {
         switch (k)
         {
@@ -228,6 +237,7 @@ public class RE4AmmoBox : MonoBehaviour
     void Update()
     {
         float age = Time.time - born;
+        if (permanent) age = 0f;
         if (age > Lifetime) { Destroy(gameObject); return; }
 
         // Spin and bob; blink before vanishing.
@@ -238,7 +248,8 @@ public class RE4AmmoBox : MonoBehaviour
 
         if (!FindPlayerGuns()) return;
         Vector3 d = playerT.position - transform.position;
-        if (Mathf.Abs(d.y) > 2f || new Vector2(d.x, d.z).sqrMagnitude > PickupRadius * PickupRadius) return;
+        if (Mathf.Abs(d.y) > 2f || new Vector2(d.x, d.z).sqrMagnitude > PickupRadius * PickupRadius) { waitForLeave = false; return; }
+        if (waitForLeave || RE4Inventory.IsOpen) return;
         TryPickup();
     }
 
@@ -262,14 +273,17 @@ public class RE4AmmoBox : MonoBehaviour
         if (kind == RE4Gun.Kind.BoltThrower)
         {
             int before = gun.reserveAmmo;
-            if (!gun.AddBolts(amount)) return; // quiver full: leave it on the ground
+            if (!gun.AddBolts(amount)) return; // quiver or case full: leave it on the ground
             added = gun.reserveAmmo - before;
         }
         else
         {
-            gun.reserveAmmo += amount;
-            added = amount;
+            // Only what fits in the case; the rest stays on the ground.
+            added = Mathf.Min(amount, RE4Inventory.RoomFor(gun, false));
+            if (added <= 0) { RE4Inventory.NoRoom(); return; }
+            gun.SetCaseCount(false, gun.CaseCount(false) + added);
         }
+        amount -= added;
 
         PlayPickup(kind == RE4Gun.Kind.Shotgun ? Sfx.Pickup.Shells
                  : kind == RE4Gun.Kind.Sniper || kind == RE4Gun.Kind.Rifle ? Sfx.Pickup.Rifle
@@ -280,8 +294,9 @@ public class RE4AmmoBox : MonoBehaviour
         ShowNotice(kind == RE4Gun.Kind.Grenade ? $"+{added} grenade{(added > 1 ? "s" : "")}"
                  : kind == RE4Gun.Kind.FlashGrenade ? $"+{added} flash grenade{(added > 1 ? "s" : "")}"
                  : kind == RE4Gun.Kind.IncendiaryGrenade ? $"+{added} incendiary grenade{(added > 1 ? "s" : "")}"
-                 : $"+{added} {gun.displayName} ammo");
-        Destroy(gameObject);
+                 : $"+{added} {gun.displayName} ammo" + (amount > 0 ? " (case full)" : ""));
+        if (amount <= 0) Destroy(gameObject);
+        else waitForLeave = true;
     }
 
     static void PlayPickup(Sfx.Pickup what)
@@ -290,7 +305,7 @@ public class RE4AmmoBox : MonoBehaviour
         Sfx.Play2D(bank.Next());
     }
 
-    static void ShowNotice(string text)
+    public static void ShowNotice(string text)
     {
         notice = text;
         noticeUntil = Time.time + 2f;
@@ -301,6 +316,7 @@ public class RE4AmmoBox : MonoBehaviour
     {
         void OnGUI()
         {
+            GUI.depth = -95; // readable over the case screen too
             float left = noticeUntil - Time.time;
             if (left <= 0f || string.IsNullOrEmpty(notice)) return;
             if (noticeStyle == null)

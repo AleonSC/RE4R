@@ -30,7 +30,7 @@ public class RE4PauseMenu : MonoBehaviour
         "Sprint (+ back = quick turn)", "Jump / climb / vault", "Crouch / dodge / slide", "Dash",
         "Aim", "Fire / knife slash (knife equipped)", "Reload", "Knife guard / parry", "Melee kick", "Grappling hook",
         "Pistol", "Shotgun", "Sniper rifle", "Knife", "TMP", "Bolt thrower", "Rocket launcher", "Grenade", "Flash grenade", "Incendiary grenade", "Magnum", "Semi-auto rifle",
-        "Flashlight",
+        "Flashlight", "Open case (inventory)", "Interact / take weapon",
     };
 
     void Update()
@@ -51,6 +51,7 @@ public class RE4PauseMenu : MonoBehaviour
         }
 
         if (!GameInput.EscapePressed) return;
+        if (RE4Inventory.IsOpen || RE4Inventory.ClosedFrame == Time.frameCount) return; // Esc closes the case first
         if (!IsPaused) Pause();
         else if (page == Page.Controls) page = Page.Main;
         else Resume();
@@ -64,7 +65,7 @@ public class RE4PauseMenu : MonoBehaviour
 
     void OnApplicationFocus(bool focus)
     {
-        if (!focus && !IsPaused && Application.isPlaying) Pause();
+        if (!focus && !IsPaused && !RE4Inventory.IsOpen && Application.isPlaying) Pause();
     }
 
     void OnDisable()

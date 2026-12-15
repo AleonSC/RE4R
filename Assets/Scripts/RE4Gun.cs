@@ -118,6 +118,23 @@ public class RE4Gun : MonoBehaviour
     public bool useMines = false;
 
     public int Ammo { get; private set; }
+    [Tooltip("In the player's case. Throwables are owned while any are left (see IsOwned).")]
+    public bool owned = true;
+    /// <summary>Can be equipped: the weapon is in the case (throwables: at least one left).</summary>
+    public bool IsOwned => IsThrowable ? Ammo + reserveAmmo > 0 : owned;
+
+    /// <summary>What the case holds for this gun: spare rounds (throwables: all of them, the one in hand too), or mine bolts.</summary>
+    public int CaseCount(bool mines) => mines ? mineReserve : IsThrowable ? Ammo + reserveAmmo : reserveAmmo;
+
+    /// <summary>Inverse of CaseCount, used when the case drops or discards items.</summary>
+    public void SetCaseCount(bool mines, int value)
+    {
+        value = Mathf.Max(0, value);
+        if (mines) mineReserve = value;
+        else if (!IsThrowable) reserveAmmo = value;
+        else if (value >= Ammo) reserveAmmo = value - Ammo;
+        else { Ammo = value; reserveAmmo = 0; }
+    }
     public bool IsReloading { get; private set; }
     public bool IsScoped => hasScope && initialized && enabled && aimBlend > 0.95f;
     public float Spread => spread;
@@ -931,6 +948,8 @@ public class RE4Gun : MonoBehaviour
         }
 
         UpdateReload();
+        // Grenades put in the case while the hand was empty: take one out.
+        if (IsThrowable && Ammo == 0 && !IsReloading && reserveAmmo > 0 && Time.time >= nextFire) StartReload();
 
         // Pump after a shotgun shot
         if (pumpPending && Time.time >= lastShot + fireInterval * 0.35f)
@@ -975,6 +994,8 @@ public class RE4Gun : MonoBehaviour
     /// <summary>Bolt thrower: picked-up bolts go back in the quiver. False when the quiver is full.</summary>
     public bool AddBolts(int n)
     {
+        n = Mathf.Min(n, RE4Inventory.RoomFor(this, false));
+        if (n <= 0) { RE4Inventory.NoRoom(); return false; }
         if (reserveAmmo >= maxReserveBolts) return false;
         reserveAmmo = Mathf.Min(reserveAmmo + n, maxReserveBolts);
         pickupFlash = 1.2f;
@@ -1388,7 +1409,7 @@ public class RE4Gun : MonoBehaviour
         string L(GameAction a) => KeyBindings.Label(a);
         string move = L(GameAction.MoveForward) + L(GameAction.MoveLeft) + L(GameAction.MoveBack) + L(GameAction.MoveRight);
         return $"{move} move · {L(GameAction.Sprint)} sprint · {L(GameAction.MoveBack)}+{L(GameAction.Sprint)} quick turn · {L(GameAction.Reload)} reload · " +
-               $"{L(GameAction.Weapon1)}/{L(GameAction.Weapon2)}/{L(GameAction.Weapon3)}/{L(GameAction.Weapon5)}/{L(GameAction.Weapon6)}/{L(GameAction.Weapon7)}/{L(GameAction.Weapon8)}/{L(GameAction.Weapon9)}/{L(GameAction.Weapon10)}/{L(GameAction.Weapon11)}/{L(GameAction.Weapon12)}/{L(GameAction.Weapon4)} or wheel switch weapon ({L(GameAction.Weapon5)} = TMP, {L(GameAction.Weapon6)} = bolt thrower, {L(GameAction.Weapon7)} = rocket launcher, {L(GameAction.Weapon8)} = grenade, {L(GameAction.Weapon9)} = flash grenade, {L(GameAction.Weapon10)} = incendiary, {L(GameAction.Weapon11)} = magnum, {L(GameAction.Weapon12)} = rifle, {L(GameAction.Weapon4)} = knife) · {L(GameAction.Crouch)} crouch (tap = dodge) · {L(GameAction.Dash)} dash · Esc pause / controls\n" +
+               $"{L(GameAction.Weapon1)}/{L(GameAction.Weapon2)}/{L(GameAction.Weapon3)}/{L(GameAction.Weapon5)}/{L(GameAction.Weapon6)}/{L(GameAction.Weapon7)}/{L(GameAction.Weapon8)}/{L(GameAction.Weapon9)}/{L(GameAction.Weapon10)}/{L(GameAction.Weapon11)}/{L(GameAction.Weapon12)}/{L(GameAction.Weapon4)} or wheel switch weapon ({L(GameAction.Weapon5)} = TMP, {L(GameAction.Weapon6)} = bolt thrower, {L(GameAction.Weapon7)} = rocket launcher, {L(GameAction.Weapon8)} = grenade, {L(GameAction.Weapon9)} = flash grenade, {L(GameAction.Weapon10)} = incendiary, {L(GameAction.Weapon11)} = magnum, {L(GameAction.Weapon12)} = rifle, {L(GameAction.Weapon4)} = knife) · {L(GameAction.Crouch)} crouch (tap = dodge) · {L(GameAction.Dash)} dash · {L(GameAction.Inventory)} case · {L(GameAction.Interact)} take weapon · Esc pause / controls\n" +
                $"Gun: {L(GameAction.Aim)} aim + {L(GameAction.Fire)} fire (hold for TMP) · Knife: {L(GameAction.Fire)} slash · {L(GameAction.Guard)} guard/parry (any weapon; tap right before a hit = perfect) · {L(GameAction.Melee)} melee kick\n" +
                $"PARKOUR: {L(GameAction.Jump)} jump / climb / vault · hold {L(GameAction.Jump)} in air to grab ledges · run along a wall to wall-run, {L(GameAction.Jump)} to wall-jump · " +
                $"{L(GameAction.Crouch)} while sprinting = slide · {L(GameAction.Crouch)} before landing = safety roll · hold {L(GameAction.Grapple)} = grappling hook (green marker = in range)";

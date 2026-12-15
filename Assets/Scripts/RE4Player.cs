@@ -180,7 +180,7 @@ public class RE4Player : MonoBehaviour
 
         JustLockedCursor = false;
         // Esc opens the pause menu (RE4PauseMenu). If the mouse got freed some other way, a click recaptures it.
-        if (!RE4PauseMenu.IsPaused && !InputLocked && GameInput.ClickPressed) { LockCursor(true); JustLockedCursor = true; }
+        if (!RE4PauseMenu.IsPaused && !RE4Inventory.IsOpen && !InputLocked && GameInput.ClickPressed) { LockCursor(true); JustLockedCursor = true; }
         DamageFlash = Mathf.MoveTowards(DamageFlash, 0f, dt * 2f);
 
         Vector2 move = InputLocked && !ActionLocked ? GameInput.Move : Vector2.zero;

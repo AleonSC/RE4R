@@ -1752,6 +1752,7 @@ public static class Sfx
             ui.playOnAwake = false;
             ui.spatialBlend = 0f;
             ui.priority = 24;
+            ui.ignoreListenerPause = true; // UI sounds still play in the (paused) case screen
         }
         ui.PlayOneShot(clip, volume);
     }
