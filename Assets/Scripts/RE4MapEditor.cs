@@ -90,7 +90,9 @@ public class RE4MapEditor : MonoBehaviour
     readonly List<Placed> placed = new List<Placed>();
     readonly Dictionary<GameObject, Placed> byGo = new Dictionary<GameObject, Placed>();
     Brush brush = new Brush { shape = 0, color = 0, size = Vector3.one, rot = Vector3.zero };
-    bool alignToSurface = true, gridSnap, localAxes;
+    bool alignToSurface = true, gridSnap, localAxes, objectSnap = true;
+    const float ObjectSnapDist = 0.3f;              // how close an edge / face must be to snap to another built mesh
+    readonly List<Placed> snapTargets = new List<Placed>(); // what the ghost / drag snapped to this frame (outlined)
 
     bool building, panelOpen, moving;
     Placed selected;
@@ -219,6 +221,7 @@ public class RE4MapEditor : MonoBehaviour
         if (GameInput.KeyDown(KeyCode.LeftBracket)) brush.size = ClampSize(brush.size / 1.15f);
         if (GameInput.KeyDown(KeyCode.X)) { alignToSurface = !alignToSurface; Notice(alignToSurface ? "Align to surface ON" : "Align to surface OFF"); }
         if (GameInput.KeyDown(KeyCode.N)) { gridSnap = !gridSnap; Notice(gridSnap ? "Grid snap ON (0.5 m)" : "Grid snap OFF"); }
+        if (GameInput.KeyDown(KeyCode.O)) { objectSnap = !objectSnap; Notice(objectSnap ? "Snap to built meshes ON" : "Snap to built meshes OFF"); }
         if (selected != null && (GameInput.KeyDown(KeyCode.Delete) || GameInput.KeyDown(KeyCode.Backspace))) DeleteSelected();
 
         UpdateGhost(true);
@@ -304,12 +307,37 @@ public class RE4MapEditor : MonoBehaviour
         Mesh mesh = meshes[brush.shape];
         Vector3 n = hit.normal;
         Quaternion baseRot = alignToSurface ? Quaternion.FromToRotation(Vector3.up, n) : Quaternion.identity;
+
+        // On a flat face of a built mesh, line up with that mesh's axes (so its edges can snap).
+        if (objectSnap && byGo.TryGetValue(hit.collider.gameObject, out Placed onto))
+        {
+            Quaternion tr = onto.go.transform.rotation;
+            Vector3 ln = Quaternion.Inverse(tr) * n;
+            int ax = Dominant(ln);
+            if (Mathf.Abs(ln[ax]) > 0.98f)
+            {
+                Vector3 faceAxis = Vector3.zero;
+                faceAxis[ax] = Mathf.Sign(ln[ax]);
+                baseRot = alignToSurface ? tr * Quaternion.FromToRotation(Vector3.up, faceAxis) : tr;
+            }
+        }
+
         Quaternion rot = baseRot * Quaternion.Euler(brush.rot);
         Vector3 scale = ScaleFor(brush.shape, brush.size);
 
         Vector3 pos = hit.point;
         if (gridSnap) pos = SnapAcross(pos, n);
         pos += n * SupportDistance(brush.shape, scale, rot, n);
+
+        snapTargets.Clear();
+        if (objectSnap)
+        {
+            // Snap along the surface only; the axis facing the surface stays in contact.
+            var allow = new bool[3];
+            int contact = Dominant(Quaternion.Inverse(rot) * n);
+            for (int k = 0; k < 3; k++) allow[k] = k != contact;
+            pos = SnapToObjects(pos, rot, brush.shape, scale, null, allow);
+        }
 
         ghost.SetActive(true);
         ghostMf.sharedMesh = mesh;
@@ -319,6 +347,80 @@ public class RE4MapEditor : MonoBehaviour
         float pulse = 0.38f + 0.08f * Mathf.Sin(Time.unscaledTime * 5f);
         ghostMat.color = new Color(Mathf.Lerp(c.r, 0.4f, 0.35f), Mathf.Lerp(c.g, 0.9f, 0.35f), Mathf.Lerp(c.b, 1f, 0.35f), pulse);
         ghostValid = true;
+    }
+
+    static int Dominant(Vector3 v)
+    {
+        Vector3 a = new Vector3(Mathf.Abs(v.x), Mathf.Abs(v.y), Mathf.Abs(v.z));
+        return a.x > a.y ? (a.x > a.z ? 0 : 2) : (a.y > a.z ? 1 : 2);
+    }
+
+    /// <summary>Is `rot` the frame's rotation give or take 90° turns (so their boxes line up)?</summary>
+    static bool AxisAligned(Quaternion frame, Quaternion rot)
+    {
+        Quaternion rel = Quaternion.Inverse(frame) * rot;
+        for (int i = 0; i < 3; i++)
+        {
+            Vector3 e = Vector3.zero;
+            e[i] = 1f;
+            Vector3 v = rel * e;
+            if (Mathf.Abs(v[Dominant(v)]) < 0.995f) return false;
+        }
+        return true;
+    }
+
+    /// <summary>Box of a mesh in the frame's coordinates.</summary>
+    static void FrameBox(Quaternion invFrame, int shape, Vector3 pos, Quaternion rot, Vector3 scale, out Vector3 min, out Vector3 max)
+    {
+        Bounds b = meshes[shape].bounds;
+        min = Vector3.positiveInfinity;
+        max = Vector3.negativeInfinity;
+        for (int i = 0; i < 8; i++)
+        {
+            Vector3 c = b.center + Vector3.Scale(b.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+            Vector3 f = invFrame * (rot * Vector3.Scale(c, scale) + pos);
+            min = Vector3.Min(min, f);
+            max = Vector3.Max(max, f);
+        }
+    }
+
+    /// <summary>
+    /// Pull a mesh (at pos / rot / scale) onto nearby built meshes that line up with it: on each allowed axis of
+    /// its own frame, an edge or face within ObjectSnapDist goes flush against, level with, or centred on theirs.
+    /// </summary>
+    Vector3 SnapToObjects(Vector3 pos, Quaternion rot, int shape, Vector3 scale, Placed exclude, bool[] allow)
+    {
+        Quaternion inv = Quaternion.Inverse(rot);
+        FrameBox(inv, shape, pos, rot, scale, out Vector3 gMin, out Vector3 gMax);
+        Vector3 best = Vector3.one * float.MaxValue;
+        var bestP = new Placed[3];
+        float T = ObjectSnapDist;
+        foreach (var p in placed)
+        {
+            if (p == exclude || !p.go) continue;
+            Transform t = p.go.transform;
+            if (!AxisAligned(rot, t.rotation)) continue;
+            FrameBox(inv, p.shape, t.position, t.rotation, t.localScale, out Vector3 tMin, out Vector3 tMax);
+            bool near = true;
+            for (int k = 0; k < 3; k++) if (gMin[k] > tMax[k] + T || gMax[k] < tMin[k] - T) { near = false; break; }
+            if (!near) continue;
+            for (int k = 0; k < 3; k++)
+            {
+                if (!allow[k]) continue;
+                float c0 = tMax[k] - gMin[k], c1 = tMin[k] - gMax[k], c2 = tMin[k] - gMin[k], c3 = tMax[k] - gMax[k];
+                float c4 = (tMin[k] + tMax[k] - gMin[k] - gMax[k]) * 0.5f;
+                foreach (float d in new[] { c0, c1, c2, c3, c4 })
+                    if (Mathf.Abs(d) < T && Mathf.Abs(d) < Mathf.Abs(best[k])) { best[k] = d; bestP[k] = p; }
+            }
+        }
+        Vector3 delta = Vector3.zero;
+        for (int k = 0; k < 3; k++)
+            if (bestP[k] != null)
+            {
+                delta[k] = best[k];
+                if (!snapTargets.Contains(bestP[k])) snapTargets.Add(bestP[k]);
+            }
+        return pos + rot * delta;
     }
 
     /// <summary>Snap the two axes that run along the surface; the axis facing the normal stays flush.</summary>
@@ -648,7 +750,22 @@ public class RE4MapEditor : MonoBehaviour
             {
                 float d = Mathf.Clamp(t - dragT0, -200f, 200f);
                 if (gridSnap) d = Mathf.Round(d / MoveSnap) * MoveSnap;
-                selected.go.transform.position = dragStartPos + dragAxisDir * d;
+                Vector3 np = dragStartPos + dragAxisDir * d;
+                snapTargets.Clear();
+                Transform st = selected.go.transform;
+                if (objectSnap)
+                {
+                    // Snap only along the dragged axis (when it's one of the mesh's own axes).
+                    Vector3 la = Quaternion.Inverse(st.rotation) * dragAxisDir;
+                    int k = Dominant(la);
+                    if (Mathf.Abs(la[k]) > 0.995f)
+                    {
+                        var allow = new bool[3];
+                        allow[k] = true;
+                        np = SnapToObjects(np, st.rotation, selected.shape, st.localScale, selected, allow);
+                    }
+                }
+                st.position = np;
             }
             return;
         }
@@ -727,6 +844,7 @@ public class RE4MapEditor : MonoBehaviour
 
     void EndDrag()
     {
+        snapTargets.Clear();
         if (dragAxis >= 6 && selected != null && selected.go) Apply(selected);
         dragAxis = -1;
         CommitEdit();
@@ -843,6 +961,8 @@ public class RE4MapEditor : MonoBehaviour
         GUI.depth = -80;
         InitStyles();
 
+        bool showSnaps = (!moving && ghostValid) || (moving && dragAxis >= 0 && dragAxis < 3);
+        if (showSnaps) foreach (var p in snapTargets) if (p.go && p != selected) DrawBox(p, new Color(0.3f, 0.9f, 1f, 0.85f));
         if (selected != null && selected.go) DrawSelection();
         if (moving && selected != null) DrawGizmo();
 
@@ -862,17 +982,17 @@ public class RE4MapEditor : MonoBehaviour
     void DrawHud()
     {
         string help = moving
-            ? "<b>MOVE / ROTATE / SCALE</b>  —  arrows move · rings rotate · small boxes scale (centre box = all) · N snaps  ·  click another built mesh to switch  ·  L local/world axes  ·  Del delete  ·  Ctrl+Z / Y undo / redo  ·  M / RMB / Enter / Esc done"
+            ? "<b>MOVE / ROTATE / SCALE</b>  —  arrows move · rings rotate · small boxes scale (centre box = all) · N grid / O object snap  ·  click another built mesh to switch  ·  L local/world axes  ·  Del delete  ·  Ctrl+Z / Y undo / redo  ·  M / RMB / Enter / Esc done"
             : panelOpen
             ? "<b>BUILD MENU</b>  —  B / Esc close"
-            : "<b>MAP EDITOR</b>  —  LMB place  ·  RMB select / deselect  ·  Wheel / 1-0 mesh  ·  Q / Z rotate  ·  [ ] size  ·  X align to surface  ·  N grid snap  ·  B build menu  ·  M move selected  ·  Del delete  ·  Ctrl+Z / Ctrl+Y undo / redo";
+            : "<b>MAP EDITOR</b>  —  LMB place  ·  RMB select / deselect  ·  Wheel / 1-0 mesh  ·  Q / Z rotate  ·  [ ] size  ·  X align to surface  ·  N grid snap  ·  O snap to built meshes  ·  B build menu  ·  M move selected  ·  Del delete  ·  Ctrl+Z / Ctrl+Y undo / redo";
         GUI.color = new Color(0f, 0f, 0f, 0.55f);
         GUI.DrawTexture(new Rect(10, 8, Screen.width - 20, 26), Texture2D.whiteTexture);
         GUI.color = Color.white;
         GUI.Label(new Rect(16, 10, Screen.width - 30, 24), help, hudStyle);
 
         string state = $"Mesh: <b>{shapeNames[brush.shape]}</b>   Size {brush.size.x:0.##} × {brush.size.y:0.##} × {brush.size.z:0.##} m   Rot {brush.rot.y:0}°" +
-                       $"   Align {(alignToSurface ? "ON" : "off")}   Grid {(gridSnap ? "ON" : "off")}   Axes {(localAxes ? "local" : "world")}   Built: {placed.Count}";
+                       $"   Align {(alignToSurface ? "ON" : "off")}   Grid {(gridSnap ? "ON" : "off")}   Object snap {(objectSnap ? "ON" : "off")}   Axes {(localAxes ? "local" : "world")}   Built: {placed.Count}";
         GUI.Label(new Rect(16, 36, Screen.width - 30, 24), state, hudStyle);
         if (Time.unscaledTime < noticeUntil) GUI.Label(new Rect(16, 58, 600, 24), $"<color=#ffc040>{notice}</color>", hudStyle);
 
@@ -887,17 +1007,18 @@ public class RE4MapEditor : MonoBehaviour
         }
     }
 
-    void DrawSelection()
+    void DrawSelection() => DrawBox(selected, new Color(1f, 0.85f, 0.2f, 0.9f));
+
+    void DrawBox(Placed p, Color col)
     {
-        Transform t = selected.go.transform;
-        Bounds b = meshes[selected.shape].bounds;
+        Transform t = p.go.transform;
+        Bounds b = meshes[p.shape].bounds;
         var c = new Vector3[8];
         for (int i = 0; i < 8; i++)
         {
             Vector3 l = b.center + Vector3.Scale(b.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
             c[i] = t.TransformPoint(l);
         }
-        Color col = new Color(1f, 0.85f, 0.2f, 0.9f);
         int[] e = { 0, 1, 2, 3, 4, 5, 6, 7, 0, 2, 1, 3, 4, 6, 5, 7, 0, 4, 1, 5, 2, 6, 3, 7 };
         for (int i = 0; i < e.Length; i += 2)
             if (ToGui(c[e[i]], out Vector2 a) && ToGui(c[e[i + 1]], out Vector2 bb)) Line(a, bb, col, 2f);
@@ -1002,6 +1123,7 @@ public class RE4MapEditor : MonoBehaviour
         GUILayout.Label("PLACEMENT", headStyle);
         alignToSurface = GUILayout.Toggle(alignToSurface, "  Align to surface (stand on walls / slopes)");
         gridSnap = GUILayout.Toggle(gridSnap, "  Grid snap (0.5 m place, 0.25 m move)");
+        objectSnap = GUILayout.Toggle(objectSnap, "  Snap to built meshes (edges / faces / centres, O)");
         localAxes = GUILayout.Toggle(localAxes, "  Move along the mesh's own axes (local)");
 
         // ---- selection ----

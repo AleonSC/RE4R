@@ -67,6 +67,7 @@ Defaults listed; every key except Esc can be rebound.
 | Q / Z | Rotate 15° |
 | [ / ] | Smaller / bigger |
 | X | Align to surface on/off |
+| O | Snap to built meshes on/off (default on): a mesh you place or drag along an arrow lines its edges / faces / centre up with nearby built meshes that face the same way (within 0.3 m; snapped-to meshes outline in cyan). Aiming at a flat face of a built mesh turns the ghost to match it |
 | N | Grid snap on/off (0.5 m place, 0.25 m move, 15° rotation sliders) |
 | B | Build menu: mesh, size X/Y/Z, rotation, colour, and the same for the selected mesh (resizing / reshaping it keeps its bottom in place) (duplicate, delete, change shape) |
 | M | Move / rotate / scale selected: drag the X / Y / Z arrows to move, the rings to rotate, the small boxes to stretch along the mesh's own X / Y / Z, or the centre box to scale evenly; the bottom stays where it is, so it grows upward from the floor (grid snap: 0.25 m / 15° / 0.25 m sizes; L = local / world axes; M, RMB, Enter or Esc = done) |
