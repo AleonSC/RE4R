@@ -107,10 +107,14 @@ public class RE4MapEditor : MonoBehaviour
     bool ghostValid;
 
     // axis drag
-    // Gizmo handles: 0-2 = X/Y/Z move arrows, 3-5 = X/Y/Z rotation rings.
+    // Gizmo handles: 0-2 = X/Y/Z move arrows, 3-5 = X/Y/Z rotation rings,
+    // 6-8 = X/Y/Z scale boxes (always the mesh's own axes), 9 = uniform scale (centre box).
     int hoverAxis = -1, dragAxis = -1;
     Vector3 dragStartPos, dragAxisDir, dragV0;
     Quaternion dragStartRot;
+    Vector3 dragStartSize;
+    const float ScaleHandle = 0.5f; // scale box distance relative to the arrow length (on the negative side)
+    const int UniformHandle = 9;
     float dragT0, dragAngle;
     bool dragPlanar;
     Vector2 dragMouse0;
@@ -562,6 +566,12 @@ public class RE4MapEditor : MonoBehaviour
         return i == 0 ? Vector3.right : i == 1 ? Vector3.up : Vector3.forward;
     }
 
+    Vector3 LocalAxis(int i)
+    {
+        Transform t = selected.go.transform;
+        return i == 0 ? t.right : i == 1 ? t.up : t.forward;
+    }
+
     float GizmoLength(Vector3 origin) => Mathf.Max(0.4f, Vector3.Distance(player.Cam.transform.position, origin) * 0.16f);
 
     void UpdateMove()
@@ -571,6 +581,28 @@ public class RE4MapEditor : MonoBehaviour
         Ray ray = player.Cam.ScreenPointToRay(mouse);
         Vector3 o = selected.go.transform.position;
 
+        if (dragAxis >= 6)
+        {
+            if (!GameInput.KeyHeld(KeyCode.Mouse0)) { EndDrag(); return; }
+            Vector3 size = dragStartSize;
+            if (dragAxis == UniformHandle)
+            {
+                // drag up / right = bigger
+                float f = Mathf.Exp(((mouse.x - dragMouse0.x) + (mouse.y - dragMouse0.y)) * 0.006f);
+                if (gridSnap) f = Mathf.Max(0.1f, Mathf.Round(f * 10f) / 10f);
+                size *= f;
+            }
+            else if (AxisParam(ray, dragStartPos, dragAxisDir, out float t))
+            {
+                int i = dragAxis - 6;
+                float v = dragStartSize[i] * Mathf.Max(t, 0f) / dragT0;
+                if (gridSnap) v = Mathf.Round(v / MoveSnap) * MoveSnap;
+                size[i] = v;
+            }
+            selected.size = ClampSize(size);
+            selected.go.transform.localScale = ScaleFor(selected.shape, selected.size); // collider re-cooked on release
+            return;
+        }
         if (dragAxis >= 3)
         {
             if (!GameInput.KeyHeld(KeyCode.Mouse0)) { EndDrag(); return; }
@@ -616,10 +648,27 @@ public class RE4MapEditor : MonoBehaviour
                 if (px < bestPx) { bestPx = px; hoverAxis = 3 + i; }
             }
         }
+        const float box = 11f;
+        for (int i = 0; i < 3; i++)
+            if (ToGui(o - LocalAxis(i) * len * ScaleHandle, out Vector2 sb) && Mathf.Abs(m.x - sb.x) < box && Mathf.Abs(m.y - sb.y) < box) hoverAxis = 6 + i;
+        if (ToGui(o, out Vector2 cb) && Mathf.Abs(m.x - cb.x) < box && Mathf.Abs(m.y - cb.y) < box) hoverAxis = UniformHandle;
 
         if (GameInput.KeyDown(KeyCode.Mouse0))
         {
-            if (hoverAxis >= 3)
+            if (hoverAxis >= 6)
+            {
+                dragAxis = hoverAxis;
+                dragStartSize = selected.size;
+                dragStartPos = o;
+                dragMouse0 = mouse;
+                if (dragAxis != UniformHandle)
+                {
+                    dragAxisDir = -LocalAxis(dragAxis - 6); // the box sits on the negative side: drag outwards = bigger
+                    if (!AxisParam(ray, o, dragAxisDir, out dragT0) || dragT0 < 1e-3f) dragAxis = -1;
+                }
+                if (dragAxis >= 0) BeginEdit(selected, "resize");
+            }
+            else if (hoverAxis >= 3)
             {
                 dragAxis = hoverAxis;
                 dragAxisDir = AxisDir(dragAxis - 3);
@@ -651,6 +700,7 @@ public class RE4MapEditor : MonoBehaviour
 
     void EndDrag()
     {
+        if (dragAxis >= 6 && selected != null && selected.go) Apply(selected);
         dragAxis = -1;
         CommitEdit();
         Physics.SyncTransforms();
@@ -785,7 +835,7 @@ public class RE4MapEditor : MonoBehaviour
     void DrawHud()
     {
         string help = moving
-            ? "<b>MOVE / ROTATE</b>  —  drag an arrow to move, a ring to rotate (N snaps 0.25 m / 15°)  ·  click another built mesh to switch  ·  L local/world axes  ·  Del delete  ·  Ctrl+Z / Y undo / redo  ·  M / RMB / Enter / Esc done"
+            ? "<b>MOVE / ROTATE / SCALE</b>  —  arrows move · rings rotate · small boxes scale (centre box = all) · N snaps  ·  click another built mesh to switch  ·  L local/world axes  ·  Del delete  ·  Ctrl+Z / Y undo / redo  ·  M / RMB / Enter / Esc done"
             : panelOpen
             ? "<b>BUILD MENU</b>  —  B / Esc close"
             : "<b>MAP EDITOR</b>  —  LMB place  ·  RMB select / deselect  ·  Wheel / 1-0 mesh  ·  Q / Z rotate  ·  [ ] size  ·  X align to surface  ·  N grid snap  ·  B build menu  ·  M move selected  ·  Del delete  ·  Ctrl+Z / Ctrl+Y undo / redo";
@@ -863,8 +913,28 @@ public class RE4MapEditor : MonoBehaviour
             GUI.Label(new Rect(b.x - 9, b.y - 10, 18, 20), names[i], chipOnStyle);
             GUI.color = Color.white;
         }
-        Fill(a.x - 4, a.y - 4, 8, 8, Color.white);
-        if (dragAxis >= 3)
+        // scale boxes on the negative side of the mesh's own axes
+        for (int i = 0; i < 3; i++)
+        {
+            if (dragAxis >= 0 && dragAxis != 6 + i) continue;
+            if (!ToGui(o - LocalAxis(i) * len * ScaleHandle, out Vector2 b)) continue;
+            bool hot = dragAxis == 6 + i || (dragAxis < 0 && hoverAxis == 6 + i);
+            Color c = hot ? Color.Lerp(cols[i], Color.white, 0.5f) : cols[i];
+            Line(a, b, new Color(c.r, c.g, c.b, 0.6f), 2f);
+            Fill(b.x - 7, b.y - 7, 14, 14, Color.black);
+            Fill(b.x - 5, b.y - 5, 10, 10, c);
+        }
+        bool uniHot = dragAxis == UniformHandle || (dragAxis < 0 && hoverAxis == UniformHandle);
+        float us = uniHot ? 9f : 7f;
+        Fill(a.x - us - 1, a.y - us - 1, us * 2 + 2, us * 2 + 2, Color.black);
+        Fill(a.x - us, a.y - us, us * 2, us * 2, uniHot ? new Color(1f, 0.85f, 0.3f) : Color.white);
+        if (dragAxis >= 6)
+        {
+            Vector3 sz = selected.size;
+            string which = dragAxis == UniformHandle ? "Scale" : $"Scale {names[dragAxis - 6]}";
+            GUI.Label(new Rect(a.x + 14, a.y + 10, 320, 22), $"<b>{which}</b> {sz.x:0.00} × {sz.y:0.00} × {sz.z:0.00} m", hudStyle);
+        }
+        else if (dragAxis >= 3)
             GUI.Label(new Rect(a.x + 14, a.y + 10, 260, 22), $"<b>Rotate {names[dragAxis - 3]}</b> {dragAngle:+0.#;-0.#}°", hudStyle);
         else if (dragAxis >= 0)
         {
@@ -922,7 +992,7 @@ public class RE4MapEditor : MonoBehaviour
             if (nc != selected.color) { BeginEdit(selected, "recolour"); selected.color = nc; Apply(selected); MarkDirty(); }
             int nshape = selected.shape;
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("Move / rotate (M)", btnOnStyle, GUILayout.Height(30))) BeginMove();
+            if (GUILayout.Button("Move / rotate / scale (M)", btnOnStyle, GUILayout.Height(30))) BeginMove();
             if (GUILayout.Button("Duplicate", btnStyle, GUILayout.Height(30))) Duplicate();
             GUILayout.EndHorizontal();
             GUILayout.BeginHorizontal();
