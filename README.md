@@ -170,7 +170,7 @@ Use the city's roofs, alleys, fire escapes and containers.
 - **Slide:** C/Ctrl while sprinting. Space during a slide to slide-jump.
 - **Landing:** falls over ~9 m/s are a hard landing (slowdown); over ~14 m/s also hurt. Press **C just before landing** for a **safety roll** that cancels both and sends you off with a burst of run speed (eases off over ~1.5 s while you keep pushing forward) — try it off a 12 m tenement roof.
 - **Grappling hook (hold E):** a green marker appears when the crosshair is on a surface within 28 m that's above you. The rope reels you in, then you swing; steer with WASD. Let go of E to fly off with your momentum, or press Space to jump off with a boost. Rooftops, the water tower, the lantern and the crane all work; the boundary walls don't. Hook a street lamp anywhere on its pole to zip up and stand on its cap, or hook its arm / lamp head to swing out over the road.
-- Enemies can't hit you on a rooftop.
+- Rooftops aren't automatically safe: zombies climb the interior stairs (and cross the footbridges) to reach any roof those connect to. Roofs with no stairs — tenements, the market hall, the clock tower — are still out of reach, and they wait below.
 
 ## Knife & parry
 - Villagers walk up, raise their arms (glowing orange), then swing. Body shots won't interrupt the windup.
@@ -209,7 +209,7 @@ Spawn more with `RE4Target.CreateZombie(position, yaw, variant)`; `variant` chan
 - **Hearing**: every gunshot pulls in zombies within 45 m (70 m for the sniper) to investigate; sprinting near them is heard too. Hurting one always gives you away.
 - **Memory**: lose them and they keep hunting for ~7 s, then walk to where they last saw you, search around, and eventually give up and loiter there. Unaware zombies shuffle around their spot.
 - **Horde calls**: when one spots you it groans, and unaware zombies within 14 m come to look.
-- **Pathfinding**: they route around buildings and through doorways (`ZombieNav`: a 0.5 m grid of the city scanned at startup, plus a shared flow field toward you). Up on a roof, they crowd the street below and stare up.
+- **Pathfinding**: they route around buildings, through doorways and up stairs (`ZombieNav`: a multi-level 0.5 m grid of the city scanned at startup — every floor, stair ramp and roof with standing room, joined where you could step between them — plus a shared flow field toward you). On a roof with stairs up to it, they come up after you; on one without, they crowd the street below and stare up.
 - **Tactics**: only 2 attack at once; the rest hover at arm's length and circle, so they **surround** you instead of queueing. In the open they **flank**, curving in from your sides.
 - **Aim dodge**: aim at a walker's head from 5–30 m and it may juke sideways (sprinters don't bother).
 - The endless spawner's horde always knows where you are. Tuning: `RE4Target` (Senses / Tactics), `RE4Target.MaxAttackers`.

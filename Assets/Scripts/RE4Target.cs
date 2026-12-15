@@ -665,7 +665,10 @@ public class RE4Target : MonoBehaviour
 
         if (Mind == Awareness.Alert)
         {
-            bool reachable = ZombieNav.PlayerReachable(player.transform.position) && SameLevel();
+            // routable: there's a way to walk to the player (up the stairs, if they're on a roof that has them);
+            // reachable: they're right here on our level, close enough to go straight for them.
+            bool routable = ZombieNav.CanReachPlayer(pos);
+            bool reachable = routable && SameLevel();
             bool direct = seesPlayer && dist < 9f && reachable;
             bool atGoal = false;
             if (direct)
@@ -685,7 +688,7 @@ public class RE4Target : MonoBehaviour
                 if (dir == Vector3.zero && !atGoal) dir = toP.normalized; // no grid yet / off-grid: head straight over
             }
 
-            if (!reachable && (atGoal || dist < 4f))
+            if (!routable && (atGoal || dist < 4f))
             {
                 // you're up on a roof: crowd underneath, shuffle about and look up at you
                 dir = Quaternion.Euler(0f, 90f * circleSign, 0f) * toP.normalized * 0.3f;
