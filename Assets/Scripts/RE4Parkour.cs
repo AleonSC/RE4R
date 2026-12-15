@@ -520,9 +520,8 @@ public class RE4Parkour : MonoBehaviour
             bool wantClimb = jumpHeld && !wallClimbUsed && move.y > 0.5f && vy > -3f;
             if (wantClimb && GameInput.Sprint && TryStartWallClimb(ref vy)) return Control.NoGravity;
 
-            // Shift in the air: open the glider (after the wall-run checks, so Shift at a wall still runs on / up it;
-            // not with S held, which is the quick turn).
-            if (GameInput.SprintPressed && move.y > -0.5f && now - lastGrounded > 0.25f && CanDeployGlider())
+            // Shift in the air: open the glider (after the wall-run checks, so Shift at a wall still runs on / up it).
+            if (GameInput.SprintPressed && now - lastGrounded > 0.25f && CanDeployGlider())
             {
                 StartGlide(planarVel);
                 return Control.NoGravity;

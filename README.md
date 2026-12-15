@@ -13,7 +13,7 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 |---|---|
 | WASD | Move |
 | Shift | Sprint |
-| S + Shift | 180° quick turn |
+| Q Q (double-tap) | 180° quick turn |
 | RMB (hold) | Aim (slow walk, zoom, laser) |
 | LMB | Fire (only while aiming; hold for the TMP) |
 | R | Reload (bolt thrower, loaded: swap bolt / mine bolt) |
@@ -136,6 +136,7 @@ Defaults listed; every key except Esc can be rebound.
 
 ## Dash (RE3R-style)
 - **Q** bursts ~2.6 m in your movement direction (backwards with no input). Can't aim mid-dash; 0.6 s cooldown.
+- **Double-tap Q** (within 0.3 s) for a 180° quick turn; the second tap cuts the dash short.
 - **Perfect dodge:** if an attack (any kind, even a grab) lands within 0.2 s of starting the dash, it misses, time slows, and your reticle snaps to full focus for 1.5 s — line up the counter-headshot.
 - A mistimed dash only helps if it carries you out of reach.
 

@@ -3,7 +3,7 @@ using UnityEngine;
 /// <summary>
 /// First-person controller tuned to feel like RE4 Remake:
 /// deliberate walk speed, sprint, heavy slow-down while aiming,
-/// lower look sensitivity while aiming, FOV zoom, and a 180° quick turn (S + Shift).
+/// lower look sensitivity while aiming, FOV zoom, and a 180° quick turn (double-tap dash).
 /// </summary>
 [RequireComponent(typeof(CharacterController))]
 public class RE4Player : MonoBehaviour
@@ -49,8 +49,10 @@ public class RE4Player : MonoBehaviour
     public float perfectDodgeSlowMo = 0.6f;
     public float perfectFocusTime = 1.5f;
 
-    [Header("Quick Turn (S + Shift)")]
+    [Header("Quick Turn (double-tap dash)")]
     public float quickTurnTime = 0.3f;
+    [Tooltip("Second dash press within this long of the first = quick turn (cancels the dash).")]
+    public float quickTurnDoubleTap = 0.3f;
 
     public Camera Cam { get; private set; }
     public Transform CamPivot { get; private set; }
@@ -100,7 +102,7 @@ public class RE4Player : MonoBehaviour
     float bobT;
     Vector3 camBase;
     float kickPitch, kickYaw;
-    float qtLeft, qtRate;
+    float qtLeft, qtRate, lastDashTap = -10f;
     Vector3 spawnPos;
     float deathMsgUntil, dodgeMsgUntil, invulnUntil;
     string dodgeMsg = "DODGED";
@@ -186,12 +188,17 @@ public class RE4Player : MonoBehaviour
         Vector2 move = InputLocked && !ActionLocked ? GameInput.Move : Vector2.zero;
         Vector2 look = InputLocked ? GameInput.Look : Vector2.zero;
 
-        // Quick turn: hold back + tap sprint (not while aiming)
-        if (qtLeft <= 0f && InputLocked && !AimBlocked && !GameInput.Aim && GameInput.SprintPressed && move.y < -0.5f)
+        // Quick turn: double-tap dash (not while aiming). The first tap still dashes; the second cancels it.
+        bool dashTap = InputLocked && GameInput.DashPressed;
+        if (dashTap && qtLeft <= 0f && !AimBlocked && !GameInput.Aim && Time.time - lastDashTap <= quickTurnDoubleTap)
         {
             qtLeft = quickTurnTime;
             qtRate = 180f / quickTurnTime;
+            if (IsDashing) dashStart = Time.time - dashTime; // end the dash now; its cooldown runs from here
+            dashTap = false;
+            lastDashTap = -10f;
         }
+        else if (dashTap) lastDashTap = Time.time;
 
         // Crouch: hold. A fresh press is also a short dodge (ducks lower + leans).
         bool canCrouch = InputLocked && !ActionLocked && qtLeft <= 0f;
@@ -210,7 +217,7 @@ public class RE4Player : MonoBehaviour
 
         // Dash: quick burst in the input direction (backwards with no input).
         if (InputLocked && !ActionLocked && qtLeft <= 0f && !IsDashing && Time.time >= dashStart + dashTime + dashCooldown
-            && GameInput.DashPressed)
+            && dashTap)
         {
             Vector2 d = move.sqrMagnitude > 0.01f ? move.normalized : new Vector2(0f, -1f);
             dashDir = transform.right * d.x + transform.forward * d.y;
