@@ -90,8 +90,13 @@ public class RE4Player : MonoBehaviour
     [System.NonSerialized] public float AimFovOverride;
     [System.NonSerialized] public float AimMoveMultiplier = 1f;
     [System.NonSerialized] public Vector2 ViewSway;
-    // Set by RE4MapEditor while build mode is on (no aiming; RMB selects).
+    // Set by RE4MapEditor while build mode is on (no aiming; RMB selects; no damage).
     [System.NonSerialized] public bool BuildMode;
+    // Build mode fly camera: noclip, WASD along the view, Space up, C down, Shift fast.
+    [System.NonSerialized] public bool BuildFly;
+    public float flySpeed = 8f, flyFastSpeed = 22f;
+    bool flying;
+    Vector3 flyVel;
     public RE4Knife Knife { get; private set; }
     public RE4Parkour Parkour { get; private set; }
     public bool IsGrounded => cc.enabled && cc.isGrounded;
@@ -280,6 +285,35 @@ public class RE4Player : MonoBehaviour
         cc.height = IsCrouching ? 1.2f : 1.8f;
         cc.center = new Vector3(0f, cc.height * 0.5f, 0f);
 
+        // ---- Build mode fly camera ----
+        if (BuildFly != flying)
+        {
+            flying = BuildFly;
+            flyVel = Vector3.zero;
+            planarVel = Vector3.zero;
+            vy = 0f;
+            if (flying) { if (Parkour) Parkour.enabled = false; cc.enabled = false; } // parkour's reset turns the controller back on, so it goes first
+            else { cc.enabled = true; if (Parkour) Parkour.enabled = true; }
+        }
+        if (flying)
+        {
+            bool ctrlHeld = GameInput.KeyHeld(KeyCode.LeftControl) || GameInput.KeyHeld(KeyCode.RightControl)
+                         || GameInput.KeyHeld(KeyCode.LeftCommand) || GameInput.KeyHeld(KeyCode.RightCommand);
+            float upDown = 0f;
+            if (InputLocked && !ctrlHeld) // Ctrl is for the editor's shortcuts (Ctrl+Z / C / V ...)
+                upDown = (GameInput.Jump ? 1f : 0f) - (GameInput.CrouchRaw ? 1f : 0f);
+            Vector3 fwd = Cam.transform.forward, right = Cam.transform.right;
+            Vector3 dir = Vector3.ClampMagnitude(fwd * move.y + right * move.x + Vector3.up * upDown, 1f);
+            float fs = InputLocked && GameInput.Sprint ? flyFastSpeed : flySpeed;
+            flyVel = Vector3.Lerp(flyVel, dir * fs, 1f - Mathf.Exp(-10f * dt));
+            transform.position += flyVel * dt;
+            MoveFactor = 0f;
+            IsSprinting = false;
+            Cam.transform.localPosition = Vector3.Lerp(Cam.transform.localPosition, camBase, 1f - Mathf.Exp(-15f * dt));
+            Cam.fieldOfView = Mathf.Lerp(Cam.fieldOfView, hipFov, 1f - Mathf.Exp(-fovSharpness * dt));
+            return;
+        }
+
         // ---- Move ----
         float speed = IsAiming ? aimMoveSpeed : (IsSprinting ? runSpeed : walkSpeed);
         if (!IsAiming && !IsSprinting && (move.y < -0.1f || Mathf.Abs(move.y) < 0.1f && move.x != 0f))
@@ -338,6 +372,7 @@ public class RE4Player : MonoBehaviour
     /// </summary>
     public AttackResult ReceiveAttack(RE4Target attacker, int damage, bool blockable = true, bool dodgeable = false)
     {
+        if (BuildMode) return AttackResult.Dodged; // nothing hurts you while building
         // Perfect dodge: any attack landing right after a dash starts misses.
         if (Time.time - dashStart <= perfectDodgeWindow)
         {
@@ -375,7 +410,7 @@ public class RE4Player : MonoBehaviour
     /// <summary>Raw damage (enemy hits, fall damage). Respawns at the start on death.</summary>
     public void TakeDamage(int damage)
     {
-        if (damage <= 0) return;
+        if (damage <= 0 || BuildMode) return;
         Health -= damage;
         DamageFlash = 1f;
         if (Time.time - lastGrunt > 0.35f) { lastGrunt = Time.time; hurtSrc.PlayOneShot(gruntSfx.Next()); }

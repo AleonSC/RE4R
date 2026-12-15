@@ -814,7 +814,7 @@ public class RE4Inventory : MonoBehaviour
 
     void DrawPrompt()
     {
-        if (!prompt || !player || !player.InputLocked || RE4PauseMenu.IsPaused) return;
+        if (!prompt || !player || !player.InputLocked || player.BuildMode || RE4PauseMenu.IsPaused) return;
         var g = GunOf(prompt.kind);
         string text = $"[{KeyBindings.Label(GameAction.Interact)}]  Take {(g ? g.displayName : prompt.kind.ToString())}";
         var r = new Rect(0f, Screen.height * 0.62f, Screen.width, 30f);

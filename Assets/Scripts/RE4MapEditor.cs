@@ -99,7 +99,7 @@ public class RE4MapEditor : MonoBehaviour
     readonly List<Placed> placed = new List<Placed>();
     readonly Dictionary<GameObject, Placed> byGo = new Dictionary<GameObject, Placed>();
     Brush brush = new Brush { shape = 0, color = 0, size = Vector3.one, rot = Vector3.zero };
-    bool alignToSurface = true, gridSnap, localAxes, objectSnap = true;
+    bool alignToSurface = true, gridSnap, localAxes, objectSnap = true, flyMode = true;
     const float ObjectSnapDist = 0.3f;              // how close an edge / face must be to snap to another built mesh
     readonly List<Placed> snapTargets = new List<Placed>(); // what the ghost / drag snapped to this frame (outlined)
 
@@ -169,7 +169,8 @@ public class RE4MapEditor : MonoBehaviour
     void SetBuilding(bool on)
     {
         building = on;
-        if (player) player.BuildMode = on;
+        GameInput.Suppressed = on; // no shooting, kicking, grappling, dodging, case, interact... while building
+        if (player) { player.BuildMode = on; player.BuildFly = on && flyMode; }
         var sw = Switcher;
         if (sw) sw.Holstered = on;
         if (!on)
@@ -225,7 +226,7 @@ public class RE4MapEditor : MonoBehaviour
         // ---- free-look build controls ----
         for (int i = 0; i < ShapeCount; i++)
             if (GameInput.KeyDown(i == 9 ? KeyCode.Alpha0 : KeyCode.Alpha1 + i)) { brush.shape = i; StopPaste(); }
-        float wheel = GameInput.Scroll;
+        float wheel = GameInput.RawScroll;
         if (wheel > 0.01f) { brush.shape = (brush.shape + ShapeCount - 1) % ShapeCount; StopPaste(); }
         else if (wheel < -0.01f) { brush.shape = (brush.shape + 1) % ShapeCount; StopPaste(); }
 
@@ -245,6 +246,7 @@ public class RE4MapEditor : MonoBehaviour
         }
         if (GameInput.KeyDown(KeyCode.X) && !ctrl) { alignToSurface = !alignToSurface; Notice(alignToSurface ? "Align to surface ON" : "Align to surface OFF"); }
         if (GameInput.KeyDown(KeyCode.N)) { gridSnap = !gridSnap; Notice(gridSnap ? "Grid snap ON (0.5 m)" : "Grid snap OFF"); }
+        if (GameInput.KeyDown(KeyCode.F)) SetFly(!flyMode);
         if (GameInput.KeyDown(KeyCode.O)) { objectSnap = !objectSnap; Notice(objectSnap ? "Snap to built meshes ON" : "Snap to built meshes OFF"); }
         if (selected != null && (GameInput.KeyDown(KeyCode.Delete) || GameInput.KeyDown(KeyCode.Backspace))) DeleteSelected();
 
@@ -584,6 +586,13 @@ public class RE4MapEditor : MonoBehaviour
         Record(false, p);
         if (moving) ClosePanelAndMove();
         MarkDirty();
+    }
+
+    void SetFly(bool on)
+    {
+        flyMode = on;
+        if (player) player.BuildFly = building && on;
+        Notice(on ? "Fly ON (Space up, C down, Shift fast, through walls)" : "Fly OFF (walk; Space jumps)");
     }
 
     void Copy(bool cut)
@@ -1072,7 +1081,7 @@ public class RE4MapEditor : MonoBehaviour
             ? "<b>MOVE / ROTATE / SCALE</b>  —  arrows move · rings rotate · small boxes scale (centre box = all) · N grid / O object snap  ·  click another built mesh to switch  ·  L local/world axes  ·  Del delete  ·  Ctrl+Z / Y undo / redo  ·  M / RMB / Enter / Esc done"
             : panelOpen
             ? "<b>BUILD MENU</b>  —  B / Esc close"
-            : "<b>MAP EDITOR</b>  —  LMB place  ·  RMB select / deselect  ·  Wheel / 1-0 mesh  ·  Q / Z rotate  ·  [ ] size  ·  X align to surface  ·  N grid snap  ·  O snap to built meshes  ·  B build menu  ·  M move selected  ·  Del delete  ·  Ctrl+Z / Ctrl+Y undo / redo  ·  Ctrl+C / X / V copy / cut / paste";
+            : "<b>MAP EDITOR</b>  —  WASD + Space / C fly (F walk)  ·  LMB place  ·  RMB select / deselect  ·  Wheel / 1-0 mesh  ·  Q / Z rotate  ·  [ ] size  ·  X align to surface  ·  N grid snap  ·  O snap to built meshes  ·  B build menu  ·  M move selected  ·  Del delete  ·  Ctrl+Z / Ctrl+Y undo / redo  ·  Ctrl+C / X / V copy / cut / paste";
         GUI.color = new Color(0f, 0f, 0f, 0.55f);
         GUI.DrawTexture(new Rect(10, 8, Screen.width - 20, 26), Texture2D.whiteTexture);
         GUI.color = Color.white;
@@ -1081,7 +1090,7 @@ public class RE4MapEditor : MonoBehaviour
         string state = (pasting
                            ? $"<color=#7fe0ff><b>PASTE {shapeNames[clip.shape]}</b></color>   Size {clip.size.x:0.##} × {clip.size.y:0.##} × {clip.size.z:0.##} m   Turn {pasteYaw:0}°"
                            : $"Mesh: <b>{shapeNames[brush.shape]}</b>   Size {brush.size.x:0.##} × {brush.size.y:0.##} × {brush.size.z:0.##} m   Rot {brush.rot.y:0}°") +
-                       $"   Align {(alignToSurface ? "ON" : "off")}   Grid {(gridSnap ? "ON" : "off")}   Object snap {(objectSnap ? "ON" : "off")}   Axes {(localAxes ? "local" : "world")}   Built: {placed.Count}";
+                       $"   Align {(alignToSurface ? "ON" : "off")}   Grid {(gridSnap ? "ON" : "off")}   Object snap {(objectSnap ? "ON" : "off")}   Axes {(localAxes ? "local" : "world")}   {(flyMode ? "Flying" : "Walking")}   Built: {placed.Count}";
         GUI.Label(new Rect(16, 36, Screen.width - 30, 24), state, hudStyle);
         if (Time.unscaledTime < noticeUntil) GUI.Label(new Rect(16, 58, 600, 24), $"<color=#ffc040>{notice}</color>", hudStyle);
 
@@ -1213,6 +1222,8 @@ public class RE4MapEditor : MonoBehaviour
         alignToSurface = GUILayout.Toggle(alignToSurface, "  Align to surface (stand on walls / slopes)");
         gridSnap = GUILayout.Toggle(gridSnap, "  Grid snap (0.5 m place, 0.25 m move)");
         objectSnap = GUILayout.Toggle(objectSnap, "  Snap to built meshes (edges / faces / centres, O)");
+        bool fly = GUILayout.Toggle(flyMode, "  Fly (noclip: Space up, C down, Shift fast, F)");
+        if (fly != flyMode) SetFly(fly);
         localAxes = GUILayout.Toggle(localAxes, "  Move along the mesh's own axes (local)");
 
         // ---- selection ----

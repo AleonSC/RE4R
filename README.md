@@ -55,7 +55,8 @@ Defaults listed; every key except Esc can be rebound.
 - Street lamps cast a small pool under the head; interior lamps light a few metres. Muzzle flashes and glowing zombie eyes show in the dark.
 
 ## Map editor (build mode)
-- Turn on in **Esc → Controls → GAME → Map editor** (saved). Weapons are holstered while it's on; movement / parkour still work.
+- Turn on in **Esc → Controls → GAME → Map editor** (saved). While it's on, weapons are holstered and every gameplay action is off (fire, aim, reload, guard, kick, grapple, crouch / dodge, dash, case, interact, weapon keys), and nothing can hurt you. The flashlight still works.
+- **Fly** (default): noclip camera — WASD along where you look, Space up, C down, Shift fast. **F** switches to walking (Space jumps / parkour) and back.
 - **Ghost placement**: a see-through copy of the mesh follows the crosshair and sits flush on any surface (floors, walls, roofs, other built meshes).
 - **Meshes**: Cube, Sphere, Cylinder, Capsule, Wedge, Pyramid, Cone, Stairs, Hex prism, Arch.
 
