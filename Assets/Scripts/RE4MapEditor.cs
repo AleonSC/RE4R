@@ -59,6 +59,13 @@ public class RE4MapEditor : MonoBehaviour
         public Vector3 size;
     }
 
+    /// <summary>One undoable step: meshes that were added (place / duplicate) or removed (delete / clear all).
+    /// Removed meshes are only hidden, so undo / redo just shows or hides them.</summary>
+    class Step { public bool added; public List<Placed> items; }
+    const int MaxUndo = 200;
+    readonly List<Step> undo = new List<Step>();
+    readonly List<Step> redo = new List<Step>();
+
     struct Brush { public int shape, color; public Vector3 size, rot; }
 
     const float GridStep = 0.5f, MoveSnap = 0.25f, RotStep = 15f, MinSize = 0.05f, MaxSize = 40f, Reach = 80f;
@@ -155,6 +162,15 @@ public class RE4MapEditor : MonoBehaviour
             return;
         }
 
+        bool ctrl = GameInput.KeyHeld(KeyCode.LeftControl) || GameInput.KeyHeld(KeyCode.RightControl)
+                 || GameInput.KeyHeld(KeyCode.LeftCommand) || GameInput.KeyHeld(KeyCode.RightCommand);
+        bool shift = GameInput.KeyHeld(KeyCode.LeftShift) || GameInput.KeyHeld(KeyCode.RightShift);
+        if (ctrl && dragAxis < 0)
+        {
+            if (GameInput.KeyDown(KeyCode.Y) || (shift && GameInput.KeyDown(KeyCode.Z))) Redo();
+            else if (GameInput.KeyDown(KeyCode.Z)) Undo();
+        }
+
         if (moving) { UpdateMove(); UpdateGhost(false); return; }
 
         if (GameInput.KeyDown(KeyCode.B)) { if (panelOpen) ClosePanelAndMove(); else OpenPanel(); }
@@ -172,7 +188,7 @@ public class RE4MapEditor : MonoBehaviour
         else if (wheel < -0.01f) brush.shape = (brush.shape + 1) % ShapeCount;
 
         if (GameInput.KeyDown(KeyCode.Q)) brush.rot.y = Wrap(brush.rot.y - RotStep);
-        if (GameInput.KeyDown(KeyCode.Z)) brush.rot.y = Wrap(brush.rot.y + RotStep);
+        if (GameInput.KeyDown(KeyCode.Z) && !ctrl) brush.rot.y = Wrap(brush.rot.y + RotStep);
         if (GameInput.KeyDown(KeyCode.RightBracket)) brush.size = ClampSize(brush.size * 1.15f);
         if (GameInput.KeyDown(KeyCode.LeftBracket)) brush.size = ClampSize(brush.size / 1.15f);
         if (GameInput.KeyDown(KeyCode.X)) { alignToSurface = !alignToSurface; Notice(alignToSurface ? "Align to surface ON" : "Align to surface OFF"); }
@@ -304,6 +320,7 @@ public class RE4MapEditor : MonoBehaviour
     {
         var p = Spawn(brush.shape, brush.color, brush.size, ghost.transform.position, ghost.transform.rotation);
         selected = p;
+        Record(true, p);
         Physics.SyncTransforms();
         MarkDirty();
     }
@@ -361,10 +378,9 @@ public class RE4MapEditor : MonoBehaviour
     void DeleteSelected()
     {
         if (selected == null) return;
-        placed.Remove(selected);
-        byGo.Remove(selected.go);
-        Destroy(selected.go);
-        selected = null;
+        var p = selected;
+        SetPresent(p, false);
+        Record(false, p);
         if (moving) ClosePanelAndMove();
         MarkDirty();
     }
@@ -375,19 +391,77 @@ public class RE4MapEditor : MonoBehaviour
         var t = selected.go.transform;
         Vector3 off = (localAxes ? t.right : Vector3.right) * Mathf.Max(0.5f, selected.size.x);
         selected = Spawn(selected.shape, selected.color, selected.size, t.position + off, t.rotation);
+        Record(true, selected);
         Physics.SyncTransforms();
         MarkDirty();
     }
 
     void ClearAll()
     {
-        foreach (var p in placed) if (p.go) Destroy(p.go);
-        placed.Clear();
-        byGo.Clear();
-        selected = null;
+        if (placed.Count == 0) return;
+        var all = new List<Placed>(placed);
+        foreach (var p in all) SetPresent(p, false);
+        Record(false, all.ToArray());
         if (moving) ClosePanelAndMove();
         MarkDirty();
     }
+
+    /// <summary>Show a mesh in the map (and the save) or take it out (hidden, kept for undo / redo).</summary>
+    void SetPresent(Placed p, bool present)
+    {
+        if (!p.go) return;
+        p.go.SetActive(present);
+        if (present) { if (!placed.Contains(p)) placed.Add(p); byGo[p.go] = p; }
+        else { placed.Remove(p); byGo.Remove(p.go); if (selected == p) selected = null; }
+    }
+
+    void Record(bool added, params Placed[] items)
+    {
+        // A new edit drops the redo history; meshes that only lived there (undone placements) are gone for good.
+        foreach (var st in redo) if (st.added) foreach (var p in st.items) if (p.go && !placed.Contains(p)) Destroy(p.go);
+        redo.Clear();
+        undo.Add(new Step { added = added, items = new List<Placed>(items) });
+        if (undo.Count > MaxUndo)
+        {
+            var old = undo[0];
+            undo.RemoveAt(0);
+            if (!old.added) foreach (var p in old.items) if (p.go && !placed.Contains(p)) Destroy(p.go); // deletion can't be undone any more
+        }
+    }
+
+    void Undo()
+    {
+        if (undo.Count == 0) { Notice("Nothing to undo"); return; }
+        var st = undo[undo.Count - 1];
+        undo.RemoveAt(undo.Count - 1);
+        foreach (var p in st.items) SetPresent(p, !st.added);
+        redo.Add(st);
+        AfterHistory(st, !st.added);
+        Notice($"Undo {Describe(st)}");
+    }
+
+    void Redo()
+    {
+        if (redo.Count == 0) { Notice("Nothing to redo"); return; }
+        var st = redo[redo.Count - 1];
+        redo.RemoveAt(redo.Count - 1);
+        foreach (var p in st.items) SetPresent(p, st.added);
+        undo.Add(st);
+        AfterHistory(st, st.added);
+        Notice($"Redo {Describe(st)}");
+    }
+
+    void AfterHistory(Step st, bool nowPresent)
+    {
+        if (nowPresent && st.items.Count == 1) selected = st.items[0];
+        if (moving && (selected == null || !selected.go || !selected.go.activeSelf)) ClosePanelAndMove();
+        Physics.SyncTransforms();
+        MarkDirty();
+    }
+
+    static string Describe(Step st) =>
+        st.items.Count == 1 ? $"{(st.added ? "place" : "delete")}: {shapeNames[st.items[0].shape]}"
+                            : $"{(st.added ? "place" : "delete")}: {st.items.Count} meshes";
 
     static Vector3 ScaleFor(int shape, Vector3 size)
     {
@@ -581,10 +655,10 @@ public class RE4MapEditor : MonoBehaviour
     void DrawHud()
     {
         string help = moving
-            ? "<b>MOVE ON AXIS</b>  —  drag an arrow  ·  click another built mesh to switch  ·  L local/world axes  ·  N grid snap  ·  Del delete  ·  M / RMB / Enter / Esc done"
+            ? "<b>MOVE ON AXIS</b>  —  drag an arrow  ·  click another built mesh to switch  ·  L local/world axes  ·  N grid snap  ·  Del delete  ·  Ctrl+Z / Y undo / redo  ·  M / RMB / Enter / Esc done"
             : panelOpen
             ? "<b>BUILD MENU</b>  —  B / Esc close"
-            : "<b>MAP EDITOR</b>  —  LMB place  ·  RMB select / deselect  ·  Wheel / 1-0 mesh  ·  Q / Z rotate  ·  [ ] size  ·  X align to surface  ·  N grid snap  ·  B build menu  ·  M move selected  ·  Del delete";
+            : "<b>MAP EDITOR</b>  —  LMB place  ·  RMB select / deselect  ·  Wheel / 1-0 mesh  ·  Q / Z rotate  ·  [ ] size  ·  X align to surface  ·  N grid snap  ·  B build menu  ·  M move selected  ·  Del delete  ·  Ctrl+Z / Ctrl+Y undo / redo";
         GUI.color = new Color(0f, 0f, 0f, 0.55f);
         GUI.DrawTexture(new Rect(10, 8, Screen.width - 20, 26), Texture2D.whiteTexture);
         GUI.color = Color.white;
@@ -721,6 +795,13 @@ public class RE4MapEditor : MonoBehaviour
         // ---- map ----
         GUILayout.Space(8);
         GUILayout.Label($"MAP  ({placed.Count} built, saved automatically)", headStyle);
+        GUILayout.BeginHorizontal();
+        GUI.enabled = undo.Count > 0;
+        if (GUILayout.Button($"Undo ({undo.Count})  Ctrl+Z", btnStyle, GUILayout.Height(28))) Undo();
+        GUI.enabled = redo.Count > 0;
+        if (GUILayout.Button($"Redo ({redo.Count})  Ctrl+Y", btnStyle, GUILayout.Height(28))) Redo();
+        GUI.enabled = true;
+        GUILayout.EndHorizontal();
         GUILayout.BeginHorizontal();
         if (GUILayout.Button("Save now", btnStyle, GUILayout.Height(28))) { Save(); Notice("Saved"); }
         if (GUILayout.Button(confirmClear ? "Click again to clear ALL" : "Clear all built", confirmClear ? btnOnStyle : btnStyle, GUILayout.Height(28)))

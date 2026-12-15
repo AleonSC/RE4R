@@ -71,6 +71,7 @@ Defaults listed; every key except Esc can be rebound.
 | B | Build menu: mesh, size X/Y/Z, rotation, colour, and the same for the selected mesh (duplicate, delete, change shape) |
 | M | Move selected on axis: drag the X / Y / Z arrows with the mouse (L = local / world axes; M, RMB, Enter or Esc = done) |
 | Del / Backspace | Delete selected |
+| Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) | Undo / redo placing and deleting (also buttons in the build menu; covers duplicate and clear all; 200 steps) |
 
 - The game freezes while the build menu or axis move is open.
 - Built meshes are solid (mesh colliders), saved to `persistentDataPath/RE4R_map_edits.json` automatically and loaded on start. **Clear all built** in the build menu removes them.
