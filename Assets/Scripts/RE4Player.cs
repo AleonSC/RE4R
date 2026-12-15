@@ -257,8 +257,8 @@ public class RE4Player : MonoBehaviour
             float dp = (Time.time - dashStart) / dashTime;
             roll += Mathf.Sin(dp * Mathf.PI) * 8f * -dashRollSide;
         }
-        if (Parkour) roll += Parkour.CameraRoll;
-        float pitchFx = Parkour ? Parkour.CameraPitch : 0f;
+        if (Parkour) roll += Parkour.CameraRoll + Parkour.ShakeRoll;
+        float pitchFx = Parkour ? Parkour.CameraPitch + Parkour.ShakePitch : 0f;
         CamPivot.localRotation = Quaternion.Euler(pitch - kickPitch + ViewSway.y + pitchFx, kickYaw + ViewSway.x, roll);
 
         float eye = IsDodging ? dodgeEyeHeight : (IsCrouching ? crouchEyeHeight : eyeHeight);
@@ -309,6 +309,7 @@ public class RE4Player : MonoBehaviour
         Cam.transform.localPosition = Vector3.Lerp(Cam.transform.localPosition, camBase + bob, 1f - Mathf.Exp(-15f * dt));
 
         float targetFov = IsAiming ? (AimFovOverride > 0f ? AimFovOverride : aimFov) : (IsSprinting || IsDashing ? sprintFov : hipFov);
+        if (Parkour && !IsAiming) targetFov += Parkour.FovKick;
         Cam.fieldOfView = Mathf.Lerp(Cam.fieldOfView, targetFov, 1f - Mathf.Exp(-fovSharpness * dt));
     }
 

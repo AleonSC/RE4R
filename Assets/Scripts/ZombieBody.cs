@@ -278,6 +278,40 @@ public class ZombieBody : MonoBehaviour
     // ------------------------------------------------------------------ drop kick: live ragdoll, then get up
 
     float ragdolledAt;
+
+    // Get-up blend: the bones start where the ragdoll left them and ease into the animated pose.
+    const float GetUpBlendTime = 0.5f;
+    float getUpBlendStart = -10f;
+    Vector3 gbHipsPos;
+    Quaternion gbHipsRot;
+    Transform[] gbBones;
+    Quaternion[] gbLocal;
+
+    void CaptureRagdollPose()
+    {
+        if (gbBones == null)
+        {
+            gbBones = new[] { rig.spine, rig.neck, rig.head, rig.shA, rig.elA, rig.shB, rig.elB,
+                              rig.hipA, rig.kneeA, rig.ankleA, rig.hipB, rig.kneeB, rig.ankleB };
+            gbLocal = new Quaternion[gbBones.Length];
+        }
+        gbHipsPos = rig.hips.position;
+        gbHipsRot = rig.hips.rotation;
+        for (int i = 0; i < gbBones.Length; i++) gbLocal[i] = gbBones[i].localRotation;
+        getUpBlendStart = Time.time;
+    }
+
+    /// <summary>After Apply: pull the shown pose back toward where the ragdoll lay, fading out.</summary>
+    void BlendFromRagdoll()
+    {
+        float u = (Time.time - getUpBlendStart) / GetUpBlendTime;
+        if (u >= 1f || gbBones == null) return;
+        float w = 1f - Ease(u); // weight of the ragdoll pose
+        rig.hips.SetPositionAndRotation(Vector3.Lerp(rig.hips.position, gbHipsPos, w),
+                                        Quaternion.Slerp(rig.hips.rotation, gbHipsRot, w));
+        for (int i = 0; i < gbBones.Length; i++)
+            gbBones[i].localRotation = Quaternion.Slerp(gbBones[i].localRotation, gbLocal[i], w);
+    }
     /// <summary>How long into the knockdown (FallPose) the zombie is when it starts getting up off its back.</summary>
     const float GetUpFrom = 1.2f;
 
@@ -285,7 +319,14 @@ public class ZombieBody : MonoBehaviour
     {
         FallSound();
         ragdolledAt = Time.time;
-        ragdoll.Activate(moveVel * 0.3f + launch, Flat(launch) * 70f, ragdoll.Chest, PlayerCollider());
+        if (target.LastHitSweep)
+        {
+            // Slide tackle: feet swept out along the slide, upper body pitches over the other way.
+            Vector3 f = Flat(launch);
+            ragdoll.Activate(moveVel * 0.2f + Vector3.up * 1.2f, f * 45f, ragdoll.Hips, PlayerCollider());
+            ragdoll.Chest.AddForce(-f * 25f + Vector3.down * 10f, ForceMode.Impulse);
+        }
+        else ragdoll.Activate(moveVel * 0.3f + launch, Flat(launch) * 70f, ragdoll.Chest, PlayerCollider());
         glow.enabled = false;
     }
 
@@ -304,6 +345,7 @@ public class ZombieBody : MonoBehaviour
         Vector3 hips = ragdoll.Hips.position;
         Vector3 d = Flat(ragdoll.Head.position - hips);
         if (d == Vector3.zero) d = -transform.forward;
+        CaptureRagdollPose(); // before Deactivate puts the bones back in their rest positions
         ragdoll.Deactivate();
         target.EndRagdoll(hips - d * 0.6f, -d, Mathf.Max(0.5f, target.knockdownTime - GetUpFrom));
 
@@ -667,6 +709,7 @@ public class ZombieBody : MonoBehaviour
 
         Spring(dt);
         Apply(a);
+        BlendFromRagdoll();
         Telegraph();
     }
 

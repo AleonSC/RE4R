@@ -85,6 +85,7 @@ public static class RE4CityBlock
         BuildMarketHall();
         BuildShops();
         BuildConstructionSite();
+        BuildRooftopRoutes();
         BuildOuterRing();
         BuildBoundaryWalls();
         SpawnEnemies();
@@ -821,6 +822,24 @@ public static class RE4CityBlock
         // Detail: these colliders stay as they are; the site draws detailed versions over them
         RE4ConstructionSite.Build(containers, mast, jib, fences);
         RE4Plaques.Place("F", true, 79.84f, false, 98.4f, 0.4f);              // on the south fence
+    }
+
+    // ------------------------------------------------------------------ Ziplines and swing bars
+
+    /// <summary>
+    /// Fast ways between the roofs: three ziplines (tower → hall, B3 → hall, warehouse → shop E4) and
+    /// scaffold swing bars over the tenement gaps and from shop E3 up onto the market hall.
+    /// </summary>
+    static void BuildRooftopRoutes()
+    {
+        // (Posts stand near the roof edges, so a rider's feet clear the edge they leave over.)
+        RE4Zipline.Create(P(24f, 24f, 23.4f), P(52f, 46f, 8f));       // clock tower roof → market hall roof
+        RE4Zipline.Create(P(86.5f, 27f, 12f), P(76f, 42f, 8f));       // B3 roof → hall roof (NE)
+        RE4Zipline.Create(P(104f, 49.5f, 10f), P(72f, 73f, 6f));      // warehouse roof → shop E4 roof
+
+        RE4Bar.Create(P(52f, 17f, 14.2f), P(52f, 21f, 14.2f), 0f);    // over the B1 / B2 gap
+        RE4Bar.Create(P(77.5f, 14f, 14.2f), P(77.5f, 18f, 14.2f), 0f); // over the B2 / B3 gap
+        RE4Bar.Create(P(48f, 65f, 8f), P(54f, 65f, 8f), 0f);          // shop E3 roof → swing up onto the hall
     }
 
     // ------------------------------------------------------------------ Zombies (beats 1–4)

@@ -16,9 +16,15 @@ using UnityEngine;
 ///   that way (back eject). Crouch lets go.
 /// - Wall run: hold Shift + forward and jump at a wall (anything short of head-on). Space = wall jump off it
 ///   (which chains into another wall run while Shift is still held).
+/// - Vault over zombies: run at a standing zombie and press Space to spring off its shoulders over its head,
+///   knocking it down behind you.
 /// - Drop kick: F while sprinting. Leap feet-first; zombies you hit fly off as ragdolls (and get back up
 ///   where they land, unless it killed them). You land on your back and spring up.
-/// - Slide: crouch while sprinting.
+/// - Ziplines (<see cref="RE4Zipline"/>): jump at the cable to grab it; you ride it the way you're looking,
+///   faster downhill. Space jumps off with your speed, crouch drops; you let go by yourself at the end.
+/// - Swing bars (<see cref="RE4Bar"/>): jump at the bar to grab it and swing round it (W pumps); Space lets go
+///   and flings you forward and up. Crouch drops.
+/// - Slide: crouch while sprinting. Sliding into zombies sweeps their legs: they topple over as ragdolls.
 /// - Landing: big falls cause a hard landing (slowdown) or damage. Press crouch just before
 ///   touching down for a safety roll that cancels both.
 /// - Grappling hook (E while looking at a surface in range):
@@ -54,6 +60,11 @@ public class RE4Parkour : MonoBehaviour
     public float maxVaultDepth = 1.4f;
     public float vaultMinSpeed = 2.5f;
     public float vaultTime = 0.45f;
+
+    [Header("Vault Over Zombies")]
+    public float zombieVaultRange = 2.2f;
+    public float zombieVaultLandDistance = 1.4f;
+    public float zombieVaultTime = 0.55f;
 
     [Header("Vault Launch")]
     public float vaultLaunchSpeed = 19f;
@@ -107,10 +118,27 @@ public class RE4Parkour : MonoBehaviour
     [Tooltip("Time on your back after landing before you can move again.")]
     public float dropKickRecover = 0.35f;
 
+    [Header("Zipline")]
+    [Tooltip("Hands are this far above your feet on the cable / bar.")]
+    public float zipHandHeight = 2f;
+    public float zipGrabRadius = 0.9f;
+    public float zipBaseSpeed = 9f, zipMaxSpeed = 18f, zipMinSpeed = 5f;
+    [Tooltip("Extra speed per unit of downhill slope.")]
+    public float zipSlopeSpeed = 30f;
+    public float zipAccel = 8f;
+
+    [Header("Swing Bar")]
+    public float barGrabRadius = 0.75f;
+    [Tooltip("Bar to feet while hanging (the pendulum's length).")]
+    public float barRadius = 1.9f;
+    public float barPump = 2.5f;
+    public float barLaunchSpeed = 9f, barLaunchUp = 8f;
+
     [Header("Slide")]
     public float slideSpeed = 8.5f;
     public float slideEndSpeed = 3f;
     public float slideTime = 0.9f;
+    public int slideTackleDamage = 1;
 
     [Header("Grappling Hook")]
     public float hookRange = 28f;
@@ -163,7 +191,7 @@ public class RE4Parkour : MonoBehaviour
     [Tooltip("Run speed coming out of a safety roll; eases back to normal over rollBoostTime.")]
     public float rollBoostSpeed = 9f, rollBoostTime = 1.5f;
 
-    public enum Move { None, Climbing, Vaulting, WallRunning, Sliding, Rolling, Grappling, Gliding, Hanging, WallClimbing, DropKicking }
+    public enum Move { None, Climbing, Vaulting, WallRunning, Sliding, Rolling, Grappling, Gliding, Hanging, WallClimbing, DropKicking, Ziplining, Swinging }
     public enum Control { Normal, NoGravity, Override }
 
     public Move State { get; private set; }
@@ -173,11 +201,17 @@ public class RE4Parkour : MonoBehaviour
     public float CameraPitch { get; private set; }
     public float CameraRoll { get; private set; }
     public float EyeOffset { get; private set; }
+    /// <summary>Extra field of view (degrees): kicks on launches and hits, plus a widening at high speed.</summary>
+    public float FovKick => fovKick + speedFov;
+    /// <summary>Camera shake (degrees of pitch / roll), added on top of everything else.</summary>
+    public float ShakePitch { get; private set; }
+    public float ShakeRoll { get; private set; }
     public bool HookTargetValid { get; private set; }
 
     // ---- For the climbing body visuals (RE4ClimbBody) ----
     /// <summary>Hands are on the scenery (hanging, mantling, vaulting): the weapon is stowed.</summary>
-    public bool HandsBusy => State == Move.Hanging || State == Move.Climbing || State == Move.Vaulting;
+    public bool HandsBusy => State == Move.Hanging || State == Move.Climbing || State == Move.Vaulting
+                             || State == Move.Ziplining || State == Move.Swinging;
     /// <summary>The lip the hands are on (or heading for, mid-hop), at the hold's top height.</summary>
     public Vector3 GripPoint => holdPoint;
     /// <summary>Into the wall at the grip.</summary>
@@ -224,6 +258,16 @@ public class RE4Parkour : MonoBehaviour
     float launchStart, vaultEndedAt = -10f;
     bool launching;
 
+    // Zipline
+    RE4Zipline zip;
+    float zipS, zipSign, zipSpeed, zipRegrabAt;
+    Transform trolley;
+
+    // Swing bar
+    RE4Bar bar;
+    Vector3 barPoint, barDir;
+    float barAngle, barOmega, barStart;
+
     // Drop kick
     Vector3 dkVel;
     float dkStart, dkLandedAt;
@@ -256,6 +300,7 @@ public class RE4Parkour : MonoBehaviour
     Transform[] gliderTips;
 
     float landDip;
+    float fovKick, speedFov, trauma;
     string popup;
     float popupUntil;
     GUIStyle popupStyle, hintStyle;
@@ -295,6 +340,15 @@ public class RE4Parkour : MonoBehaviour
         poleSwaySfx = Sfx.PoleSway();
 
         BuildGlider();
+        // Zipline trolley: a pulley block on the cable, a short strap and a handle bar just above your eyes.
+        trolley = new GameObject("ZipTrolley").transform;
+        var trolleyMat = Prims.Lit(new Color(0.17f, 0.17f, 0.19f));
+        Prims.Make(PrimitiveType.Cube, trolley, Vector3.zero, new Vector3(0.12f, 0.14f, 0.3f), trolleyMat, false);
+        Prims.Make(PrimitiveType.Cube, trolley, new Vector3(0f, -0.17f, 0f), new Vector3(0.03f, 0.22f, 0.03f), trolleyMat, false);
+        Prims.Make(PrimitiveType.Cube, trolley, new Vector3(0f, -0.29f, 0f), new Vector3(0.5f, 0.035f, 0.035f), trolleyMat, false);
+        foreach (var r in trolley.GetComponentsInChildren<Renderer>())
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        trolley.gameObject.SetActive(false);
     }
 
     // ------------------------------------------------------------------ main step
@@ -305,6 +359,7 @@ public class RE4Parkour : MonoBehaviour
         UpdateCameraFx(dt);
         UpdateRope();
         UpdateGlider();
+        UpdateTrolley();
         return c;
     }
 
@@ -329,7 +384,8 @@ public class RE4Parkour : MonoBehaviour
         // Grappling hook: fire at whatever the crosshair is on
         UpdateHookTarget();
         if (input && GameInput.GrapplePressed && HookTargetValid && !player.ActionLocked
-            && State != Move.Climbing && State != Move.Vaulting && State != Move.Grappling)
+            && State != Move.Climbing && State != Move.Vaulting && State != Move.Grappling
+            && State != Move.Ziplining && State != Move.Swinging)
             FireHook();
 
         switch (State)
@@ -353,6 +409,10 @@ public class RE4Parkour : MonoBehaviour
                 return TickWallClimb(move, jumpBuffered, grounded, ref planarVel, ref vy, dt);
             case Move.DropKicking:
                 return TickDropKick(grounded, ref planarVel, ref vy, dt);
+            case Move.Ziplining:
+                return TickZipline(jumpBuffered, ref planarVel, ref vy, dt);
+            case Move.Swinging:
+                return TickBar(move, jumpBuffered, ref planarVel, ref vy, dt);
         }
 
         if (!input || player.ActionLocked) return Control.Normal;
@@ -370,6 +430,13 @@ public class RE4Parkour : MonoBehaviour
         {
             VaultLaunch(ref planarVel, ref vy);
             return Control.Normal;
+        }
+
+        // Jump pressed running at a zombie → vault over it.
+        if (jumpBuffered && (grounded || now - lastGrounded <= coyoteTime) && TryVaultZombie(planarVel))
+        {
+            jumpPressedAt = -10f;
+            return Control.Override;
         }
 
         // Jump pressed at a ledge/obstacle → vault or climb instead of jumping.
@@ -391,6 +458,14 @@ public class RE4Parkour : MonoBehaviour
 
         if (!grounded)
         {
+            // A cable or a bar within reach of your hands: grab it.
+            bool reaching = jumpHeld || move.y > 0.1f || jumpBuffered;
+            if (reaching && now >= zipRegrabAt && (TryGrabZipline(planarVel) || TryGrabBar(planarVel)))
+            {
+                jumpPressedAt = -10f;
+                return Control.Override;
+            }
+
             if (jumpBuffered && now - lastGrounded > 0.25f && CanDeployGlider())
             {
                 jumpPressedAt = -10f;
@@ -516,6 +591,74 @@ public class RE4Parkour : MonoBehaviour
         moveDur = 0.25f + 0.15f * h;
         exitVel = inward * 1.5f;
         BeginScripted();
+        return true;
+    }
+
+    static readonly RaycastHit[] pathHits = new RaycastHit[16];
+
+    /// <summary>Nothing but enemies between a and b.</summary>
+    static bool ClearOfScenery(Vector3 a, Vector3 b)
+    {
+        Vector3 d = b - a;
+        float len = d.magnitude;
+        if (len < 1e-4f) return true;
+        int n = Physics.RaycastNonAlloc(a, d / len, pathHits, len, Mask, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < n; i++)
+            if (!IsEnemy(pathHits[i].collider)) return false;
+        return true;
+    }
+
+    /// <summary>Running at a standing zombie: spring off its shoulders over its head and knock it down.</summary>
+    bool TryVaultZombie(Vector3 planarVel)
+    {
+        Vector3 hv = new Vector3(planarVel.x, 0f, planarVel.z);
+        float hs = hv.magnitude;
+        if (hs < vaultMinSpeed) return false;
+        Vector3 dir = hv / hs, feet = transform.position;
+
+        RE4Target best = null;
+        float bestD = zombieVaultRange;
+        foreach (var t in RE4Target.All)
+        {
+            if (!t || !t.IsAlive || t.Crawling || t.IsFlying || t.Ragdolled || t.IsKneeling
+                || t.CurrentState == RE4Target.State.Knockdown)
+                continue;
+            Vector3 to = t.transform.position - feet;
+            float dy = to.y;
+            to.y = 0f;
+            float d = to.magnitude;
+            if (d >= bestD || d < 0.3f || Mathf.Abs(dy) > 0.6f || Vector3.Dot(to / d, dir) < 0.85f) continue;
+            best = t;
+            bestD = d;
+        }
+        if (!best) return false;
+
+        Vector3 zp = best.transform.position;
+        Vector3 probe = zp + dir * zombieVaultLandDistance + Vector3.up * 1.5f;
+        if (!Physics.Raycast(probe, Vector3.down, out var g, 3f, Mask, QueryTriggerInteraction.Ignore)
+            || IsEnemy(g.collider) || g.normal.y < 0.7f)
+            return false;
+        Vector3 land = g.point;
+        if (Mathf.Abs(land.y - feet.y) > 0.8f || !HasHeadroom(land)) return false;
+
+        // Feet clear the head; the arc (body and head) must be clear of scenery.
+        float top = zp.y + 2f;
+        Vector3 apex = new Vector3(zp.x, top, zp.z);
+        if (!ClearOfScenery(feet + Vector3.up * 1f, apex + Vector3.up * 1f)
+            || !ClearOfScenery(apex + Vector3.up * 1f, land + Vector3.up * 1f)
+            || !ClearOfScenery(apex + Vector3.up * 0.2f, apex + Vector3.up * 1.9f))
+            return false;
+
+        SetGrip(zp + Vector3.up * 1.7f, dir); // a hand on its shoulders
+        State = Move.Vaulting;
+        p0 = feet;
+        p2 = land;
+        arcTop = top;
+        moveDur = zombieVaultTime;
+        exitVel = dir * Mathf.Max(hs, 5f);
+        BeginScripted();
+        best.Knockdown(-dir, 1); // shoved down and back as you push off
+        Punch(5f, 0.3f);
         return true;
     }
 
@@ -821,6 +964,7 @@ public class RE4Parkour : MonoBehaviour
                 Vector3 dir = facing < -0.25f ? look : -holdInward;
                 LetGo(dir * wallEjectSpeed, wallEjectUp, ref planarVel, ref vy);
                 ShowPopup("WALL JUMP");
+            Punch(5f, 0.2f);
                 return Control.Normal;
             }
             // Sideways leap: farthest hold first, so it really is a leap.
@@ -982,6 +1126,7 @@ public class RE4Parkour : MonoBehaviour
             lastWallJump = now;
             jumpPressedAt = -10f;
             jumpedThisAir = true; // can chain onto the next wall
+            Punch(5f, 0.2f);
             EndWallRun();
             return Control.Normal;
         }
@@ -1098,6 +1243,7 @@ public class RE4Parkour : MonoBehaviour
             jumpedThisAir = true;
             regrabAt = now + 0.35f;
             ShowPopup("WALL JUMP");
+            Punch(5f, 0.2f);
             return Control.Normal;
         }
 
@@ -1138,6 +1284,190 @@ public class RE4Parkour : MonoBehaviour
         Vector3 right = Vector3.Cross(Vector3.up, fwd);
         planarVel = fwd * stick + right * (move.x * 1f);
         return Control.NoGravity;
+    }
+
+    // ------------------------------------------------------------------ zipline
+
+    Vector3 HandPoint => transform.position + Vector3.up * zipHandHeight;
+    /// <summary>You let go this far short of the post.</summary>
+    const float ZipEndGap = 2.2f;
+
+    bool TryGrabZipline(Vector3 planarVel)
+    {
+        Vector3 hand = HandPoint;
+        foreach (var z in RE4Zipline.All)
+        {
+            float s = z.Closest(hand, out Vector3 pt);
+            if ((pt - hand).sqrMagnitude > zipGrabRadius * zipGrabRadius) continue;
+
+            Vector3 dir = z.Dir;
+            Vector3 look = Flat(player.Cam.transform.forward);
+            zipSign = Vector3.Dot(look, Flat(dir)) >= 0f ? 1f : -1f;
+            if (zipSign > 0f ? s > z.Length - ZipEndGap - 1f : s < ZipEndGap + 1f) continue; // already at that end
+            zip = z;
+            zipS = s;
+            zipSpeed = Mathf.Max(Vector3.Dot(planarVel, dir * zipSign), zipMinSpeed);
+            State = Move.Ziplining;
+            cc.enabled = false;
+            launching = false;
+            Punch(3f, 0.25f);
+            return true;
+        }
+        return false;
+    }
+
+    Control TickZipline(bool jumpBuffered, ref Vector3 planarVel, ref float vy, float dt)
+    {
+        if (!zip) { EndRide(Vector3.zero, 0f, ref planarVel, ref vy); return Control.Normal; }
+        Vector3 dir = zip.Dir * zipSign;
+        bool input = player.InputLocked;
+
+        // Faster downhill, slower uphill.
+        float target = Mathf.Clamp(zipBaseSpeed - dir.y * zipSlopeSpeed, zipMinSpeed, zipMaxSpeed);
+        zipSpeed = Mathf.MoveTowards(zipSpeed, target, zipAccel * dt);
+        Vector3 flat = Flat(dir);
+
+        if (input && jumpBuffered)
+        {
+            jumpPressedAt = -10f;
+            EndRide(flat * zipSpeed, jumpSpeed * 0.8f, ref planarVel, ref vy);
+            jumpedThisAir = true;
+            Punch(4f, 0.15f);
+            return Control.Normal;
+        }
+        if (input && GameInput.CrouchPressed)
+        {
+            EndRide(flat * zipSpeed * 0.8f, 0f, ref planarVel, ref vy);
+            return Control.Normal;
+        }
+
+        float next = zipS + zipSign * zipSpeed * dt;
+        float endS = zipSign > 0f ? zip.Length - ZipEndGap : ZipEndGap;
+        bool atEnd = zipSign > 0f ? next >= endS : next <= endS;
+        Vector3 from = transform.position, to = zip.At(next) - Vector3.up * zipHandHeight;
+        // Something in the way (a wall, a parapet): let go.
+        bool blocked = !ClearOfScenery(from + Vector3.up * 1f, to + Vector3.up * 1f + dir * 0.4f)
+                       || !ClearOfScenery(from + Vector3.up * 0.2f, to + Vector3.up * 0.2f + dir * 0.4f);
+        if (atEnd || blocked)
+        {
+            EndRide(flat * zipSpeed * (blocked ? 0.2f : 0.5f), blocked ? 0f : 2f, ref planarVel, ref vy);
+            return Control.Normal;
+        }
+        zipS = next;
+        transform.position = to;
+        planarVel = flat * zipSpeed;
+        vy = 0f;
+        return Control.Override;
+    }
+
+    /// <summary>Off a zipline or bar: back to the character controller with this velocity.</summary>
+    void EndRide(Vector3 vel, float up, ref Vector3 planarVel, ref float vy)
+    {
+        State = Move.None;
+        zip = null;
+        bar = null;
+        cc.enabled = true;
+        prevGrounded = false;
+        lastGrounded = -10f;
+        planarVel = new Vector3(vel.x, 0f, vel.z);
+        vy = up;
+        zipRegrabAt = Time.time + 0.5f;
+        regrabAt = Time.time + 0.2f;
+        wallClimbUsed = false;
+    }
+
+    void UpdateTrolley()
+    {
+        bool on = State == Move.Ziplining && zip;
+        if (trolley.gameObject.activeSelf != on) trolley.gameObject.SetActive(on);
+        if (!on) return;
+        Vector3 dir = zip.Dir * zipSign;
+        trolley.position = zip.At(zipS) - Vector3.up * 0.06f;
+        trolley.rotation = Quaternion.LookRotation(Flat(dir)); // strap hangs straight down
+    }
+
+    // ------------------------------------------------------------------ swing bar
+
+    bool TryGrabBar(Vector3 planarVel)
+    {
+        Vector3 hand = HandPoint;
+        foreach (var b in RE4Bar.All)
+        {
+            Vector3 pt = b.Closest(hand);
+            if ((pt - hand).sqrMagnitude > barGrabRadius * barGrabRadius) continue;
+            Vector3 ax = b.Axis;
+            float along = Vector3.Dot(pt - b.A, ax);
+            if (along < 0.3f || along > Vector3.Distance(b.A, b.B) - 0.3f) continue;
+
+            // Swing across the bar, the way you were going (or looking).
+            Vector3 across = Flat(Vector3.Cross(ax, Vector3.up));
+            Vector3 hv = new Vector3(planarVel.x, 0f, planarVel.z);
+            Vector3 heading = hv.sqrMagnitude > 1f ? hv : Flat(player.Cam.transform.forward);
+            if (Vector3.Dot(heading, across) < 0f) across = -across;
+
+            bar = b;
+            barPoint = pt;
+            barDir = across;
+            // Where the body hangs relative to the bar right now, as an angle (0 = straight down).
+            Vector3 feet = transform.position - pt;
+            barAngle = Mathf.Clamp(Mathf.Atan2(Vector3.Dot(feet, across), -feet.y), -0.8f, 0.8f);
+            barOmega = Mathf.Max(Vector3.Dot(hv, across), 3f) / barRadius;
+            barStart = Time.time;
+            State = Move.Swinging;
+            cc.enabled = false;
+            launching = false;
+            Punch(3f, 0.3f);
+            return true;
+        }
+        return false;
+    }
+
+    Control TickBar(Vector2 move, bool jumpBuffered, ref Vector3 planarVel, ref float vy, float dt)
+    {
+        if (!bar) { EndRide(Vector3.zero, 0f, ref planarVel, ref vy); return Control.Normal; }
+        bool input = player.InputLocked;
+
+        // Pendulum, with W pumping the swing and a little friction.
+        float g = -player.gravity;
+        barOmega += -(g / barRadius) * Mathf.Sin(barAngle) * dt;
+        if (input) barOmega += move.y * barPump * dt;
+        barOmega *= Mathf.Exp(-0.25f * dt);
+        barAngle += barOmega * dt;
+        if (barAngle > 2.2f) { barAngle = 2.2f; barOmega = Mathf.Min(barOmega, 0f); }
+        if (barAngle < -2.2f) { barAngle = -2.2f; barOmega = Mathf.Max(barOmega, 0f); }
+
+        Vector3 radial = -Vector3.up * Mathf.Cos(barAngle) + barDir * Mathf.Sin(barAngle);
+        Vector3 tangent = (Vector3.up * Mathf.Sin(barAngle) + barDir * Mathf.Cos(barAngle)) * (barOmega * barRadius);
+
+        if (input && jumpBuffered && Time.time - barStart > 0.1f)
+        {
+            // Let go: thrown along the swing, with a hard kick forward and up.
+            jumpPressedAt = -10f;
+            Vector3 fwd = barOmega >= 0f ? barDir : -barDir;
+            float hs = Mathf.Max(Mathf.Abs(Vector3.Dot(tangent, barDir)), barLaunchSpeed);
+            EndRide(fwd * hs, Mathf.Max(tangent.y, 0f) + barLaunchUp, ref planarVel, ref vy);
+            jumpedThisAir = true;
+            ShowPopup("SWING");
+            Punch(8f, 0.3f);
+            return Control.Normal;
+        }
+        if (input && GameInput.CrouchPressed)
+        {
+            EndRide(new Vector3(tangent.x, 0f, tangent.z), Mathf.Max(tangent.y, 0f), ref planarVel, ref vy);
+            return Control.Normal;
+        }
+
+        Vector3 pos = barPoint + radial * barRadius;
+        if (!ClearOfScenery(transform.position + Vector3.up * 1f, pos + Vector3.up * 1f))
+        {
+            // Swung into something: drop.
+            EndRide(Vector3.zero, 0f, ref planarVel, ref vy);
+            return Control.Normal;
+        }
+        transform.position = pos;
+        planarVel = new Vector3(tangent.x, 0f, tangent.z);
+        vy = 0f;
+        return Control.Override;
     }
 
     // ------------------------------------------------------------------ drop kick
@@ -1229,6 +1559,7 @@ public class RE4Parkour : MonoBehaviour
             if (dkSrc) dkSrc.PlayOneShot(kickSfx.Next(), 1f);
             landDip = Mathf.Max(landDip, 0.4f);
         }
+        Punch(7f, 0.7f);
         RE4Target.MakeNoise(transform.position, 15f);
     }
 
@@ -1256,6 +1587,7 @@ public class RE4Parkour : MonoBehaviour
         launching = true;
         launchStart = Time.time;
         ShowPopup("VAULT LAUNCH");
+        Punch(12f, 0.35f);
     }
 
     /// <summary>Keep the launch speed through the air (normal air control would bleed it off at once).</summary>
@@ -1298,6 +1630,7 @@ public class RE4Parkour : MonoBehaviour
         slideDir = Vector3.RotateTowards(slideDir, transform.forward, 0.8f * dt, 0f); // slight steering
         float speed = Mathf.Lerp(slideSpeed, slideEndSpeed, Mathf.Clamp01(p));
         planarVel = slideDir * speed;
+        SlideTackle();
 
         if (jumpBuffered && grounded)
         {
@@ -1310,6 +1643,32 @@ public class RE4Parkour : MonoBehaviour
         }
         if (p >= 1f || (!grounded && p > 0.2f)) State = Move.None;
         return Control.Normal;
+    }
+
+    /// <summary>Anything standing in front of your feet mid-slide has its legs taken out.</summary>
+    void SlideTackle()
+    {
+        Vector3 c = transform.position + Vector3.up * 0.45f + slideDir * 0.6f;
+        int n = Physics.OverlapSphereNonAlloc(c, 0.6f, dkCols, Mask, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < n; i++)
+        {
+            var box = dkCols[i].GetComponent<TargetHitbox>();
+            if (!box || !box.owner || !box.owner.IsAlive || box.owner.Ragdolled || box.owner.IsFlying
+                || box.owner.Crawling || box.owner.CurrentState == RE4Target.State.Knockdown)
+                continue;
+            box.owner.DropKick(slideDir * 3f, slideTackleDamage, true);
+            if (!dkSrc)
+            {
+                dkSrc = gameObject.AddComponent<AudioSource>();
+                dkSrc.playOnAwake = false;
+                dkSrc.spatialBlend = 0f;
+                dkSrc.priority = 25;
+                kickSfx = Sfx.Kick();
+            }
+            dkSrc.PlayOneShot(kickSfx.Next(), 0.8f);
+            Punch(3f, 0.4f);
+            RE4Target.MakeNoise(transform.position, 12f);
+        }
     }
 
     Control TickRoll(ref Vector3 planarVel)
@@ -1358,11 +1717,13 @@ public class RE4Parkour : MonoBehaviour
             rollStart = Time.time;
             State = Move.Rolling;
             ShowPopup("SAFETY ROLL");
+            Punch(4f, 0.35f);
             return;
         }
 
         landDip = 1f;
         planarVel *= 0.3f;
+        Punch(0f, impact > fallDamageSpeed ? 0.9f : 0.55f);
         if (impact > fallDamageSpeed)
             player.TakeDamage(Mathf.RoundToInt((impact - fallDamageSpeed) * fallDamagePerMetrePerSecond));
     }
@@ -1812,6 +2173,13 @@ public class RE4Parkour : MonoBehaviour
                 eye = Mathf.Sin(p * Mathf.PI * 6f) * 0.04f;                         // footfalls
                 break;
             }
+            case Move.Ziplining:
+                pitch = -6f;
+                eye = Mathf.Sin(Time.time * 9f) * 0.015f; // the trolley rattling along
+                break;
+            case Move.Swinging:
+                pitch = -Mathf.Rad2Deg * barAngle * 0.35f; // look up over the bar as you swing up
+                break;
             case Move.DropKicking:
             {
                 // Lean back as the legs go out, flat on your back on landing, then up.
@@ -1874,12 +2242,32 @@ public class RE4Parkour : MonoBehaviour
         landDip = Mathf.MoveTowards(landDip, 0f, dt * 3f);
         eye -= Mathf.Sin(landDip * Mathf.PI * 0.5f) * 0.35f;
 
+        // FOV: kicks fade out; going faster than a sprint widens the view (launches, ziplines, drop kicks).
+        fovKick = Mathf.Lerp(fovKick, 0f, 1f - Mathf.Exp(-3f * dt));
+        Vector3 hv = cc.enabled ? cc.velocity : Vector3.zero;
+        hv.y = 0f;
+        float fast = State == Move.Ziplining ? zipSpeed : hv.magnitude;
+        speedFov = Mathf.Lerp(speedFov, Mathf.Clamp((fast - 7f) * 0.9f, 0f, 12f), 1f - Mathf.Exp(-4f * dt));
+
+        // Shake: trauma squared, smooth noise, fading out.
+        trauma = Mathf.MoveTowards(trauma, 0f, dt * 1.6f);
+        float sh = trauma * trauma, st = Time.time * 22f;
+        ShakePitch = (Mathf.PerlinNoise(st, 0.3f) - 0.5f) * 2f * 5f * sh;
+        ShakeRoll = (Mathf.PerlinNoise(0.7f, st) - 0.5f) * 2f * 4f * sh;
+
         float k = 1f - Mathf.Exp(-12f * dt);
         CameraRoll = Mathf.Lerp(CameraRoll, roll, k);
         EyeOffset = Mathf.Lerp(EyeOffset, eye, k);
         // Wrap first, so coming out of the somersault at ~360° settles forward instead of unwinding backwards.
         if (State != Move.Rolling) CameraPitch = Mathf.DeltaAngle(0f, CameraPitch);
         CameraPitch = State == Move.Rolling || State == Move.Climbing ? pitch : Mathf.Lerp(CameraPitch, pitch, k);
+    }
+
+    /// <summary>A jolt: widen the view by <paramref name="fov"/> degrees and add camera shake (0..1).</summary>
+    void Punch(float fov, float shake)
+    {
+        fovKick = Mathf.Max(fovKick, fov);
+        trauma = Mathf.Clamp01(Mathf.Max(trauma, shake));
     }
 
     void ShowPopup(string text)
@@ -1934,6 +2322,9 @@ public class RE4Parkour : MonoBehaviour
         if (rope) rope.enabled = false;
         if (hookHead) hookHead.gameObject.SetActive(false);
         if (glider) glider.gameObject.SetActive(false);
+        if (trolley) trolley.gameObject.SetActive(false);
+        zip = null;
+        bar = null;
         if (gliderLines != null) foreach (var lr in gliderLines) if (lr) lr.enabled = false;
     }
 }

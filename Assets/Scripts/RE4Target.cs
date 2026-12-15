@@ -143,6 +143,8 @@ public class RE4Target : MonoBehaviour
     public bool LastHitKnockdown { get; private set; }
     /// <summary>Launch velocity of the drop kick that landed last (zero if the last hit was something else).</summary>
     public Vector3 LastDropKick { get; private set; }
+    /// <summary>The last drop kick was a slide tackle: legs swept out, it topples over head first.</summary>
+    public bool LastHitSweep { get; private set; }
     /// <summary>Drop-kicked: the body is a live physics ragdoll until ZombieBody stands it back up (EndRagdoll).</summary>
     public bool Ragdolled { get; private set; }
     /// <summary>Raised when a drop kick sends it flying as a ragdoll (alive), with the launch velocity.</summary>
@@ -424,9 +426,10 @@ public class RE4Target : MonoBehaviour
     /// Sprinting drop kick: the body goes limp and flies as a physics ragdoll (ZombieBody), then gets back up
     /// where it lands. Kills launch the corpse the same way. Fliers and simple bodies just get knocked down.
     /// </summary>
-    public void DropKick(Vector3 launch, int damage)
+    public void DropKick(Vector3 launch, int damage, bool sweep = false)
     {
         if (!IsAlive) return;
+        LastHitSweep = sweep;
         if (!customBody || Flies || Ragdolled) { Knockdown(launch, damage); return; }
         hp -= damage;
         flash = 1f;
