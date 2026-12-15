@@ -68,8 +68,8 @@ Defaults listed; every key except Esc can be rebound.
 | [ / ] | Smaller / bigger |
 | X | Align to surface on/off |
 | N | Grid snap on/off (0.5 m place, 0.25 m move, 15° rotation sliders) |
-| B | Build menu: mesh, size X/Y/Z, rotation, colour, and the same for the selected mesh (duplicate, delete, change shape) |
-| M | Move / rotate / scale selected: drag the X / Y / Z arrows to move, the rings to rotate, the small boxes to stretch along the mesh's own X / Y / Z, or the centre box to scale evenly (grid snap: 0.25 m / 15° / 0.25 m sizes; L = local / world axes; M, RMB, Enter or Esc = done) |
+| B | Build menu: mesh, size X/Y/Z, rotation, colour, and the same for the selected mesh (resizing / reshaping it keeps its bottom in place) (duplicate, delete, change shape) |
+| M | Move / rotate / scale selected: drag the X / Y / Z arrows to move, the rings to rotate, the small boxes to stretch along the mesh's own X / Y / Z, or the centre box to scale evenly; the bottom stays where it is, so it grows upward from the floor (grid snap: 0.25 m / 15° / 0.25 m sizes; L = local / world axes; M, RMB, Enter or Esc = done) |
 | Del / Backspace | Delete selected |
 | Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) | Undo / redo (also buttons in the build menu): place, duplicate, delete, clear all, axis moves, ring rotations, gizmo scaling and the selected mesh's size / rotation / colour / shape edits (one drag = one step; 200 steps) |
 

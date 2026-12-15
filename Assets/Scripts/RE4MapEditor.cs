@@ -113,7 +113,8 @@ public class RE4MapEditor : MonoBehaviour
     Vector3 dragStartPos, dragAxisDir, dragV0;
     Quaternion dragStartRot;
     Vector3 dragStartSize;
-    const float ScaleHandle = 0.5f; // scale box distance relative to the arrow length (on the negative side)
+    float dragBottomY;
+    const float ScaleHandle = 0.5f; // scale box distance relative to the arrow length
     const int UniformHandle = 9;
     float dragT0, dragAngle;
     bool dragPlanar;
@@ -566,6 +567,31 @@ public class RE4MapEditor : MonoBehaviour
         return i == 0 ? Vector3.right : i == 1 ? Vector3.up : Vector3.forward;
     }
 
+    /// <summary>World height of the mesh's lowest point.</summary>
+    static float BottomY(Placed p)
+    {
+        Transform t = p.go.transform;
+        return t.position.y - SupportDistance(p.shape, t.localScale, t.rotation, Vector3.up);
+    }
+
+    /// <summary>After a resize / reshape (which grows from the centre), move it up or down so its lowest point stays at bottomY.</summary>
+    static void KeepBottom(Placed p, float bottomY)
+    {
+        Transform t = p.go.transform;
+        Vector3 pos = t.position;
+        pos.y = bottomY + SupportDistance(p.shape, t.localScale, t.rotation, Vector3.up);
+        t.position = pos;
+    }
+
+    /// <summary>Which way a scale box sits: the negative side (clear of the move arrows), except the
+    /// near-vertical axis, whose box sits on top so dragging up makes it taller (the bottom stays put).</summary>
+    Vector3 ScaleBoxDir(int i)
+    {
+        Vector3 d = LocalAxis(i);
+        float up = Vector3.Dot(d, Vector3.up);
+        return Mathf.Abs(up) > 0.7f ? d * Mathf.Sign(up) : -d;
+    }
+
     Vector3 LocalAxis(int i)
     {
         Transform t = selected.go.transform;
@@ -601,6 +627,7 @@ public class RE4MapEditor : MonoBehaviour
             }
             selected.size = ClampSize(size);
             selected.go.transform.localScale = ScaleFor(selected.shape, selected.size); // collider re-cooked on release
+            KeepBottom(selected, dragBottomY);
             return;
         }
         if (dragAxis >= 3)
@@ -650,7 +677,7 @@ public class RE4MapEditor : MonoBehaviour
         }
         const float box = 11f;
         for (int i = 0; i < 3; i++)
-            if (ToGui(o - LocalAxis(i) * len * ScaleHandle, out Vector2 sb) && Mathf.Abs(m.x - sb.x) < box && Mathf.Abs(m.y - sb.y) < box) hoverAxis = 6 + i;
+            if (ToGui(o + ScaleBoxDir(i) * len * ScaleHandle, out Vector2 sb) && Mathf.Abs(m.x - sb.x) < box && Mathf.Abs(m.y - sb.y) < box) hoverAxis = 6 + i;
         if (ToGui(o, out Vector2 cb) && Mathf.Abs(m.x - cb.x) < box && Mathf.Abs(m.y - cb.y) < box) hoverAxis = UniformHandle;
 
         if (GameInput.KeyDown(KeyCode.Mouse0))
@@ -663,10 +690,10 @@ public class RE4MapEditor : MonoBehaviour
                 dragMouse0 = mouse;
                 if (dragAxis != UniformHandle)
                 {
-                    dragAxisDir = -LocalAxis(dragAxis - 6); // the box sits on the negative side: drag outwards = bigger
+                    dragAxisDir = ScaleBoxDir(dragAxis - 6); // drag the box away from the centre = bigger
                     if (!AxisParam(ray, o, dragAxisDir, out dragT0) || dragT0 < 1e-3f) dragAxis = -1;
                 }
-                if (dragAxis >= 0) BeginEdit(selected, "resize");
+                if (dragAxis >= 0) { BeginEdit(selected, "resize"); dragBottomY = BottomY(selected); }
             }
             else if (hoverAxis >= 3)
             {
@@ -913,11 +940,11 @@ public class RE4MapEditor : MonoBehaviour
             GUI.Label(new Rect(b.x - 9, b.y - 10, 18, 20), names[i], chipOnStyle);
             GUI.color = Color.white;
         }
-        // scale boxes on the negative side of the mesh's own axes
+        // scale boxes on the mesh's own axes
         for (int i = 0; i < 3; i++)
         {
             if (dragAxis >= 0 && dragAxis != 6 + i) continue;
-            if (!ToGui(o - LocalAxis(i) * len * ScaleHandle, out Vector2 b)) continue;
+            if (!ToGui(o + ScaleBoxDir(i) * len * ScaleHandle, out Vector2 b)) continue;
             bool hot = dragAxis == 6 + i || (dragAxis < 0 && hoverAxis == 6 + i);
             Color c = hot ? Color.Lerp(cols[i], Color.white, 0.5f) : cols[i];
             Line(a, b, new Color(c.r, c.g, c.b, 0.6f), 2f);
@@ -983,7 +1010,7 @@ public class RE4MapEditor : MonoBehaviour
         {
             GUILayout.Label($"SELECTED: {shapeNames[selected.shape].ToUpper()}", headStyle);
             Vector3 ns = SizeSliders(selected.size);
-            if (ns != selected.size) { BeginEdit(selected, "resize"); selected.size = ns; Apply(selected); MarkDirty(); }
+            if (ns != selected.size) { BeginEdit(selected, "resize"); float by = BottomY(selected); selected.size = ns; Apply(selected); KeepBottom(selected, by); MarkDirty(); }
             Vector3 eul = selected.go.transform.eulerAngles;
             eul = new Vector3(Wrap(eul.x), Wrap(eul.y), Wrap(eul.z));
             Vector3 ne = RotSliders(eul);
@@ -1004,7 +1031,8 @@ public class RE4MapEditor : MonoBehaviour
             if (GUILayout.Button($"Make it a {shapeNames[brush.shape]}", btnStyle, GUILayout.Height(28)) && brush.shape != nshape)
             {
                 BeginEdit(selected, "change shape");
-                selected.shape = brush.shape; selected.go.name = $"Built {shapeNames[brush.shape]}"; Apply(selected); MarkDirty();
+                float by = BottomY(selected);
+                selected.shape = brush.shape; selected.go.name = $"Built {shapeNames[brush.shape]}"; Apply(selected); KeepBottom(selected, by); MarkDirty();
             }
             GUILayout.EndHorizontal();
             GUILayout.BeginHorizontal();
