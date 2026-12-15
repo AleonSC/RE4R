@@ -280,7 +280,9 @@ public class RE4Player : MonoBehaviour
 
         Vector3 wish = (transform.right * move.x + transform.forward * move.y) * speed;
         float accel = Parkour && !IsGrounded ? acceleration * Parkour.airControl : acceleration;
-        planarVel = Vector3.Lerp(planarVel, wish, 1f - Mathf.Exp(-accel * dt));
+        planarVel = Parkour && !IsGrounded
+            ? Parkour.AirMove(planarVel, wish, accel, dt) // keeps momentum from jumps and launches
+            : Vector3.Lerp(planarVel, wish, 1f - Mathf.Exp(-accel * dt));
         if (IsDashing)
         {
             // Linear ease-out: v0 = 2D/T so the dash covers exactly dashDistance.
