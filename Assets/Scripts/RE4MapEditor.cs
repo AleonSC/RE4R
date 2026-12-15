@@ -83,6 +83,15 @@ public class RE4MapEditor : MonoBehaviour
 
     struct Brush { public int shape, color; public Vector3 size, rot; }
 
+    // Clipboard (Ctrl+C / Ctrl+X); Ctrl+V pastes with the ghost until RMB / Esc / picking a mesh.
+    bool hasClip, pasting;
+    Brush clip;
+    Quaternion clipRot = Quaternion.identity;
+    float pasteYaw;
+
+    /// <summary>Esc belongs to the editor (closes the build menu / axis move / paste mode) rather than the pause menu.</summary>
+    public static bool ConsumesEscape => WantsCursor || (instance && instance.building && instance.pasting);
+
     const float GridStep = 0.5f, MoveSnap = 0.25f, RotStep = 15f, MinSize = 0.05f, MaxSize = 40f, Reach = 80f;
 
     RE4Player player;
@@ -167,6 +176,7 @@ public class RE4MapEditor : MonoBehaviour
         {
             if (panelOpen || moving) { panelOpen = moving = false; ReleaseCursor(); }
             selected = null;
+            pasting = false;
             if (ghost) ghost.SetActive(false);
             if (dirty) Save();
         }
@@ -189,6 +199,7 @@ public class RE4MapEditor : MonoBehaviour
             ClosePanelAndMove();
             return;
         }
+        if (GameInput.EscapePressed && pasting) { ClosedFrame = Time.frameCount; StopPaste(); return; }
 
         bool ctrl = GameInput.KeyHeld(KeyCode.LeftControl) || GameInput.KeyHeld(KeyCode.RightControl)
                  || GameInput.KeyHeld(KeyCode.LeftCommand) || GameInput.KeyHeld(KeyCode.RightCommand);
@@ -197,6 +208,9 @@ public class RE4MapEditor : MonoBehaviour
         {
             if (GameInput.KeyDown(KeyCode.Y) || (shift && GameInput.KeyDown(KeyCode.Z))) Redo();
             else if (GameInput.KeyDown(KeyCode.Z)) Undo();
+            if (GameInput.KeyDown(KeyCode.C)) Copy(false);
+            if (GameInput.KeyDown(KeyCode.X)) Copy(true);
+            if (GameInput.KeyDown(KeyCode.V)) StartPaste();
         }
 
         if (moving) { UpdateMove(); UpdateGhost(false); return; }
@@ -210,16 +224,26 @@ public class RE4MapEditor : MonoBehaviour
 
         // ---- free-look build controls ----
         for (int i = 0; i < ShapeCount; i++)
-            if (GameInput.KeyDown(i == 9 ? KeyCode.Alpha0 : KeyCode.Alpha1 + i)) brush.shape = i;
+            if (GameInput.KeyDown(i == 9 ? KeyCode.Alpha0 : KeyCode.Alpha1 + i)) { brush.shape = i; StopPaste(); }
         float wheel = GameInput.Scroll;
-        if (wheel > 0.01f) brush.shape = (brush.shape + ShapeCount - 1) % ShapeCount;
-        else if (wheel < -0.01f) brush.shape = (brush.shape + 1) % ShapeCount;
+        if (wheel > 0.01f) { brush.shape = (brush.shape + ShapeCount - 1) % ShapeCount; StopPaste(); }
+        else if (wheel < -0.01f) { brush.shape = (brush.shape + 1) % ShapeCount; StopPaste(); }
 
-        if (GameInput.KeyDown(KeyCode.Q)) brush.rot.y = Wrap(brush.rot.y - RotStep);
-        if (GameInput.KeyDown(KeyCode.Z) && !ctrl) brush.rot.y = Wrap(brush.rot.y + RotStep);
-        if (GameInput.KeyDown(KeyCode.RightBracket)) brush.size = ClampSize(brush.size * 1.15f);
-        if (GameInput.KeyDown(KeyCode.LeftBracket)) brush.size = ClampSize(brush.size / 1.15f);
-        if (GameInput.KeyDown(KeyCode.X)) { alignToSurface = !alignToSurface; Notice(alignToSurface ? "Align to surface ON" : "Align to surface OFF"); }
+        if (pasting)
+        {
+            if (GameInput.KeyDown(KeyCode.Q)) pasteYaw = Wrap(pasteYaw - RotStep);
+            if (GameInput.KeyDown(KeyCode.Z) && !ctrl) pasteYaw = Wrap(pasteYaw + RotStep);
+            if (GameInput.KeyDown(KeyCode.RightBracket)) clip.size = ClampSize(clip.size * 1.15f);
+            if (GameInput.KeyDown(KeyCode.LeftBracket)) clip.size = ClampSize(clip.size / 1.15f);
+        }
+        else
+        {
+            if (GameInput.KeyDown(KeyCode.Q)) brush.rot.y = Wrap(brush.rot.y - RotStep);
+            if (GameInput.KeyDown(KeyCode.Z) && !ctrl) brush.rot.y = Wrap(brush.rot.y + RotStep);
+            if (GameInput.KeyDown(KeyCode.RightBracket)) brush.size = ClampSize(brush.size * 1.15f);
+            if (GameInput.KeyDown(KeyCode.LeftBracket)) brush.size = ClampSize(brush.size / 1.15f);
+        }
+        if (GameInput.KeyDown(KeyCode.X) && !ctrl) { alignToSurface = !alignToSurface; Notice(alignToSurface ? "Align to surface ON" : "Align to surface OFF"); }
         if (GameInput.KeyDown(KeyCode.N)) { gridSnap = !gridSnap; Notice(gridSnap ? "Grid snap ON (0.5 m)" : "Grid snap OFF"); }
         if (GameInput.KeyDown(KeyCode.O)) { objectSnap = !objectSnap; Notice(objectSnap ? "Snap to built meshes ON" : "Snap to built meshes OFF"); }
         if (selected != null && (GameInput.KeyDown(KeyCode.Delete) || GameInput.KeyDown(KeyCode.Backspace))) DeleteSelected();
@@ -229,8 +253,8 @@ public class RE4MapEditor : MonoBehaviour
         if (GameInput.KeyDown(KeyCode.Mouse0) && !player.JustLockedCursor && ghostValid) PlaceFromGhost();
         if (GameInput.KeyDown(KeyCode.Mouse1))
         {
-            Placed p = RaycastPlaced(player.Cam.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f)));
-            selected = p;
+            if (pasting) StopPaste();
+            else selected = RaycastPlaced(player.Cam.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f)));
         }
     }
 
@@ -304,7 +328,8 @@ public class RE4MapEditor : MonoBehaviour
         Ray ray = player.Cam.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
         if (!RaycastWorld(ray, out RaycastHit hit)) { ghost.SetActive(false); return; }
 
-        Mesh mesh = meshes[brush.shape];
+        Brush cur = pasting ? clip : brush;
+        Mesh mesh = meshes[cur.shape];
         Vector3 n = hit.normal;
         Quaternion baseRot = alignToSurface ? Quaternion.FromToRotation(Vector3.up, n) : Quaternion.identity;
 
@@ -322,19 +347,20 @@ public class RE4MapEditor : MonoBehaviour
             }
         }
 
-        Quaternion rot = baseRot * Quaternion.Euler(brush.rot);
-        Vector3 scale = ScaleFor(brush.shape, brush.size);
+        // Pasting keeps the copied piece's own rotation (Q / Z turn it about the vertical).
+        Quaternion rot = pasting ? Quaternion.AngleAxis(pasteYaw, Vector3.up) * clipRot : baseRot * Quaternion.Euler(cur.rot);
+        Vector3 scale = ScaleFor(cur.shape, cur.size);
 
         Vector3 pos = hit.point;
         if (gridSnap) pos = SnapAcross(pos, n);
-        pos += n * SupportDistance(brush.shape, scale, rot, n);
+        pos += n * SupportDistance(cur.shape, scale, rot, n);
 
         snapTargets.Clear();
         if (objectSnap)
         {
             // Near a built mesh that's turned differently: twist about the surface normal (keeps the ghost
             // on the surface) to the nearest 90° step of that mesh's rotation, so the two line up.
-            Placed near = NearestPlaced(pos, rot, brush.shape, scale, null);
+            Placed near = NearestPlaced(pos, rot, cur.shape, scale, null);
             if (near != null)
             {
                 float twist = TwistToMatch(rot, near.go.transform.rotation, n);
@@ -349,14 +375,14 @@ public class RE4MapEditor : MonoBehaviour
             var allow = new bool[3];
             int contact = Dominant(Quaternion.Inverse(rot) * n);
             for (int k = 0; k < 3; k++) allow[k] = k != contact;
-            pos = SnapToObjects(pos, rot, brush.shape, scale, rot, null, allow);
+            pos = SnapToObjects(pos, rot, cur.shape, scale, rot, null, allow);
         }
 
         ghost.SetActive(true);
         ghostMf.sharedMesh = mesh;
         ghost.transform.SetPositionAndRotation(pos, rot);
         ghost.transform.localScale = scale;
-        Color c = palette[brush.color];
+        Color c = palette[cur.color];
         float pulse = 0.38f + 0.08f * Mathf.Sin(Time.unscaledTime * 5f);
         ghostMat.color = new Color(Mathf.Lerp(c.r, 0.4f, 0.35f), Mathf.Lerp(c.g, 0.9f, 0.35f), Mathf.Lerp(c.b, 1f, 0.35f), pulse);
         ghostValid = true;
@@ -492,7 +518,8 @@ public class RE4MapEditor : MonoBehaviour
 
     void PlaceFromGhost()
     {
-        var p = Spawn(brush.shape, brush.color, brush.size, ghost.transform.position, ghost.transform.rotation);
+        Brush cur = pasting ? clip : brush;
+        var p = Spawn(cur.shape, cur.color, cur.size, ghost.transform.position, ghost.transform.rotation);
         selected = p;
         Record(true, p);
         Physics.SyncTransforms();
@@ -558,6 +585,27 @@ public class RE4MapEditor : MonoBehaviour
         if (moving) ClosePanelAndMove();
         MarkDirty();
     }
+
+    void Copy(bool cut)
+    {
+        if (selected == null || !selected.go) { Notice("Select a built mesh first (RMB)"); return; }
+        clip = new Brush { shape = selected.shape, color = selected.color, size = selected.size };
+        clipRot = selected.go.transform.rotation;
+        hasClip = true;
+        Notice($"{(cut ? "Cut" : "Copied")} {shapeNames[clip.shape]}  —  Ctrl+V to paste");
+        if (cut) { DeleteSelected(); StartPaste(); }
+    }
+
+    void StartPaste()
+    {
+        if (!hasClip) { Notice("Nothing copied yet (select a built mesh, Ctrl+C)"); return; }
+        pasting = true;
+        pasteYaw = 0f;
+        if (panelOpen || moving) ClosePanelAndMove(); // paste happens at the crosshair
+        Notice($"Pasting {shapeNames[clip.shape]}  —  LMB place (repeat), Q / Z turn, RMB / Esc stop");
+    }
+
+    void StopPaste() => pasting = false;
 
     void Duplicate()
     {
@@ -1024,13 +1072,15 @@ public class RE4MapEditor : MonoBehaviour
             ? "<b>MOVE / ROTATE / SCALE</b>  —  arrows move · rings rotate · small boxes scale (centre box = all) · N grid / O object snap  ·  click another built mesh to switch  ·  L local/world axes  ·  Del delete  ·  Ctrl+Z / Y undo / redo  ·  M / RMB / Enter / Esc done"
             : panelOpen
             ? "<b>BUILD MENU</b>  —  B / Esc close"
-            : "<b>MAP EDITOR</b>  —  LMB place  ·  RMB select / deselect  ·  Wheel / 1-0 mesh  ·  Q / Z rotate  ·  [ ] size  ·  X align to surface  ·  N grid snap  ·  O snap to built meshes  ·  B build menu  ·  M move selected  ·  Del delete  ·  Ctrl+Z / Ctrl+Y undo / redo";
+            : "<b>MAP EDITOR</b>  —  LMB place  ·  RMB select / deselect  ·  Wheel / 1-0 mesh  ·  Q / Z rotate  ·  [ ] size  ·  X align to surface  ·  N grid snap  ·  O snap to built meshes  ·  B build menu  ·  M move selected  ·  Del delete  ·  Ctrl+Z / Ctrl+Y undo / redo  ·  Ctrl+C / X / V copy / cut / paste";
         GUI.color = new Color(0f, 0f, 0f, 0.55f);
         GUI.DrawTexture(new Rect(10, 8, Screen.width - 20, 26), Texture2D.whiteTexture);
         GUI.color = Color.white;
         GUI.Label(new Rect(16, 10, Screen.width - 30, 24), help, hudStyle);
 
-        string state = $"Mesh: <b>{shapeNames[brush.shape]}</b>   Size {brush.size.x:0.##} × {brush.size.y:0.##} × {brush.size.z:0.##} m   Rot {brush.rot.y:0}°" +
+        string state = (pasting
+                           ? $"<color=#7fe0ff><b>PASTE {shapeNames[clip.shape]}</b></color>   Size {clip.size.x:0.##} × {clip.size.y:0.##} × {clip.size.z:0.##} m   Turn {pasteYaw:0}°"
+                           : $"Mesh: <b>{shapeNames[brush.shape]}</b>   Size {brush.size.x:0.##} × {brush.size.y:0.##} × {brush.size.z:0.##} m   Rot {brush.rot.y:0}°") +
                        $"   Align {(alignToSurface ? "ON" : "off")}   Grid {(gridSnap ? "ON" : "off")}   Object snap {(objectSnap ? "ON" : "off")}   Axes {(localAxes ? "local" : "world")}   Built: {placed.Count}";
         GUI.Label(new Rect(16, 36, Screen.width - 30, 24), state, hudStyle);
         if (Time.unscaledTime < noticeUntil) GUI.Label(new Rect(16, 58, 600, 24), $"<color=#ffc040>{notice}</color>", hudStyle);
@@ -1184,6 +1234,10 @@ public class RE4MapEditor : MonoBehaviour
             if (GUILayout.Button("Duplicate", btnStyle, GUILayout.Height(30))) Duplicate();
             GUILayout.EndHorizontal();
             GUILayout.BeginHorizontal();
+            if (GUILayout.Button("Copy (Ctrl+C)", btnStyle, GUILayout.Height(28))) Copy(false);
+            if (GUILayout.Button("Cut (Ctrl+X)", btnStyle, GUILayout.Height(28))) Copy(true);
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
             if (GUILayout.Button("Use as new mesh", btnStyle, GUILayout.Height(28)))
             {
                 brush.shape = selected.shape; brush.color = selected.color; brush.size = selected.size;
@@ -1201,7 +1255,8 @@ public class RE4MapEditor : MonoBehaviour
             if (GUILayout.Button("Delete (Del)", btnStyle, GUILayout.Height(28))) DeleteSelected();
             GUILayout.EndHorizontal();
         }
-        else GUILayout.Label("Nothing selected — RMB a built mesh (or place one) to edit it here.", smallStyle);
+        if (hasClip && GUILayout.Button($"Paste {shapeNames[clip.shape]} (Ctrl+V)", btnStyle, GUILayout.Height(28))) StartPaste();
+        if (selected == null || !selected.go) GUILayout.Label("Nothing selected — RMB a built mesh (or place one) to edit it here.", smallStyle);
 
         // ---- map ----
         GUILayout.Space(8);

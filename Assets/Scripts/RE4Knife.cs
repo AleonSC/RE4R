@@ -177,7 +177,7 @@ public class RE4Knife : MonoBehaviour
 
         // ---- Guard ----
         bool parkourBusy = player.Parkour && player.Parkour.BlocksAim;
-        bool wantGuard = input && GameInput.Guard && !IsBroken && !kicking && !slashing && !player.IsQuickTurning && !parkourBusy;
+        bool wantGuard = input && GameInput.Guard && !player.BuildMode && !IsBroken && !kicking && !slashing && !player.IsQuickTurning && !parkourBusy;
         if (wantGuard && !IsGuarding) guardStart = now;
         IsGuarding = wantGuard;
 

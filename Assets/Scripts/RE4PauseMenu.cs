@@ -52,7 +52,7 @@ public class RE4PauseMenu : MonoBehaviour
 
         if (!GameInput.EscapePressed) return;
         if (RE4Inventory.IsOpen || RE4Inventory.ClosedFrame == Time.frameCount) return; // Esc closes the case first
-        if (RE4MapEditor.WantsCursor || RE4MapEditor.ClosedFrame == Time.frameCount) return; // ...and the build menu / axis move
+        if (RE4MapEditor.ConsumesEscape || RE4MapEditor.ClosedFrame == Time.frameCount) return; // ...and the build menu / axis move / paste
         if (!IsPaused) Pause();
         else if (page == Page.Controls) page = Page.Main;
         else Resume();
