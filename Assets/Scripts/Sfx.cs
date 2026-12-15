@@ -44,6 +44,7 @@ public static class Sfx
         public const float GrenadePin = -12f, GrenadeBounce = -8f, FlashBang = -1.5f;
         public const float FireIgnite = -3f, FireLoop = -14f;
         public const float Magnum = -0.5f; // as loud as the shotgun, sharper
+        public const float Rifle = -1f;    // between the pistol and the bolt-action sniper
     }
 
     // ------------------------------------------------------------------ variant banks
@@ -386,6 +387,23 @@ public static class Sfx
         Echo(d, Range(r, 0.24f, 0.3f), 0.24f, 1800f);
         Echo(d, Range(r, 0.6f, 0.75f), 0.12f, 1100f);
         return Finish("ShotgunShot" + v, d, Level.Shotgun, 2.6f);
+    });
+
+    /// <summary>Semi-auto rifle: supersonic crack like the sniper but a shorter, lighter body and tail,
+    /// plus the action cycling (it fires as fast as you pull).</summary>
+    public static Bank RifleShot() => new Bank(4, v =>
+    {
+        var r = new System.Random(330 + v); float tune = Range(r, 0.96f, 1.04f);
+        var d = New(2.2f);
+        Noise(d, r, 0f, 1600f, 1.2f, 2400f, 16000f, 0.0001f);   // crack
+        Noise(d, r, 0f, 40f, 0.8f, 120f, 4000f * tune, 0.001f);   // body
+        Thump(d, 0f, 130f * tune, 46f * tune, 22f, 11f, 1.1f);    // punch
+        Clack(d, r, 0.035f, 2200f * tune, 0.14f);                  // bolt carrier cycling
+        Brass(d, r, Range(r, 0.5f, 0.65f), 0.03f);
+        Reverb(d, 2.0f, 0.28f, 3000f, 0.014f);
+        Echo(d, Range(r, 0.3f, 0.36f), 0.24f, 2000f);
+        Echo(d, Range(r, 0.8f, 0.95f), 0.12f, 1200f);
+        return Finish("RifleShot" + v, d, Level.Rifle, 2.4f);
     });
 
     public static Bank SniperShot() => new Bank(3, v =>

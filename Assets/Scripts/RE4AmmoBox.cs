@@ -114,6 +114,7 @@ public class RE4AmmoBox : MonoBehaviour
             case RE4Gun.Kind.FlashGrenade: return 1;
             case RE4Gun.Kind.IncendiaryGrenade: return 1;
             case RE4Gun.Kind.Magnum: return Random.Range(2, 5);
+            case RE4Gun.Kind.Rifle: return Random.Range(4, 9);
         }
         return 5;
     }
@@ -131,6 +132,7 @@ public class RE4AmmoBox : MonoBehaviour
             case RE4Gun.Kind.FlashGrenade: return new Color(0.75f, 0.77f, 0.8f);   // pale grey
             case RE4Gun.Kind.IncendiaryGrenade: return new Color(0.8f, 0.35f, 0.1f); // burnt orange
             case RE4Gun.Kind.Magnum: return new Color(0.5f, 0.12f, 0.35f);         // purple
+            case RE4Gun.Kind.Rifle: return new Color(0.4f, 0.33f, 0.2f);           // tan
             default: return new Color(0.5f, 0.5f, 0.5f);                     // bolts: grey
         }
     }
@@ -270,7 +272,7 @@ public class RE4AmmoBox : MonoBehaviour
         }
 
         PlayPickup(kind == RE4Gun.Kind.Shotgun ? Sfx.Pickup.Shells
-                 : kind == RE4Gun.Kind.Sniper ? Sfx.Pickup.Rifle
+                 : kind == RE4Gun.Kind.Sniper || kind == RE4Gun.Kind.Rifle ? Sfx.Pickup.Rifle
                  : kind == RE4Gun.Kind.BoltThrower ? Sfx.Pickup.Bolts
                  : kind == RE4Gun.Kind.RocketLauncher ? Sfx.Pickup.Rocket
                  : IsGrenadeKind(kind) ? Sfx.Pickup.Grenade

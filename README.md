@@ -17,7 +17,7 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 | RMB (hold) | Aim (slow walk, zoom, laser) |
 | LMB | Fire (only while aiming; hold for the TMP) |
 | R | Reload (bolt thrower, loaded: swap bolt / mine bolt) |
-| 1 / 2 / 3 / 5 / 6 / 7 / 8 / 9 / 0 / - / 4 / mouse wheel | Switch pistol / shotgun / sniper / TMP / bolt thrower / rocket launcher / grenade / flash grenade / incendiary grenade / magnum / knife (wheel zooms while scoped) |
+| 1 / 2 / 3 / 5 / 6 / 7 / 8 / 9 / 0 / - / = / 4 / mouse wheel | Switch pistol / shotgun / sniper / TMP / bolt thrower / rocket launcher / grenade / flash grenade / incendiary grenade / magnum / semi-auto rifle / knife (wheel zooms while scoped) |
 | LMB (knife equipped) | Knife slash (tap up to 3× for a combo) |
 | V (hold) | Knife guard / parry (works with any weapon) |
 | Space | Jump / climb / vault (parkour) |
@@ -64,6 +64,12 @@ Defaults listed; every key except Esc can be rebound.
 - Bolt action (~1.4 s between shots), 5 rounds, 2.6 s reload.
 - Slow scope sway; the spread ring shrinks to nothing when you hold steady.
 - Headshot kills a zombie outright, body shot staggers. The bullet **pierces up to 3 enemies** in a line.
+
+## Semi-auto rifle
+- **Key =** (after -). Scoped like the sniper (aim = look through the scope, mouse wheel for 2 zoom levels), but semi-auto: fires as fast as you click (~3.5/s), 10-round magazine, 30 spare, 2.2 s reload.
+- 3 body / 9 head (a headshot kills a walker); the bullet **pierces 2 enemies**. Lighter recoil and less scope sway than the sniper, and no bolt to work between shots.
+- You can **walk slowly while scoped** (the sniper locks you in place); moving widens the spread.
+- Loud: heard 70 m away, like the sniper.
 
 ## TMP (machine pistol)
 - **Key 5.** Full auto: hold fire while aiming, ~13 rounds/s, 30-round mag, 120 reserve, 1.8 s reload.
