@@ -515,7 +515,6 @@ public class RE4Parkour : MonoBehaviour
 
             if (TryStartWallRun(move, planarVel, ref vy)) return Control.NoGravity;
 
-
             // Holding Space + forward head-on into a tall wall → run up it (once per airtime). With Shift held
             // this wins over grabbing a low handhold; without, holds come first.
             bool wantClimb = jumpHeld && !wallClimbUsed && move.y > 0.5f && vy > -3f;
