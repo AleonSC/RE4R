@@ -5,7 +5,7 @@ using UnityEngine;
 /// - Jump (Space) with coyote time + input buffer, sprint-jump momentum, low air control.
 /// - Climb / mantle: jump at (or hold Space in the air against) a ledge up to ~2.3 m above your feet.
 /// - Vault: sprint + jump at a low, thin obstacle to hop over it without losing speed.
-///   Vault launch: press Space during (or just after) a vault to fling yourself forward, hard and fast.
+///   Vault launch: press Space during (or just after) a vault or any climb / mantle to fling yourself forward.
 /// - Vertical wall run: jump at a tall wall head-on holding Space + forward to run up it (once per airtime),
 ///   then mantle the top or grab the highest handhold in reach. Shift makes it win over grabbing a low hold.
 ///   Shift + Space while hanging: pull up and run up the wall to the next hold / ledge above.
@@ -56,12 +56,12 @@ public class RE4Parkour : MonoBehaviour
     public float vaultTime = 0.45f;
 
     [Header("Vault Launch")]
-    public float vaultLaunchSpeed = 26f;
-    public float vaultLaunchUp = 8f;
+    public float vaultLaunchSpeed = 19f;
+    public float vaultLaunchUp = 6f;
     [Tooltip("Press Space this long after a vault ends and it still launches.")]
     public float vaultLaunchWindow = 0.2f;
     [Tooltip("How fast the launch speed bleeds off in the air (1/s).")]
-    public float vaultLaunchDrag = 0.12f;
+    public float vaultLaunchDrag = 0.25f;
 
     [Header("Vertical Wall Run")]
     public float wallClimbSpeed = 7.5f;
@@ -554,8 +554,9 @@ public class RE4Parkour : MonoBehaviour
         planarVel = exitVel;
         vy = 0f;
 
-        // Space pressed during the vault: launch once we're over the top.
-        if (State == Move.Vaulting && jumpPressedAt > moveStart && p >= 0.5f && player.InputLocked)
+        // Space pressed during a vault or climb: launch once we're over the top / the lip.
+        float overAt = State == Move.Vaulting ? 0.5f : climbDrop ? 0.45f : 0.65f;
+        if (jumpPressedAt > moveStart && p >= overAt && player.InputLocked)
         {
             VaultLaunch(ref planarVel, ref vy);
             return Control.Normal;
@@ -563,7 +564,7 @@ public class RE4Parkour : MonoBehaviour
 
         if (p >= 1f)
         {
-            if (State == Move.Vaulting) vaultEndedAt = Time.time;
+            vaultEndedAt = Time.time; // a vault or a climb: Space just after still launches
             State = Move.None;
             climbDrop = false;
             cc.enabled = true;
