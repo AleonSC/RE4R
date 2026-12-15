@@ -30,7 +30,7 @@ public class RE4Grenade : MonoBehaviour
         selfDamage = 45, selfRadius = 4f, force = 22f, noise = 70f, fxScale = 1.2f, // <= 1.2: regular boom, not the rocket's
     };
 
-    public const float FlashRadius = 12f, FlashStunMax = 4.5f, FlashStunMin = 2.5f;
+    public const float FlashRadius = 12f, FlashStunMax = 5.5f, FlashStunMin = 3f;
     public const float FlashPlayerRange = 15f;
     // fxScale 1: full ringing and deafness up close (a flashbang is built to deafen).
     static readonly RE4Explosion.Settings FlashEars = new RE4Explosion.Settings { radius = 9f, fxScale = 1f };

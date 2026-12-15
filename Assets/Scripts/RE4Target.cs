@@ -95,10 +95,10 @@ public class RE4Target : MonoBehaviour
     public float whiffRecoverTime = 1.4f;
 
     [Header("Stagger (seconds)")]
-    public float headStagger = 1.6f;
+    public float headStagger = 2.2f;
     public float flinchTime = 0.35f;
-    public float parryStagger = 0.8f;
-    public float perfectParryStagger = 2.2f;
+    public float parryStagger = 1.1f;
+    public float perfectParryStagger = 2.8f;
     public float knockdownTime = 2f;
     [Tooltip("Leg hits (bullets) that drop the enemy to one knee, open for a kick. Hits of 3+ damage count double.")]
     public int legShotsToKneel = 2;
@@ -963,9 +963,9 @@ public class RE4Target : MonoBehaviour
                 if (vulnerable)
                 {
                     armTarget = -40f;
-                    sway = kneeling ? 0f : Mathf.Sin(now * 12f) * 6f;
+                    sway = kneeling ? 0f : Mathf.Sin(now * 3f + spawnPos.x) * 6f; // slow dazed rock, not a shiver
                     tint = OpenColor;
-                    tint.a = 0.25f + 0.2f * Mathf.Sin(now * 10f);
+                    tint.a = 0.25f + 0.2f * Mathf.Sin(now * 4f);
                 }
                 if (now >= stateUntil)
                 {
@@ -1012,7 +1012,7 @@ public class RE4Target : MonoBehaviour
         foreach (var a in arms) a.localRotation = Quaternion.Euler(armAngle, 0f, 0f);
 
         fall = Mathf.MoveTowards(fall, fallTarget, dt / (fallTarget > fall ? 0.45f : 0.6f));
-        tilt = Mathf.Lerp(tilt, tiltTarget, 1f - Mathf.Exp(-12f * dt));
+        tilt = Mathf.Lerp(tilt, tiltTarget, 1f - Mathf.Exp((state == State.Stagger ? -5f : -12f) * dt));
         // Custom bodies animate their own fall (ZombieBody) and ragdoll on death: leave the visual alone.
         if (!customBody) visual.localRotation = Quaternion.Euler(-85f * fall - tilt, 0f, sway);
         else if (state != State.Dead && !Ragdolled) visual.localRotation = Quaternion.Euler(-tilt, 0f, sway);

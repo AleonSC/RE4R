@@ -621,14 +621,18 @@ public class ZombieBody : MonoBehaviour
         // stagger (headshot / parry): head snaps back, arms flail; when open for a kick it reels on its heels
         bool stag = st == RE4Target.State.Stagger && !target.IsKneeling;
         float stagAmt = target.IsOpen ? 1f : 0.35f;
-        W(ref wStagger, ref vStagger, stag, 9f, 3f, dt);
+        W(ref wStagger, ref vStagger, stag, 6f, 1.8f, dt); // eases in on the hit, drifts back out
         if (wStagger > 0f)
         {
             System.Array.Copy(P, Q, N);
             float u = stateT;
-            Q[HdX] = -32f + Mathf.Sin(u * 9f) * 6f; Q[NkX] = -18f; Q[HdY] = 14f; Q[SpX] = -10f; Q[SpZ] = 9f + Mathf.Sin(u * 6f) * 5f;
-            Q[ShAX] = -135f + Mathf.Sin(u * 11f) * 22f; Q[ShAZ] = 30f; Q[ElA] = -55f;
-            Q[ShBX] = -25f + Mathf.Sin(u * 13f) * 18f; Q[ShBZ] = -35f; Q[ElB] = -30f;
+            // the jolt settles into a slow, dazed reel: big sharp motion first, then lazy drifting wobble
+            float jolt = Mathf.Exp(-u * 2.2f), daze = 1f - jolt;
+            float d1 = Mathf.Sin(u * 2.6f), d2 = Mathf.Sin(u * 1.9f + 1.3f), n1 = Nz(0.7f, 41), n2 = Nz(0.6f, 42);
+            Q[HdX] = -32f * jolt - 14f * daze + d1 * 5f; Q[NkX] = -18f * jolt - 6f * daze; Q[HdY] = 14f + n1 * 10f;
+            Q[SpX] = -10f * jolt + 4f * daze; Q[SpZ] = 9f * jolt + d2 * 6f;
+            Q[ShAX] = -135f * jolt - 45f * daze + d1 * 12f + n2 * 8f; Q[ShAZ] = 30f; Q[ElA] = -55f + d2 * 10f;
+            Q[ShBX] = -25f + d2 * 10f + n1 * 8f; Q[ShBZ] = -35f; Q[ElB] = -30f;
             Q[Jaw] = 30f; Q[HipsY] = 0.95f;
             Q[HpAX] = -20f; Q[KnA] = 25f; Q[HpBX] = 15f; Q[KnB] = 18f; Q[Curl] = 30f;
             Blend(P, Q, wStagger * stagAmt);
