@@ -34,8 +34,8 @@ using UnityEngine;
 ///     E again or Space cancels.
 ///   * Anything else (beams, undersides): hold E to swing. Steer with WASD, let go of E to fly off with your
 ///     momentum, Space to jump off with a boost.
-/// - Paraglider: press Space in the air (2.5 m+ off the ground) to open it. Look to steer, W to dive faster,
-///   S to slow down, A/D to drift. Updraft vents (<see cref="RE4Updraft"/>) carry you up. Space or crouch
+/// - Paraglider: press Shift in the air (2.5 m+ off the ground) to open it. Look to steer, W to dive faster,
+///   S to slow down, A/D to drift. Updraft vents (<see cref="RE4Updraft"/>) carry you up. Shift, Space or crouch
 ///   stows it; it also stows on landing or hitting a wall. Push forward into a ledge to grab it.
 /// RE4Player calls <see cref="Tick"/> once per frame from its movement step.
 /// </summary>
@@ -513,19 +513,21 @@ public class RE4Parkour : MonoBehaviour
                 return Control.Override;
             }
 
-            if (jumpBuffered && now - lastGrounded > 0.25f && CanDeployGlider())
-            {
-                jumpPressedAt = -10f;
-                StartGlide(planarVel);
-                return Control.NoGravity;
-            }
-
             if (TryStartWallRun(move, planarVel, ref vy)) return Control.NoGravity;
+
 
             // Holding Space + forward head-on into a tall wall → run up it (once per airtime). With Shift held
             // this wins over grabbing a low handhold; without, holds come first.
             bool wantClimb = jumpHeld && !wallClimbUsed && move.y > 0.5f && vy > -3f;
             if (wantClimb && GameInput.Sprint && TryStartWallClimb(ref vy)) return Control.NoGravity;
+
+            // Shift in the air: open the glider (after the wall-run checks, so Shift at a wall still runs on / up it;
+            // not with S held, which is the quick turn).
+            if (GameInput.SprintPressed && move.y > -0.5f && now - lastGrounded > 0.25f && CanDeployGlider())
+            {
+                StartGlide(planarVel);
+                return Control.NoGravity;
+            }
 
             // Pushing forward into a wall (holding Space, or already falling) → grab a handhold on it.
             if (move.y > 0.1f && (jumpHeld || vy < 0f)
@@ -2240,7 +2242,7 @@ public class RE4Parkour : MonoBehaviour
         float t = Time.time - glideStart;
         bool input = player.InputLocked;
         if (grounded || !input) { StowGlider(); return Control.Normal; }
-        if (GameInput.CrouchPressed || (jumpBuffered && t > 0.2f))
+        if (GameInput.CrouchPressed || (jumpBuffered && t > 0.2f) || (GameInput.SprintPressed && t > 0.2f))
         {
             jumpPressedAt = -10f;
             StowGlider();

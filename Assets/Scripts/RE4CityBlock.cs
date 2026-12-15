@@ -719,7 +719,7 @@ public static class RE4CityBlock
         Box(10.5f, 59.5f, 6.5f, 1.5f, 1.1f, mid2);
         Box(29.5f, 55.75f, 1.5f, 5.5f, 1.1f, mid2);
 
-        // Updraft by the market hall's west wall: open the glider (Space) and ride it up to the roofs
+        // Updraft by the market hall's west wall: open the glider (Shift) and ride it up to the roofs
         RE4Updraft.Create(P(33f, 48f), 2.5f, 18f);
     }
 
