@@ -99,7 +99,7 @@ public static class RE4Plaques
         m = RE4Streets.Textured(tex, Color.white, 0.4f);
         m.EnableKeyword("_EMISSION");
         m.SetTexture("_EmissionMap", tex);
-        m.SetColor("_EmissionColor", new Color(0.55f, 0.5f, 0.4f));
+        RE4Surfaces.Timed(m, "_EmissionColor", new Color(0.36f, 0.33f, 0.26f), Color.black);
         faces[id] = m;
         return m;
     }
@@ -116,8 +116,8 @@ public static class RE4Plaques
                 int e = Mathf.Min(Mathf.Min(x, w - 1 - x), Mathf.Min(y, h - 1 - y));
                 px[y * w + x] = e < 3 ? brass * 0.8f : e < 5 ? bg * 0.6f : bg;
             }
-        DrawText(px, w, h, id, 3, 9);       // ID, large, near the top
-        DrawText(px, w, h, name, 2, 47);    // name below
+        DrawText(id, 3, 9, w, h, (x, y) => px[y * w + x] = brass);       // ID, large, near the top
+        DrawText(name, 2, 47, w, h, (x, y) => px[y * w + x] = brass);    // name below
         for (int i = 0; i < px.Length; i++) px[i].a = 1f;
 
         var t = new Texture2D(w, h, TextureFormat.RGBA32, true)
@@ -127,29 +127,27 @@ public static class RE4Plaques
         t.SetPixels(px);
         t.Apply(true, true);
         return t;
+    }
 
-        // Draws centred text with its top at row `top` (counted from the top of the image).
-        void DrawText(Color[] buf, int bw, int bh, string text, int scale, int top)
+    /// <summary>Draws centred text into a w × h image (row 0 at the bottom), its top at row <paramref name="top"/> from the top.</summary>
+    internal static void DrawText(string text, int scale, int top, int w, int h, System.Action<int, int> dot)
+    {
+        int adv = 6 * scale, tw = text.Length * adv - scale;
+        int x0 = (w - tw) / 2;
+        for (int k = 0; k < text.Length; k++)
         {
-            int adv = 6 * scale, tw = text.Length * adv - scale;
-            int x0 = (bw - tw) / 2;
-            for (int k = 0; k < text.Length; k++)
-            {
-                string[] g = Glyph(text[k]);
-                for (int gy = 0; gy < 7; gy++)
-                    for (int gx = 0; gx < 5; gx++)
-                    {
-                        if (g[gy][gx] != '#') continue;
-                        for (int sy = 0; sy < scale; sy++)
-                            for (int sx = 0; sx < scale; sx++)
-                            {
-                                int x = x0 + k * adv + gx * scale + sx;
-                                int yTop = top + gy * scale + sy;
-                                int y = bh - 1 - yTop;                     // texture row 0 is the bottom
-                                if (x >= 0 && x < bw && y >= 0 && y < bh) buf[y * bw + x] = brass;
-                            }
-                    }
-            }
+            string[] g = Glyph(text[k]);
+            for (int gy = 0; gy < 7; gy++)
+                for (int gx = 0; gx < 5; gx++)
+                {
+                    if (g[gy][gx] != '#') continue;
+                    for (int sy = 0; sy < scale; sy++)
+                        for (int sx = 0; sx < scale; sx++)
+                        {
+                            int x = x0 + k * adv + gx * scale + sx, y = h - 1 - (top + gy * scale + sy);
+                            if (x >= 0 && x < w && y >= 0 && y < h) dot(x, y);
+                        }
+                }
         }
     }
 

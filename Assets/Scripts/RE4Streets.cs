@@ -22,15 +22,16 @@ public static class RE4Streets
 
     public static void CreateMaterials()
     {
-        Asphalt = Textured(MakeAsphalt(), Color.white, 0.12f);
-        Paving = Textured(MakePaving(), Color.white, 0.18f);
-        Cobbles = Textured(MakeCobbles(), Color.white, 0.22f);
-        Concrete = Textured(MakeConcrete(), Color.white, 0.1f);
-        Dirt = Textured(MakeDirt(), Color.white, 0.05f);
+        // (Street textures carry their shine in the alpha: it has been raining.)
+        Asphalt = Textured(MakeAsphalt(), Color.white, 0.8f);
+        Paving = Textured(MakePaving(), Color.white, 0.8f);
+        Cobbles = Textured(MakeCobbles(), Color.white, 0.8f);
+        Concrete = Textured(MakeConcrete(), Color.white, 0.15f);
+        Dirt = Textured(MakeDirt(), Color.white, 0.8f);
         Sfx.SetSurface(Sfx.Surface.Gravel, Dirt);
         kerb = Textured(Concrete.mainTexture, new Color(0.95f, 0.94f, 0.9f), 0.1f);
         gutter = Textured(Concrete.mainTexture, new Color(0.62f, 0.61f, 0.6f), 0.15f);
-        patch = Textured(Asphalt.mainTexture, new Color(0.78f, 0.78f, 0.8f), 0.12f);
+        patch = Textured(Asphalt.mainTexture, new Color(0.78f, 0.78f, 0.8f), 0.7f);
 
         var wear = MakePaintWear();
         paintWhite = Cutout(wear, new Color(0.88f, 0.88f, 0.85f));
@@ -42,7 +43,7 @@ public static class RE4Streets
         lampPost = Prims.Lit(new Color(0.12f, 0.16f, 0.14f));
         lampGlow = Prims.Lit(new Color(1f, 0.93f, 0.78f));
         lampGlow.EnableKeyword("_EMISSION");
-        lampGlow.SetColor("_EmissionColor", new Color(1f, 0.85f, 0.6f) * 1.5f);
+        RE4Surfaces.Timed(lampGlow, "_EmissionColor", new Color(1f, 0.8f, 0.52f) * 2.6f, new Color(1f, 0.85f, 0.6f) * 1.2f);
         hydrant = Prims.Lit(new Color(0.7f, 0.12f, 0.08f));
         bin = Prims.Lit(new Color(0.15f, 0.25f, 0.18f));
         Sfx.SetSurface(Sfx.Surface.Metal, lampPost, iron, grate, hydrant, bin); // lamp caps, manholes, drains, bins
@@ -53,6 +54,7 @@ public static class RE4Streets
         var m = Prims.Lit(tint);
         m.mainTexture = tex;
         SetGloss(m, gloss);
+        RE4Surfaces.Dress(m, tex, gloss);
         return m;
     }
 
@@ -103,6 +105,7 @@ public static class RE4Streets
         var v = mesh.vertices;
         var n = mesh.normals;
         var uv = new Vector2[v.Length];
+        var tan = new Vector4[v.Length];   // normal maps need to know which way u and v run
         var t = go.transform;
         for (int i = 0; i < v.Length; i++)
         {
@@ -112,9 +115,47 @@ public static class RE4Streets
             Vector2 q = ay >= ax && ay >= az ? new Vector2(p.x, p.z)
                       : ax >= az ? new Vector2(p.z, p.y) : new Vector2(p.x, p.y);
             uv[i] = q / tile;
+
+            Vector3 du = ax >= az && ay < ax ? Vector3.forward : Vector3.right, dv = ay >= ax && ay >= az ? Vector3.forward : Vector3.up;
+            Vector3 lt = t.InverseTransformDirection(du);
+            tan[i] = new Vector4(lt.x, lt.y, lt.z, Vector3.Dot(Vector3.Cross(nn, du), dv) < 0f ? -1f : 1f);
         }
         mesh.uv = uv;
+        mesh.tangents = tan;
         mf.sharedMesh = mesh;
+    }
+
+    static Mesh upright;
+
+    /// <summary>
+    /// Swap a box's mesh for a unit cube whose four sides all show their texture whole, upright and the right way round
+    /// (the built-in cube turns some of them): for windows, doors and signs.
+    /// </summary>
+    public static GameObject Upright(GameObject go)
+    {
+        if (!upright)
+        {
+            var dirs = new[] { Vector3.forward, Vector3.back, Vector3.right, Vector3.left, Vector3.up, Vector3.down };
+            var v = new Vector3[24]; var n = new Vector3[24]; var uv = new Vector2[24]; var tan = new Vector4[24]; var tri = new int[36];
+            for (int f = 0; f < 6; f++)
+            {
+                Vector3 d = dirs[f], up = f < 4 ? Vector3.up : Vector3.forward, r = Vector3.Cross(up, -d);
+                float w = Vector3.Dot(Vector3.Cross(d, r), up) < 0f ? -1f : 1f;
+                for (int k = 0; k < 4; k++)   // bottom left, top left, top right, bottom right as you look at it
+                {
+                    float a = k >= 2 ? 1f : 0f, b = k == 1 || k == 2 ? 1f : 0f;
+                    v[f * 4 + k] = d * 0.5f + r * (a - 0.5f) + up * (b - 0.5f);
+                    n[f * 4 + k] = d;
+                    uv[f * 4 + k] = new Vector2(a, b);
+                    tan[f * 4 + k] = new Vector4(r.x, r.y, r.z, w);
+                }
+                int q = f * 4, t = f * 6;
+                tri[t] = q; tri[t + 1] = q + 1; tri[t + 2] = q + 2; tri[t + 3] = q; tri[t + 4] = q + 2; tri[t + 5] = q + 3;
+            }
+            upright = new Mesh { name = "UprightCube", vertices = v, normals = n, uv = uv, tangents = tan, triangles = tri };
+        }
+        go.GetComponent<MeshFilter>().sharedMesh = upright;
+        return go;
     }
 
     // ------------------------------------------------------------------ Sidewalks
@@ -308,11 +349,28 @@ public static class RE4Streets
         var light = new GameObject("StreetLamp").AddComponent<Light>();
         light.type = LightType.Spot;
         light.transform.SetPositionAndRotation(top + dir * 1.45f - Vector3.up * 0.25f, Quaternion.Euler(90f, 0f, 0f));
-        light.color = new Color(1f, 0.78f, 0.5f);
-        light.spotAngle = 70f;
-        light.range = 8f;
-        light.intensity = 2.2f;
+        light.color = new Color(1f, 0.74f, 0.43f);
+        light.spotAngle = 96f;
+        light.range = 12f;
+        light.intensity = RE4Surfaces.Lamp(2.6f);
         light.shadows = LightShadows.None;
+
+        // The haze it lights up, and a halo round the head. A few lamps have a dying tube.
+        if (!coneMat)
+        {
+            coneMat = RE4Surfaces.Glow(RE4Surfaces.Shaft(), Color.white);
+            RE4Surfaces.Timed(coneMat, "_Color", new Color(1f, 0.72f, 0.4f, 0.085f), new Color(1f, 0.8f, 0.5f, 0.012f));
+            haloMat = RE4Surfaces.Glow(RE4Surfaces.Halo(), Color.white);
+            RE4Surfaces.Timed(haloMat, "_Color", new Color(1f, 0.72f, 0.4f, 0.55f), new Color(1f, 0.8f, 0.5f, 0.05f));
+        }
+        var cone = RE4Surfaces.LightCone(null, light.transform.position, Vector3.down, 5.6f, 0.16f, 3.2f, coneMat).GetComponent<Renderer>();
+        var glowDot = Prims.Make(PrimitiveType.Quad, null, light.transform.position, Vector3.one * 1.5f, haloMat, false);
+        glowDot.name = "LampHalo";
+        RE4Surfaces.NoShadows(glowDot.GetComponent<Renderer>());
+        var life = light.gameObject.AddComponent<RE4LampLife>();
+        life.cone = cone;
+        life.halo = glowDot.GetComponent<Renderer>();
+        life.dying = Hash(Mathf.RoundToInt(x * 10f), Mathf.RoundToInt(s * 10f), 77) > 0.82f;
 
         // The lamp buzzes: heard walking under it, and plainly when you're stood on top of the post.
         if (!lampHum) lampHum = Sfx.LampHum();
@@ -331,6 +389,7 @@ public static class RE4Streets
     }
 
     static AudioClip lampHum;
+    static Material coneMat, haloMat;
 
     public static void Bollard(float x, float s)
     {
@@ -415,21 +474,34 @@ public static class RE4Streets
         return t;
     }
 
+    /// <summary>A street texture with its relief, and its shine in the alpha.</summary>
+    static Texture2D Finish(Color[] px, float[] height, float depth)
+    {
+        var t = Finish(px, Size, Size, true);
+        RE4Surfaces.AddRelief(t, height, Size, Size, depth);
+        RE4Surfaces.GlossFromAlpha(t);
+        return t;
+    }
+
     static int Idx(int x, int y) => ((y % Size + Size) % Size) * Size + ((x % Size + Size) % Size);
 
     static Texture2D MakeAsphalt()
     {
         var px = new Color[Size * Size];
+        var hgt = new float[Size * Size];
         for (int y = 0; y < Size; y++)
             for (int x = 0; x < Size; x++)
             {
                 float u = x / (float)Size, v = y / (float)Size;
-                float c = 0.25f + 0.07f * (Fbm(u, v, 8, 5, 11) - 0.5f) + 0.05f * (Noise(u, v, 2, 12) - 0.5f);
+                float rough = Fbm(u, v, 8, 5, 11);
+                float c = 0.22f + 0.07f * (rough - 0.5f) + 0.05f * (Noise(u, v, 2, 12) - 0.5f);
                 float r = Hash(x, y, 13);
                 if (r > 0.92f) c += 0.13f * Hash(x, y, 14);      // light aggregate
                 else if (r < 0.06f) c -= 0.05f;                  // pits
                 c += 0.025f * (Hash(x, y, 15) - 0.5f);
-                px[y * Size + x] = new Color(c, c, c * 1.03f);
+                float damp = Mathf.Clamp01((0.62f - rough) * 3f);                          // hollows hold water
+                hgt[y * Size + x] = 0.5f * rough + 0.5f * Hash(x, y, 13) * (1f - 0.6f * damp);
+                px[y * Size + x] = new Color(c, c, c * 1.03f, 0.42f + 0.42f * damp);
             }
 
         var rng = new System.Random(3);
@@ -444,8 +516,9 @@ public static class RE4Streets
                     if (d >= 1f) continue;
                     float k = (1f - d) * (1f - d) * 0.35f * (0.6f + 0.4f * Hash(x, y, 16));
                     int id = Idx(cx + x, cy + y);
+                    float shine = px[id].a;
                     px[id] *= 1f - k;
-                    px[id].a = 1f;
+                    px[id].a = shine;
                 }
         }
         // Cracks: wandering dark lines
@@ -459,17 +532,19 @@ public static class RE4Streets
                 x += Mathf.Cos(ang);
                 y += Mathf.Sin(ang);
                 Darken(px, (int)x, (int)y, 0.55f);
+                hgt[Idx((int)x, (int)y)] = -0.6f;
+                hgt[Idx((int)x + 1, (int)y)] = -0.3f;
                 Darken(px, (int)x + 1, (int)y, 0.85f);
                 Darken(px, (int)x, (int)y + 1, 0.85f);
             }
         }
-        return Finish(px, Size, Size);
+        return Finish(px, hgt, 1.6f);
     }
 
     static void Darken(Color[] px, int x, int y, float k)
     {
         int id = Idx(x, y);
-        px[id] = new Color(px[id].r * k, px[id].g * k, px[id].b * k, 1f);
+        px[id] = new Color(px[id].r * k, px[id].g * k, px[id].b * k, px[id].a);
     }
 
     /// <summary>Square slabs (4 × 4 per repeat, 0.6 m at the default 2.4 m tile) in a half-offset bond.</summary>
@@ -477,6 +552,7 @@ public static class RE4Streets
     {
         const int slab = Size / 4;
         var px = new Color[Size * Size];
+        var hgt = new float[Size * Size];
         for (int y = 0; y < Size; y++)
             for (int x = 0; x < Size; x++)
             {
@@ -487,19 +563,25 @@ public static class RE4Streets
                 int e = Mathf.Min(Mathf.Min(lx, slab - 1 - lx), Mathf.Min(ly, slab - 1 - ly));
                 float u = x / (float)Size, v = y / (float)Size;
                 float c;
-                if (e < 3) c = 0.36f + 0.06f * Hash(x, y, 21);                       // grout
+                // Slabs sit a little proud, each tipped its own way, with rounded edges
+                float tipX = Hash(col, row, 27) - 0.5f, tipY = Hash(col, row, 28) - 0.5f;
+                float grit = Fbm(u, v, 32, 3, 29);
+                hgt[y * Size + x] = Mathf.Clamp01((e - 1) / 5f) * 0.75f + (tipX * lx + tipY * ly) / slab * 0.6f + 0.18f * grit + 0.06f * Hash(x, y, 24);
+                float damp = Mathf.Clamp01((Fbm(u, v, 5, 3, 30) - 0.42f) * 4f);
+                if (e < 3) c = 0.30f + 0.06f * Hash(x, y, 21);                       // grout
                 else
                 {
-                    c = 0.66f + 0.09f * (Hash(col, row, 22) - 0.5f);                   // per-slab tone
+                    c = 0.60f + 0.11f * (Hash(col, row, 22) - 0.5f);                   // per-slab tone
                     c += 0.06f * (Fbm(u, v, 16, 4, 23) - 0.5f);
                     c += 0.03f * (Hash(x, y, 24) - 0.5f);
                     if (e < 8) c -= (8 - e) * 0.007f;                                   // worn edges
                     if (Hash(col, row, 25) > 0.85f)                                     // the odd stained slab
                         c -= 0.08f * Fbm(u, v, 8, 3, 26);
                 }
-                px[y * Size + x] = new Color(c, c * 0.98f, c * 0.94f);
+                c *= 1f - 0.2f * damp;
+                px[y * Size + x] = new Color(c, c * 0.98f, c * 0.94f, (e < 3 ? 0.35f : 0.45f) + 0.4f * damp);
             }
-        return Finish(px, Size, Size);
+        return Finish(px, hgt, 5f);
     }
 
     /// <summary>Granite setts in running bond (16 rows × 8 per repeat; 2 m tile → 25 × 12.5 cm).</summary>
@@ -507,6 +589,7 @@ public static class RE4Streets
     {
         const int rows = 16, cols = 8, rh = Size / rows, cw = Size / cols;
         var px = new Color[Size * Size];
+        var hgt = new float[Size * Size];
         for (int y = 0; y < Size; y++)
             for (int x = 0; x < Size; x++)
             {
@@ -519,6 +602,8 @@ public static class RE4Streets
                 float d = Mathf.Pow(Mathf.Pow(dx, 6f) + Mathf.Pow(dy, 4f), 1f / 6f);
                 float u = x / (float)Size, v = y / (float)Size;
                 float tone = Hash(col, row, 31);
+                hgt[y * Size + x] = Mathf.Max(0f, 1f - Mathf.Pow(d, 5f)) * (0.8f + 0.3f * Hash(col, row, 36))
+                                    + (Hash(col, row, 37) - 0.5f) * 0.5f * lx + 0.12f * Fbm(u, v, 32, 3, 33);
                 Color c;
                 if (d > 0.93f)
                 {
@@ -533,46 +618,57 @@ public static class RE4Streets
                     float warm = Hash(col, row, 35) * 0.06f;
                     c = new Color(g + warm, g + warm * 0.4f, g - warm * 0.3f);
                 }
+                c.a = d > 0.93f ? 0.7f : 0.52f + 0.25f * tone;                           // worn smooth; water in the joints
                 px[y * Size + x] = c;
             }
-        return Finish(px, Size, Size);
+        return Finish(px, hgt, 7f);
     }
 
     /// <summary>Concrete with a control joint along the tile edges (kerbstones at 1 m, yard slabs at 4 m).</summary>
     static Texture2D MakeConcrete()
     {
         var px = new Color[Size * Size];
+        var hgt = new float[Size * Size];
         for (int y = 0; y < Size; y++)
             for (int x = 0; x < Size; x++)
             {
                 float u = x / (float)Size, v = y / (float)Size;
-                float c = 0.6f + 0.08f * (Fbm(u, v, 4, 6, 41) - 0.5f) + 0.04f * (Hash(x, y, 42) - 0.5f);
-                if (Hash(x, y, 43) > 0.97f) c -= 0.08f;                                  // air pockets
+                float cloud = Fbm(u, v, 4, 6, 41);
+                float c = 0.6f + 0.13f * (cloud - 0.5f) + 0.04f * (Hash(x, y, 42) - 0.5f);
+                bool pit = Hash(x, y, 43) > 0.97f;
+                hgt[y * Size + x] = cloud + 0.12f * Hash(x, y, 42) - (pit ? 0.35f : 0f);
+                if (pit) c -= 0.08f;                                                     // air pockets
                 int e = Mathf.Min(Mathf.Min(x, Size - 1 - x), Mathf.Min(y, Size - 1 - y));
                 if (e < 2) c *= 0.6f;
                 else if (e < 5) c *= 0.9f;
+                if (e < 3) hgt[y * Size + x] -= 0.8f;
                 px[y * Size + x] = new Color(c, c * 0.99f, c * 0.96f);
             }
-        return Finish(px, Size, Size);
+        var t = Finish(px, Size, Size);
+        RE4Surfaces.AddRelief(t, hgt, Size, Size, 2.2f);
+        return t;
     }
 
     static Texture2D MakeDirt()
     {
         var px = new Color[Size * Size];
+        var hgt = new float[Size * Size];
         for (int y = 0; y < Size; y++)
             for (int x = 0; x < Size; x++)
             {
                 float u = x / (float)Size, v = y / (float)Size;
                 float n = Fbm(u, v, 6, 6, 51);
+                hgt[y * Size + x] = n + 0.16f * Hash(x / 3, y / 3, 55);
                 var c = Color.Lerp(new Color(0.33f, 0.27f, 0.2f), new Color(0.5f, 0.44f, 0.34f), n);
                 float r = Hash(x, y, 52);
                 if (r > 0.9f) c = Color.Lerp(c, new Color(0.58f, 0.57f, 0.55f), 0.7f * Hash(x, y, 53)); // gravel
                 else if (r < 0.05f) c *= 0.75f;
-                if (Fbm(u, v, 4, 3, 54) < 0.32f) c *= 0.8f;                                 // damp patches
-                c.a = 1f;
+                float damp = Mathf.Clamp01((0.42f - Fbm(u, v, 4, 3, 54)) * 8f);              // damp patches
+                c *= 1f - 0.35f * damp;
+                c.a = 0.12f + 0.6f * damp;
                 px[y * Size + x] = c;
             }
-        return Finish(px, Size, Size);
+        return Finish(px, hgt, 7f);
     }
 
     /// <summary>White with a noisy alpha: worn, chipped paint for the cutout shader.</summary>

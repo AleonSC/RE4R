@@ -60,6 +60,7 @@ public static class RE4DemoBootstrap
         glow.shadows = LightShadows.None;
         glow.renderMode = LightRenderMode.ForcePixel;
         RE4TimeOfDay.SetPlayer(player.Cam, glow);
+        player.Cam.gameObject.AddComponent<RE4PostFx>();
         go.AddComponent<RE4Parkour>();
         go.AddComponent<RE4ClimbBody>();
         go.AddComponent<RE4Ambience>();

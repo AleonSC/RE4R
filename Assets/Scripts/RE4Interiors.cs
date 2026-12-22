@@ -89,12 +89,12 @@ public static class RE4Interiors
         daylight = new Material[3];
         for (int i = 0; i < 3; i++)
         {
-            // Windows from inside: the same frames, glowing with daylight.
+            // Windows from inside: the same frames, glowing with daylight (moonlight at night).
             var tex = RE4Buildings.WindowTexture(i);
             var m = Tex(tex, new Color(0.9f, 0.92f, 0.95f), 0.8f);
             m.EnableKeyword("_EMISSION");
             m.SetTexture("_EmissionMap", tex);
-            m.SetColor("_EmissionColor", new Color(0.9f, 0.95f, 1f) * 1.3f);
+            RE4Surfaces.Timed(m, "_EmissionColor", new Color(0.12f, 0.17f, 0.26f), new Color(0.9f, 0.95f, 1f) * 1.8f);
             daylight[i] = m;
         }
     }
@@ -224,7 +224,7 @@ public static class RE4Interiors
             bool sill = wy - (1f + 3f * f) < 0.01f;
             for (float a = 2f; a + 1.4f < len - 1f; a += 3.5f)
             {
-                B(a, dep - T - 0.06f, 1.4f, 0.035f, wt - wy, daylight[rng.Next(3)], wy);
+                RE4Streets.Upright(B(a, dep - T - 0.06f, 1.4f, 0.035f, wt - wy, daylight[rng.Next(3)], wy));
                 if (sill) B(a - 0.1f, dep - T - 0.2f, 1.6f, 0.18f, 0.05f, wood, wy - 0.05f);   // inner sill
             }
         }

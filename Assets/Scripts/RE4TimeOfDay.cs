@@ -3,8 +3,9 @@ using UnityEngine.Rendering;
 
 /// <summary>
 /// Day / night switch (pause menu → Controls → GAME → Daytime, saved).
-/// Night: no sun, black sky, near-black ambient and fog; you see only what lamps, the player light and the flashlight touch.
-/// Day: the scene's sun, sky and grey haze.
+/// Night: a low moon behind drifting cloud, dark blue haze and very little ambient light; lamps, the player light and
+/// the flashlight do the rest. Day: a pale sun through overcast, with haze.
+/// The sky is one shader (Resources/RE4Sky) whose horizon colour matches the fog, so far streets melt into it.
 /// </summary>
 public static class RE4TimeOfDay
 {
@@ -14,11 +15,37 @@ public static class RE4TimeOfDay
     static Light sun, playerLight;
     static Camera cam;
     static bool captured;
-    static Material daySkybox;
-    static AmbientMode dayAmbientMode;
-    static Color daySky, dayEquator, dayGround;
-    static DefaultReflectionMode dayReflMode;
-    static float dayReflIntensity;
+    static Material daySkybox;   // the scene's own, used only if our sky shader is missing
+
+    /// <summary>Everything that differs between night and day.</summary>
+    class Mood
+    {
+        public Color zenith, horizon, cloudLit, cloudDark, disc, below;
+        public float discSize, discPower, glow, cover, stars, craters;
+        public Color ambientSky, ambientSide, ambientGround;
+        public float fog, reflections;
+        public Material sky;
+        public Cubemap reflection;
+    }
+
+    static readonly Mood Night = new Mood
+    {
+        zenith = new Color(0.035f, 0.055f, 0.10f), horizon = new Color(0.095f, 0.125f, 0.17f), below = new Color(0.03f, 0.035f, 0.045f),
+        cloudLit = new Color(0.30f, 0.36f, 0.45f), cloudDark = new Color(0.05f, 0.065f, 0.095f), disc = new Color(0.86f, 0.93f, 1f),
+        discSize = 0.032f, discPower = 2.2f, glow = 0.35f, cover = 0.52f, stars = 0.9f, craters = 1f,
+        ambientSky = new Color(0.115f, 0.145f, 0.20f), ambientSide = new Color(0.08f, 0.095f, 0.125f), ambientGround = new Color(0.05f, 0.052f, 0.06f),
+        fog = 0.017f, reflections = 0.8f,
+    };
+    static readonly Mood Day = new Mood
+    {
+        zenith = new Color(0.50f, 0.56f, 0.62f), horizon = new Color(0.70f, 0.71f, 0.69f), below = new Color(0.33f, 0.32f, 0.30f),
+        cloudLit = new Color(0.90f, 0.89f, 0.85f), cloudDark = new Color(0.50f, 0.53f, 0.56f), disc = new Color(1f, 0.95f, 0.84f),
+        discSize = 0.02f, discPower = 5f, glow = 0.9f, cover = 0.72f, stars = 0f, craters = 0f,
+        ambientSky = new Color(0.50f, 0.54f, 0.58f), ambientSide = new Color(0.42f, 0.43f, 0.43f), ambientGround = new Color(0.27f, 0.26f, 0.24f),
+        fog = 0.0085f, reflections = 0.7f,
+    };
+    static Light moon;
+    static Shader skyShader;
 
     public static bool Daytime
     {
@@ -32,18 +59,12 @@ public static class RE4TimeOfDay
         }
     }
 
-    /// <summary>Called once the world is built. Grabs (or makes) the sun and remembers the scene's day settings.</summary>
+    /// <summary>Called once the world is built. Grabs (or makes) the sun, makes the moon.</summary>
     public static void Init()
     {
         if (!captured)
         {
             daySkybox = RenderSettings.skybox;
-            dayAmbientMode = RenderSettings.ambientMode;
-            daySky = RenderSettings.ambientSkyColor;
-            dayEquator = RenderSettings.ambientEquatorColor;
-            dayGround = RenderSettings.ambientGroundColor;
-            dayReflMode = RenderSettings.defaultReflectionMode;
-            dayReflIntensity = RenderSettings.reflectionIntensity;
             captured = true;
         }
 
@@ -65,7 +86,23 @@ public static class RE4TimeOfDay
             sun.shadows = LightShadows.Soft;
             sun.transform.rotation = Quaternion.Euler(45f, -35f, 0f);
         }
+        moon = new GameObject("Moon").AddComponent<Light>();
+        moon.type = LightType.Directional;
+        moon.color = new Color(0.62f, 0.76f, 1f);
+        moon.intensity = 0.42f;
+        moon.shadows = LightShadows.Soft;
+        moon.shadowStrength = 0.96f;    // or moonlight would leak into the houses
+        moon.shadowNormalBias = 0.3f;
+        moon.transform.rotation = Quaternion.Euler(38f, 152f, 0f);
+        moon.gameObject.SetActive(false);
+
+        skyShader = Resources.Load<Shader>("RE4Sky");
+        if (skyShader && !skyShader.isSupported) skyShader = null;
         QualitySettings.pixelLightCount = 12;   // lamps + player light + flashlight + muzzle flash, all per-pixel
+        QualitySettings.antiAliasing = Mathf.Max(4, QualitySettings.antiAliasing);   // railings, wires and ladders are thin
+        QualitySettings.shadowDistance = 90f;
+        QualitySettings.shadowCascades = 4;
+        QualitySettings.shadowResolution = ShadowResolution.VeryHigh;
         Apply();
     }
 
@@ -81,39 +118,95 @@ public static class RE4TimeOfDay
     {
         bool day = Daytime;
         if (sun) sun.gameObject.SetActive(day);
-        RenderSettings.sun = day ? sun : null;
+        if (moon) moon.gameObject.SetActive(!day);
+        RenderSettings.sun = day ? sun : moon;
         if (playerLight) playerLight.enabled = !day;
 
-        if (day)
+        Mood m = day ? Day : Night;
+        if (skyShader)
         {
-            RenderSettings.skybox = daySkybox;
-            RenderSettings.ambientMode = dayAmbientMode;
-            RenderSettings.ambientSkyColor = daySky;
-            RenderSettings.ambientEquatorColor = dayEquator;
-            RenderSettings.ambientGroundColor = dayGround;
-            RenderSettings.defaultReflectionMode = dayReflMode;
-            RenderSettings.reflectionIntensity = dayReflIntensity;
-            RenderSettings.fogDensity = 0.012f;
-            RenderSettings.fogColor = new Color(0.6f, 0.62f, 0.62f);
+            SetSky(m, day ? sun : moon);
+            RenderSettings.skybox = m.sky;
         }
-        else
-        {
-            RenderSettings.skybox = null;
-            RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.012f, 0.013f, 0.018f);
-            RenderSettings.defaultReflectionMode = DefaultReflectionMode.Custom;
-            RenderSettings.reflectionIntensity = 0f;
-            RenderSettings.fogDensity = 0.02f;   // a little black haze so lamp pools fade with distance
-            RenderSettings.fogColor = Color.black;
-        }
+        else RenderSettings.skybox = day ? daySkybox : null;
+
+        RenderSettings.ambientMode = AmbientMode.Trilight;
+        RenderSettings.ambientSkyColor = m.ambientSky;
+        RenderSettings.ambientEquatorColor = m.ambientSide;
+        RenderSettings.ambientGroundColor = m.ambientGround;
+
+        if (!m.reflection) m.reflection = MakeReflection(m);
+        RenderSettings.defaultReflectionMode = DefaultReflectionMode.Custom;
+#if UNITY_2022_1_OR_NEWER
+        RenderSettings.customReflectionTexture = m.reflection;
+#else
+        RenderSettings.customReflection = m.reflection;
+#endif
+        RenderSettings.reflectionIntensity = m.reflections;
+
         RenderSettings.fog = true;
         RenderSettings.fogMode = FogMode.Exponential;
+        RenderSettings.fogDensity = m.fog;
+        RenderSettings.fogColor = m.horizon;
+
+        RE4Surfaces.OnTimeOfDay(day);
 
         if (cam)
         {
-            cam.clearFlags = day && daySkybox ? CameraClearFlags.Skybox : CameraClearFlags.SolidColor;
-            cam.backgroundColor = day ? new Color(0.6f, 0.62f, 0.62f) : Color.black;
+            cam.clearFlags = RenderSettings.skybox ? CameraClearFlags.Skybox : CameraClearFlags.SolidColor;
+            cam.backgroundColor = m.horizon;
         }
         DynamicGI.UpdateEnvironment();   // refresh the ambient probe after the sky change
+    }
+
+    static void SetSky(Mood m, Light source)
+    {
+        if (!m.sky) m.sky = new Material(skyShader) { name = "Sky" };
+        m.sky.SetColor("_Zenith", m.zenith);
+        m.sky.SetColor("_Horizon", m.horizon);
+        m.sky.SetColor("_CloudLit", m.cloudLit);
+        m.sky.SetColor("_CloudDark", m.cloudDark);
+        m.sky.SetColor("_Disc", m.disc);
+        m.sky.SetVector("_DiscDir", source ? -source.transform.forward : Vector3.up);
+        m.sky.SetFloat("_DiscSize", m.discSize);
+        m.sky.SetFloat("_DiscPower", m.discPower);
+        m.sky.SetFloat("_Glow", m.glow);
+        m.sky.SetFloat("_Cover", m.cover);
+        m.sky.SetFloat("_Stars", m.stars);
+        m.sky.SetFloat("_Craters", m.craters);
+    }
+
+    /// <summary>
+    /// What wet cobbles, glass and metal mirror: a soft copy of the sky, bright band low down, dark below.
+    /// Each smaller mip is the same picture blurred a bit more (rough surfaces read those).
+    /// </summary>
+    static Cubemap MakeReflection(Mood m)
+    {
+        const int size = 32;
+        var cube = new Cubemap(size, TextureFormat.RGBA32, true) { name = "SkyReflection", wrapMode = TextureWrapMode.Clamp };
+        Color average = (m.zenith + m.horizon + m.below) / 3f;
+        for (int mip = 0, n = size; n >= 1; mip++, n /= 2)
+        {
+            float blur = mip / 5f, band = Mathf.Lerp(0.05f, 0.7f, blur);
+            var px = new Color[n * n];
+            for (int f = 0; f < 6; f++)
+            {
+                for (int y = 0; y < n; y++)
+                    for (int x = 0; x < n; x++)
+                    {
+                        float u = (x + 0.5f) / n * 2f - 1f, v = (y + 0.5f) / n * 2f - 1f;
+                        float len = Mathf.Sqrt(u * u + v * v + 1f);
+                        float h = (f == 2 ? 1f : f == 3 ? -1f : -v) / len;    // how far up this texel looks
+                        Color up = Color.Lerp(m.horizon, Color.Lerp(m.zenith, m.cloudLit, 0.3f), Mathf.Clamp01(h * 1.6f));
+                        Color c = Color.Lerp(m.below, up, Mathf.SmoothStep(0f, 1f, (h + band) / (2f * band)));
+                        c = Color.Lerp(c, average, blur * 0.6f);
+                        c.a = 1f;
+                        px[y * n + x] = c;
+                    }
+                cube.SetPixels(px, (CubemapFace)f, mip);
+            }
+        }
+        cube.Apply(false);
+        return cube;
     }
 }

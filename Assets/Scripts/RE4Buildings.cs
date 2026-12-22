@@ -19,7 +19,7 @@ public static class RE4Buildings
 {
     public static Texture Brick, Plaster;
     static Material stone, plinth, roof, pipe, door, acUnit, planter, leaves, stripes;
-    static Material[] glass, signs;
+    static Material[] glass, litGlass, signs;
     static readonly List<GameObject> decor = new List<GameObject>();
     static System.Random rng = new System.Random(42);
 
@@ -36,15 +36,23 @@ public static class RE4Buildings
         roof = RE4Streets.Textured(RE4Streets.Asphalt.mainTexture, new Color(1.25f, 1.22f, 1.18f), 0.05f);
         pipe = Prims.Lit(new Color(0.2f, 0.22f, 0.22f));
         RE4Streets.SetGloss(pipe, 0.4f);
-        door = RE4Streets.Textured(MakeDoor(), Color.white, 0.25f);
-        acUnit = Prims.Lit(new Color(0.78f, 0.78f, 0.76f));
+        door = RE4Streets.Textured(MakeDoor(), Color.white, 0.85f);
+        acUnit = Prims.Lit(new Color(0.62f, 0.62f, 0.58f));
         planter = Prims.Lit(new Color(0.45f, 0.26f, 0.16f));
         leaves = Prims.Lit(new Color(0.22f, 0.4f, 0.16f));
         stripes = RE4Streets.Textured(MakeStripes(), Color.white, 0.1f);
 
         glass = new Material[3];
+        litGlass = new Material[3];
         for (int i = 0; i < glass.Length; i++)
-            glass[i] = RE4Streets.Textured(MakeWindow(i), Color.white, 0.85f);
+        {
+            glass[i] = RE4Streets.Textured(MakeWindow(i, out var glow), Color.white, 0.9f);
+            // The same windows with someone (or something) at home
+            litGlass[i] = new Material(glass[i]);
+            litGlass[i].EnableKeyword("_EMISSION");
+            litGlass[i].SetTexture("_EmissionMap", glow);
+            RE4Surfaces.Timed(litGlass[i], "_EmissionColor", new Color(1f, 0.72f, 0.38f) * (i == 2 ? 0.8f : 1.15f), new Color(0.12f, 0.09f, 0.05f));
+        }
 
         Color[] signCols =
         {
@@ -53,7 +61,12 @@ public static class RE4Buildings
         };
         signs = new Material[signCols.Length];
         for (int i = 0; i < signs.Length; i++)
-            signs[i] = RE4Streets.Textured(MakeSign(signCols[i], i), Color.white, 0.3f);
+        {
+            signs[i] = RE4Streets.Textured(MakeSign(signCols[i], RE4Plaques.NameOf("E" + (i + 1)), i, out var letters), Color.white, 0.4f);
+            signs[i].EnableKeyword("_EMISSION");
+            signs[i].SetTexture("_EmissionMap", letters);
+            RE4Surfaces.Timed(signs[i], "_EmissionColor", i == 3 ? new Color(0.3f, 1.2f, 0.65f) : new Color(1f, 0.75f, 0.42f) * 0.55f, Color.black);
+        }
     }
 
     /// <summary>Register a decor object for static batching in <see cref="Finish"/>.</summary>
@@ -97,7 +110,9 @@ public static class RE4Buildings
     public static void Window(bool alongX, float face, bool outNeg, float a, float y, float aw = 1.4f, float h = 1.6f)
     {
         double r = rng.NextDouble();
-        F(alongX, face, outNeg, a, aw, 0f, 0.05f, y, h, glass[r < 0.55 ? 0 : r < 0.8 ? 1 : 2]);
+        // One window in nine is lit (picked by position, so the ledges below stay exactly as they were)
+        bool lit = Hash(Mathf.RoundToInt(a * 10f + face * 7f), Mathf.RoundToInt(y * 10f) + (outNeg ? 500 : 0) + (alongX ? 1000 : 0), 141) > 0.89f;
+        RE4Streets.Upright(F(alongX, face, outNeg, a, aw, 0f, 0.05f, y, h, (lit ? litGlass : glass)[r < 0.55 ? 0 : r < 0.8 ? 1 : 2]));
         F(alongX, face, outNeg, a - 0.12f, aw + 0.24f, 0f, 0.16f, y - 0.1f, 0.1f, stone, 0f, true);   // sill
         F(alongX, face, outNeg, a - 0.1f, aw + 0.2f, 0f, 0.08f, y + h, 0.12f, stone, 0f, true);       // lintel
 
@@ -166,7 +181,7 @@ public static class RE4Buildings
     public static void Door(bool alongX, float face, bool outNeg, float a, float y0 = 0.15f)
     {
         F(alongX, face, outNeg, a - 0.15f, 1.5f, 0f, 0.08f, y0, 2.45f, stone);
-        F(alongX, face, outNeg, a, 1.2f, 0f, 0.1f, y0, 2.3f, door);
+        RE4Streets.Upright(F(alongX, face, outNeg, a, 1.2f, 0f, 0.1f, y0, 2.3f, door));
         F(alongX, face, outNeg, a - 0.2f, 1.6f, 0f, 0.4f, y0, 0.12f, stone);
     }
 
@@ -180,7 +195,7 @@ public static class RE4Buildings
     /// <summary>Painted shop sign on a face.</summary>
     public static void Sign(bool alongX, float face, bool outNeg, float a, float len, float y, int variant)
     {
-        F(alongX, face, outNeg, a, len, 0f, 0.3f, y, 0.5f, signs[variant % signs.Length]);
+        RE4Streets.Upright(F(alongX, face, outNeg, a, len, 0f, 0.3f, y, 0.5f, signs[variant % signs.Length]));
     }
 
     /// <summary>Striped shop awning (north face at s = face), with a hanging valance.</summary>
@@ -188,6 +203,30 @@ public static class RE4Buildings
     {
         F(true, face, true, x, w, 0f, depth, y, 0.12f, stripes, 1.6f);
         F(true, face - depth, true, x, w, 0f, 0.04f, y - 0.28f, 0.3f, stripes, 1.6f);
+    }
+
+    /// <summary>Striped stall cloth stretched over (x, s, w, d) at height y, with a scalloped edge.</summary>
+    public static void Cloth(float x, float s, float w, float d, float y)
+    {
+        void Piece(float px, float ps, float pw, float pd, float ph, float py)
+        {
+            var go = RE4Streets.Box(px, ps, pw, pd, ph, stripes, py, false, 1.6f);
+            go.name = "Facade";
+            decor.Add(go);
+        }
+        Piece(x, s, w, d, 0.03f, y);
+        for (int side = 0; side < 4; side++)
+        {
+            bool alongX = side < 2;
+            float len = alongX ? w : d;
+            int n = Mathf.Max(1, Mathf.RoundToInt(len / 0.4f));
+            for (int k = 0; k < n; k++)
+            {
+                float a = k * len / n, drop = k % 2 == 0 ? 0.26f : 0.19f;
+                if (alongX) Piece(x + a, side == 0 ? s : s + d - 0.02f, len / n, 0.02f, drop, y - drop);
+                else Piece(side == 2 ? x : x + w - 0.02f, s + a, 0.02f, len / n, drop, y - drop);
+            }
+        }
     }
 
     /// <summary>Corrugated roller door on a face.</summary>
@@ -223,6 +262,7 @@ public static class RE4Buildings
     {
         const int cols = 8, rows = 32, bw = Size / cols, bh = Size / rows;
         var px = new Color[Size * Size];
+        var hgt = new float[Size * Size];
         for (int y = 0; y < Size; y++)
             for (int x = 0; x < Size; x++)
             {
@@ -234,8 +274,9 @@ public static class RE4Buildings
                 Color c;
                 if (lx < 3 || ly < 3)
                 {
-                    float m = 0.95f + 0.05f * Hash(x, y, 81);                            // mortar
-                    c = new Color(m * 1.05f, m * 1.05f, m);
+                    float m = 0.78f + 0.08f * Hash(x, y, 81);                            // mortar
+                    c = new Color(m * 1.04f, m * 1.02f, m * 0.97f);
+                    hgt[y * Size + x] = 0.12f * Hash(x, y, 81);
                 }
                 else
                 {
@@ -244,117 +285,153 @@ public static class RE4Buildings
                     tone += 0.08f * (Fbm(u, v, 16, 3, 84) - 0.5f) + 0.06f * (Hash(x, y, 85) - 0.5f);
                     int e = Mathf.Min(Mathf.Min(lx - 3, bw - 1 - lx), Mathf.Min(ly - 3, bh - 1 - ly));
                     if (e < 2) tone *= 0.9f;
+                    hgt[y * Size + x] = 0.62f + 0.3f * Hash(col, row, 88) * lx / bw + 0.16f * Fbm(u, v, 48, 2, 89) - (e < 1 ? 0.25f : 0f)
+                                        - (Hash(x / 3, y / 2, 90) > 0.985f ? 0.4f : 0f);              // chips
                     float hue = Hash(col, row, 86) * 0.1f;
                     c = new Color(tone * 1.12f, tone * (0.86f - hue), tone * (0.74f - hue));
                 }
-                // Soot and weathering across the wall
-                c *= 0.9f + 0.12f * Fbm(u, v, 4, 4, 87);
+                // Soot and weathering across the wall, and rain runs down it
+                c *= 0.80f + 0.30f * Fbm(u, v, 4, 4, 87);
+                c *= 1f - 0.16f * Mathf.Max(0f, NoiseXY(u, v, 24, 2, 97) - 0.55f) * 2.2f;
                 c.a = 1f;
                 px[y * Size + x] = c;
             }
-        return RE4Streets.Finish(px, Size, Size);
+        var t = RE4Streets.Finish(px, Size, Size);
+        RE4Surfaces.AddRelief(t, hgt, Size, Size, 2.6f);
+        return t;
     }
 
     /// <summary>Weathered render with grain, patchy repairs and vertical rain streaks.</summary>
     static Texture2D MakePlaster()
     {
         var px = new Color[Size * Size];
+        var hgt = new float[Size * Size];
         for (int y = 0; y < Size; y++)
             for (int x = 0; x < Size; x++)
             {
                 float u = x / (float)Size, v = y / (float)Size;
-                float c = 0.95f + 0.1f * (Fbm(u, v, 4, 6, 91) - 0.5f) + 0.05f * (Hash(x, y, 92) - 0.5f);
+                float cloud = Fbm(u, v, 4, 6, 91);
+                float c = 0.92f + 0.24f * (cloud - 0.5f) + 0.05f * (Hash(x, y, 92) - 0.5f);
                 // Streaks: noise stretched vertically (sampled on a coarse v grid, fine u grid)
                 float streak = NoiseXY(u, v, 64, 3, 93);
                 float streak2 = NoiseXY(u, v, 6, 2, 94);
-                c -= 0.07f * Mathf.Max(0f, streak - 0.6f) * 2.5f * streak2;
+                c -= 0.22f * Mathf.Max(0f, streak - 0.55f) * 2.5f * streak2;
                 float pt = Mathf.Clamp01((Fbm(u, v, 3, 3, 95) - 0.6f) / 0.12f);
-                c += 0.04f * pt * pt * (3f - 2f * pt);                                     // patched render
-                px[y * Size + x] = new Color(c, c * 0.985f, c * 0.96f);
+                pt = pt * pt * (3f - 2f * pt);
+                c += 0.04f * pt;                                                           // patched render
+                float h = 0.8f * cloud + 0.25f * Fbm(u, v, 48, 2, 96) + 0.05f * Hash(x, y, 92) + 0.12f * pt;
+                // Fine cracks where two noises cross, wider ones gone dark
+                float crack = Mathf.Abs(Fbm(u, v, 5, 4, 98) - 0.5f);
+                if (crack < 0.006f && Fbm(u, v, 3, 2, 99) > 0.5f) { c *= 0.72f; h -= 0.35f; }
+                hgt[y * Size + x] = h;
+                px[y * Size + x] = new Color(c, c * 0.975f, c * 0.935f);
             }
-        return RE4Streets.Finish(px, Size, Size);
+        var t = RE4Streets.Finish(px, Size, Size);
+        RE4Surfaces.AddRelief(t, hgt, Size, Size, 3.2f);
+        return t;
     }
 
-    /// <summary>Window: off-white frame, centre mullion and transom, sky-tinted glass. 1 = curtains, 2 = blinds.</summary>
-    static Texture2D MakeWindow(int variant)
+    /// <summary>
+    /// Window: peeling off-white frame, centre mullion and transom, dark glass with a sky reflection and grime in the corners.
+    /// 1 = curtains, 2 = blinds. <paramref name="glow"/> is what shines through when there's a light on inside.
+    /// </summary>
+    static Texture2D MakeWindow(int variant, out Texture2D glow)
     {
-        const int w = 112, h = 128;
+        const int w = 224, h = 256;
         var px = new Color[w * h];
-        var frame = new Color(0.88f, 0.87f, 0.83f);
-        var curtain = variant == 1 ? new Color(0.55f, 0.18f, 0.14f) : new Color(0.85f, 0.8f, 0.68f);
+        var lit = new Color[w * h];
+        var hgt = new float[w * h];
+        var frame = new Color(0.80f, 0.78f, 0.72f);
+        var curtain = variant == 1 ? new Color(0.42f, 0.13f, 0.10f) : new Color(0.72f, 0.68f, 0.57f);
         int transom = (int)(h * 0.7f);
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++)
             {
-                bool isFrame = x < 6 || x >= w - 6 || y < 6 || y >= h - 6 ||
-                               Mathf.Abs(x - w / 2) < 2 || Mathf.Abs(y - transom) < 2;
-                Color c;
-                if (isFrame) c = frame * (0.95f + 0.05f * Hash(x, y, 101));
-                else
+                float u = x / (float)w, v = y / (float)h;
+                int rim = Mathf.Min(Mathf.Min(x, w - 1 - x), Mathf.Min(y, h - 1 - y));
+                int bar = Mathf.Min(Mathf.Abs(x - w / 2), Mathf.Abs(y - transom));
+                int i = y * w + x;
+                if (rim < 13 || bar < 5)
                 {
-                    float t = y / (float)h;
-                    c = Color.Lerp(new Color(0.08f, 0.1f, 0.13f), new Color(0.38f, 0.45f, 0.52f), t * t);
-                    // Diagonal sky reflection
-                    float diag = (x + y * 0.8f) % 90f;
-                    if (diag < 14f) c += new Color(0.12f, 0.13f, 0.14f) * (1f - diag / 14f);
-                    if (variant == 1)
-                    {
-                        // Curtains drawn to each side of each pane, below the transom
-                        int pane = x < w / 2 ? x - 6 : x - w / 2 - 2;
-                        int paneW = w / 2 - 8;
-                        float fold = 0.85f + 0.15f * Mathf.Sin(x * 0.9f);
-                        if (y < transom && (pane < paneW * 0.3f || pane > paneW * 0.7f)) c = curtain * fold;
-                    }
-                    else if (variant == 2 && y > h * 0.35f && (y / 4) % 2 == 0)
-                        c = curtain * (0.9f + 0.05f * Hash(x, y, 102));                    // blinds
+                    // Paint, flaked off to grey timber here and there
+                    float flake = Fbm(u, v, 14, 4, 103 + variant);
+                    Color c = frame * (0.86f + 0.14f * Hash(x, y, 101));
+                    bool bare = flake > 0.64f;
+                    if (bare) c = new Color(0.36f, 0.32f, 0.27f) * (0.8f + 0.4f * NoiseXY(u, v, 40, 6, 104));
+                    c *= 0.72f + 0.28f * v + 0.1f * Fbm(u, v, 5, 3, 105);
+                    c.a = 0.25f;
+                    px[i] = c;
+                    lit[i] = Color.black;
+                    float round = rim < 13 ? Mathf.Min(rim, 12 - rim) / 6f : (5 - bar) / 5f;
+                    hgt[i] = 0.6f + 0.5f * Mathf.Clamp01(round * 2f) - (bare ? 0.12f : 0f);
+                    continue;
                 }
-                c.a = 1f;
-                px[y * w + x] = c;
+                Color g = Color.Lerp(new Color(0.035f, 0.045f, 0.055f), new Color(0.16f, 0.20f, 0.24f), v * v);
+                float diag = Mathf.Repeat(x * 0.5f + y * 0.4f, 90f);
+                if (diag < 14f) g += new Color(0.05f, 0.055f, 0.06f) * (1f - diag / 14f);
+                // Room behind: brightest at the bulb up in the middle, furniture dark along the bottom
+                float bulbX = u - 0.5f, bulbY = v - 0.72f;
+                float room = 0.30f + 0.9f * Mathf.Exp(-(bulbX * bulbX * 3f + bulbY * bulbY * 6f));
+                if (v < 0.16f + 0.22f * Noise1(u, 7, 107 + variant)) room *= 0.18f;
+                bool cloth = false;
+                if (variant == 1)
+                {
+                    int pane = x < w / 2 ? x - 13 : x - w / 2 - 5, paneW = w / 2 - 18;      // curtains to each side of each pane
+                    float fold = 0.72f + 0.28f * Mathf.Sin(x * 0.42f + Mathf.Sin(y * 0.02f) * 2f);
+                    if (y < transom && (pane < paneW * 0.3f || pane > paneW * 0.7f)) { g = curtain * fold; room *= 0.35f * fold; cloth = true; }
+                }
+                else if (variant == 2 && y > h * 0.35f && (y / 8) % 2 == 0)
+                {
+                    g = curtain * (0.75f + 0.15f * ((y % 8) / 8f));                          // blinds
+                    room *= 0.12f;
+                    cloth = true;
+                }
+                float dirt = Mathf.Clamp01(1f - (Mathf.Min(rim - 13, bar - 5) / 26f)) * 0.7f + 0.45f * Fbm(u, v, 6, 4, 108);
+                g = Color.Lerp(g, new Color(0.20f, 0.19f, 0.16f), dirt * 0.4f);
+                g.a = (cloth ? 0.75f : 0.95f) - 0.35f * dirt;
+                px[i] = g;
+                float k = room * (1f - 0.45f * dirt);
+                lit[i] = (cloth && variant == 1 ? new Color(1f, 0.55f, 0.42f) : Color.white) * k;
+                lit[i].a = 1f;
             }
-        var tex = RE4Streets.Finish(px, w, h);
+        var tex = RE4Streets.Finish(px, w, h, true);
         tex.wrapMode = TextureWrapMode.Clamp;
+        RE4Surfaces.AddRelief(tex, hgt, w, h, 4f);
+        RE4Surfaces.GlossFromAlpha(tex);
+        glow = RE4Streets.Finish(lit, w, h);
+        glow.wrapMode = TextureWrapMode.Clamp;
         return tex;
     }
 
-    /// <summary>Shop sign: coloured board, cream border and blocky "lettering".</summary>
-    static Texture2D MakeSign(Color bg, int seed)
+    static float Noise1(float u, int freq, int seed) => RE4Streets.Noise(u, 0.5f / freq, freq, seed);
+
+    /// <summary>Shop sign: a weathered painted board with a cream border and the shop's name; <paramref name="letters"/> glows at night.</summary>
+    static Texture2D MakeSign(Color bg, string name, int seed, out Texture2D letters)
     {
-        const int w = 256, h = 48;
+        const int w = 1024, h = 48;
         var px = new Color[w * h];
+        var lit = new Color[w * h];
         var ink = new Color(0.93f, 0.88f, 0.72f);
-        var r = new System.Random(200 + seed);
-        var glyph = new bool[w, h];
-        int letters = 6 + r.Next(5), lw = 14, gap = 6;
-        int x0 = (w - letters * (lw + gap)) / 2;
-        for (int k = 0; k < letters; k++)
-        {
-            int gx = x0 + k * (lw + gap);
-            // Each letter: a few random strokes on a 3 × 5 grid
-            for (int cy = 0; cy < 5; cy++)
-                for (int cx = 0; cx < 3; cx++)
-                {
-                    bool on = cx == 0 || r.NextDouble() < 0.45;
-                    if (!on) continue;
-                    for (int yy = 0; yy < 5; yy++)
-                        for (int xx = 0; xx < 5; xx++)
-                        {
-                            int px0 = gx + cx * 5 + xx - 1, py0 = 11 + cy * 5 + yy;
-                            if (px0 >= 0 && px0 < w && py0 < h) glyph[px0, py0] = true;
-                        }
-                }
-        }
+        var glyph = new bool[w * h];
+        RE4Plaques.DrawText(name, 4, 6, w, h, (x, y) => glyph[y * w + x] = true);
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++)
             {
-                bool border = x < 4 || x >= w - 4 || y < 4 || y >= h - 4;
-                bool inner = !border && (x < 7 || x >= w - 7 || y < 7 || y >= h - 7);
-                Color c = border ? bg * 0.6f : inner || glyph[x, y] ? ink : bg;
-                c *= 0.92f + 0.08f * Hash(x, y, 111 + seed);
+                int e = Mathf.Min(Mathf.Min(x, w - 1 - x), Mathf.Min(y, h - 1 - y));
+                bool on = glyph[y * w + x];
+                float u = x / (float)w, v = y / (float)h;
+                Color c = e < 3 ? bg * 0.5f : e < 5 || on ? ink : bg;
+                float wear = Fbm(u * 0.999f, v * 0.047f, 64, 4, 111 + seed);
+                c *= 0.75f + 0.3f * wear + 0.06f * Hash(x, y, 113);
+                if (wear > 0.68f) c = Color.Lerp(c, new Color(0.35f, 0.3f, 0.25f), 0.6f);     // paint gone
                 c.a = 1f;
                 px[y * w + x] = c;
+                lit[y * w + x] = on ? Color.white * (0.7f + 0.3f * wear) : Color.black;
             }
         var tex = RE4Streets.Finish(px, w, h);
         tex.wrapMode = TextureWrapMode.Clamp;
+        letters = RE4Streets.Finish(lit, w, h);
+        letters.wrapMode = TextureWrapMode.Clamp;
         return tex;
     }
 
@@ -375,31 +452,43 @@ public static class RE4Buildings
         return RE4Streets.Finish(px, w, h);
     }
 
-    /// <summary>Painted timber door with four raised panels.</summary>
+    /// <summary>Painted timber door: four panels, chipped paint showing wood, scuffs at the foot, brass handle.</summary>
     static Texture2D MakeDoor()
     {
-        const int w = 64, h = 128;
+        const int w = 128, h = 256;
         var px = new Color[w * h];
-        var paint = new Color(0.16f, 0.24f, 0.2f);
+        var hgt = new float[w * h];
+        var paint = new Color(0.13f, 0.20f, 0.17f);
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++)
             {
-                Color c = paint * (0.9f + 0.1f * Hash(x / 2, y / 8, 131));
-                // Panels: 2 columns × 2 rows, recessed edges darker
-                int px0 = x < w / 2 ? x - 8 : x - w / 2 - 4, pw = w / 2 - 12;
-                int py0 = y < h / 2 ? y - 10 : y - h / 2 - 4, ph = h / 2 - 14;
-                if (px0 >= 0 && px0 < pw && py0 >= 0 && py0 < ph)
+                float u = x / (float)w, v = y / (float)h;
+                float grain = NoiseXY(u, v, 48, 4, 131);
+                Color c = paint * (0.8f + 0.25f * grain);
+                float z = 0.6f + 0.1f * grain;
+                // Panels: 2 columns × 2 rows, each with a bevel round it
+                int px0 = x < w / 2 ? x - 16 : x - w / 2 - 8, pw = w / 2 - 24;
+                int py0 = y < h / 2 ? y - 20 : y - h / 2 - 8, ph = h / 2 - 28;
+                int e = Mathf.Min(Mathf.Min(px0, pw - 1 - px0), Mathf.Min(py0, ph - 1 - py0));
+                if (e >= 0)
                 {
-                    int e = Mathf.Min(Mathf.Min(px0, pw - 1 - px0), Mathf.Min(py0, ph - 1 - py0));
-                    if (e < 2) c *= 0.6f;
-                    else if (e < 4) c *= 1.15f;
+                    z += e < 4 ? -0.12f * e : e < 10 ? -0.48f + 0.07f * (e - 4) : -0.06f;
+                    if (e < 3) c *= 0.55f;
                 }
-                if (x >= 52 && x < 56 && y >= 58 && y < 66) c = new Color(0.75f, 0.65f, 0.3f);   // handle
-                c.a = 1f;
+                float chip = Fbm(u, v, 10, 4, 133) + (v < 0.12f ? 0.12f - v : 0f);
+                if (chip > 0.66f) { c = new Color(0.33f, 0.25f, 0.17f) * (0.7f + 0.5f * grain); z -= 0.08f; }
+                c *= 0.75f + 0.35f * Mathf.Clamp01(v * 4f);                                 // grime off the street
+                c.a = 0.4f;
+                float hx = x - 109, hy = y - 124, knob = hx * hx + hy * hy;
+                if (x >= 103 && x < 115 && y >= 108 && y < 142) { c = new Color(0.42f, 0.34f, 0.16f); c.a = 0.75f; z = 0.8f; }
+                if (knob < 30f) { c = new Color(0.72f, 0.6f, 0.3f); c.a = 0.9f; z = 1.2f - knob / 60f; }
                 px[y * w + x] = c;
+                hgt[y * w + x] = z;
             }
-        var tex = RE4Streets.Finish(px, w, h);
+        var tex = RE4Streets.Finish(px, w, h, true);
         tex.wrapMode = TextureWrapMode.Clamp;
+        RE4Surfaces.AddRelief(tex, hgt, w, h, 5f);
+        RE4Surfaces.GlossFromAlpha(tex);
         return tex;
     }
 }

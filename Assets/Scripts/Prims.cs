@@ -15,8 +15,7 @@ public static class Prims
             litBase = tmp.GetComponent<Renderer>().sharedMaterial;
             Object.DestroyImmediate(tmp);
         }
-        var m = new Material(litBase) { color = c };
-        return m;
+        return new Material(litBase) { color = c, mainTexture = RE4Surfaces.Grime() };   // smudged, not bare plastic
     }
 
     public static Material Unlit(Color c)

@@ -183,6 +183,15 @@ public class RE4PauseMenu : MonoBehaviour
         if (Mathf.RoundToInt(mz) != RE4ZombieSpawner.MaxZombies) RE4ZombieSpawner.MaxZombies = Mathf.RoundToInt(mz);
         bool day = GUILayout.Toggle(RE4TimeOfDay.Daytime, "  Daytime", GUILayout.Height(26));
         if (day != RE4TimeOfDay.Daytime) RE4TimeOfDay.Daytime = day;
+        bool fx = GUILayout.Toggle(RE4PostFx.On, "  Film effects (bloom, contact shadows, colour grade: turn off for more speed)", GUILayout.Height(26));
+        if (fx != RE4PostFx.On) RE4PostFx.On = fx;
+        GUI.enabled = fx;
+        GUILayout.BeginHorizontal();
+        GUILayout.Label($"Brightness  {RE4PostFx.Brightness:0.00}×", rowStyle, GUILayout.Width(230), GUILayout.Height(28));
+        float bright = GUILayout.HorizontalSlider(RE4PostFx.Brightness, 0.5f, 2.5f, GUILayout.ExpandWidth(true));
+        if (!Mathf.Approximately(bright, RE4PostFx.Brightness)) RE4PostFx.Brightness = bright;
+        GUILayout.EndHorizontal();
+        GUI.enabled = true;
         bool ed = GUILayout.Toggle(RE4MapEditor.Enabled, "  Map editor (build mode: weapons holstered, place / shape / move meshes)", GUILayout.Height(26));
         if (ed != RE4MapEditor.Enabled) RE4MapEditor.Enabled = ed;
 
