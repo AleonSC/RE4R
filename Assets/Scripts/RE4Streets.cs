@@ -43,7 +43,7 @@ public static class RE4Streets
         lampPost = Prims.Lit(new Color(0.12f, 0.16f, 0.14f));
         lampGlow = Prims.Lit(new Color(1f, 0.93f, 0.78f));
         lampGlow.EnableKeyword("_EMISSION");
-        RE4Surfaces.Timed(lampGlow, "_EmissionColor", new Color(1f, 0.8f, 0.52f) * 2.6f, new Color(1f, 0.85f, 0.6f) * 1.2f);
+        RE4Surfaces.Timed(lampGlow, "_EmissionColor", new Color(1f, 0.8f, 0.52f) * 2.6f, new Color(0.10f, 0.09f, 0.07f));
         hydrant = Prims.Lit(new Color(0.7f, 0.12f, 0.08f));
         bin = Prims.Lit(new Color(0.15f, 0.25f, 0.18f));
         Sfx.SetSurface(Sfx.Surface.Metal, lampPost, iron, grate, hydrant, bin); // lamp caps, manholes, drains, bins
@@ -359,9 +359,9 @@ public static class RE4Streets
         if (!coneMat)
         {
             coneMat = RE4Surfaces.Glow(RE4Surfaces.Shaft(), Color.white);
-            RE4Surfaces.Timed(coneMat, "_Color", new Color(1f, 0.72f, 0.4f, 0.085f), new Color(1f, 0.8f, 0.5f, 0.012f));
+            RE4Surfaces.Timed(coneMat, "_Color", new Color(1f, 0.72f, 0.4f, 0.06f), Color.clear);
             haloMat = RE4Surfaces.Glow(RE4Surfaces.Halo(), Color.white);
-            RE4Surfaces.Timed(haloMat, "_Color", new Color(1f, 0.72f, 0.4f, 0.55f), new Color(1f, 0.8f, 0.5f, 0.05f));
+            RE4Surfaces.Timed(haloMat, "_Color", new Color(1f, 0.72f, 0.4f, 0.55f), Color.clear);
         }
         var cone = RE4Surfaces.LightCone(null, light.transform.position, Vector3.down, 5.6f, 0.16f, 3.2f, coneMat).GetComponent<Renderer>();
         var glowDot = Prims.Make(PrimitiveType.Quad, null, light.transform.position, Vector3.one * 1.5f, haloMat, false);

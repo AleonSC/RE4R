@@ -3,7 +3,7 @@ using UnityEngine;
 
 /// <summary>
 /// Column of rising air. A deployed paraglider inside it is lifted (see RE4Parkour).
-/// Shown as a grated floor vent with a spinning fan, plus hollow rings and wisps drifting upward.
+/// Shown as a grated floor vent with a spinning fan, a faint shaft of lit mist, wisps winding up it, and litter caught in the draught.
 /// </summary>
 public class RE4Updraft : MonoBehaviour
 {
@@ -14,16 +14,11 @@ public class RE4Updraft : MonoBehaviour
     [Tooltip("Upward speed a glider is pushed toward inside the column.")]
     public float lift = 7f;
 
-    Transform[] rings;
-    Material[] ringMats;
-    Transform[] streaks;
-    Material[] streakMats;
-    float[] streakSeed;
+    Transform[] wisps, litter;
+    Material[] wispMats;
+    float[] seeds;
     Transform fan;
-    const int RingCount = 6;
-    const int RingSegments = 24;
-    const int StreakCount = 10;
-    static readonly Color Air = new Color(0.85f, 0.95f, 1f);
+    const int WispCount = 12, LitterCount = 9;
 
     public static RE4Updraft Create(Vector3 basePos, float radius, float height, float lift = 7f)
     {
@@ -43,37 +38,40 @@ public class RE4Updraft : MonoBehaviour
     {
         BuildVent();
 
-        // Hollow rings (built from short segments) instead of solid discs.
-        rings = new Transform[RingCount];
-        ringMats = new Material[RingCount];
-        float seg = 2f * Mathf.PI / RingSegments * 1.05f; // slight overlap so the ring reads as continuous
-        for (int i = 0; i < RingCount; i++)
+        // A soft column of mist, brightest at the grate
+        if (!shaftMat)
         {
-            var ring = new GameObject("Ring").transform;
-            ring.SetParent(transform, false);
-            ringMats[i] = Prims.Unlit(Air);
-            for (int k = 0; k < RingSegments; k++)
-            {
-                float a = k * 360f / RingSegments;
-                var rot = Quaternion.Euler(0f, a, 0f);
-                Prims.Make(PrimitiveType.Cube, ring, rot * Vector3.forward, new Vector3(seg, 0.025f, 0.035f),
-                           ringMats[i], false, rot);
-            }
-            rings[i] = ring;
+            shaftMat = RE4Surfaces.Glow(RE4Surfaces.Shaft(), Color.white);
+            RE4Surfaces.Timed(shaftMat, "_Color", new Color(0.45f, 0.70f, 1f, 0.05f), new Color(0.85f, 0.95f, 1f, 0.10f));
+            paper = new[] { Prims.Lit(new Color(0.62f, 0.60f, 0.52f)), Prims.Lit(new Color(0.34f, 0.22f, 0.10f)), Prims.Lit(new Color(0.25f, 0.24f, 0.12f)) };
+        }
+        RE4Surfaces.LightCone(transform, transform.position + Vector3.up * 0.5f, Vector3.up, height * 0.6f, radius * 0.85f, radius * 1.05f, shaftMat);
+
+        // Wisps: long soft smears that turn to face you as they wind upward
+        wisps = new Transform[WispCount];
+        wispMats = new Material[WispCount];
+        seeds = new float[WispCount + LitterCount];
+        for (int i = 0; i < seeds.Length; i++) seeds[i] = Random.value;
+        for (int i = 0; i < WispCount; i++)
+        {
+            wispMats[i] = RE4Surfaces.Glow(RE4Surfaces.Halo(), Color.clear);
+            wisps[i] = Prims.Make(PrimitiveType.Quad, transform, Vector3.zero, new Vector3(0.45f + 0.5f * seeds[i], 3.2f + 2.5f * seeds[i], 1f),
+                                  wispMats[i], false).transform;
+            RE4Surfaces.NoShadows(wisps[i].GetComponent<Renderer>());
         }
 
-        // Thin vertical wisps rising through the column.
-        streaks = new Transform[StreakCount];
-        streakMats = new Material[StreakCount];
-        streakSeed = new float[StreakCount];
-        for (int i = 0; i < StreakCount; i++)
+        // Paper and dead leaves going round and up
+        litter = new Transform[LitterCount];
+        for (int i = 0; i < LitterCount; i++)
         {
-            streakMats[i] = Prims.Unlit(Air);
-            streakSeed[i] = Random.value;
-            streaks[i] = Prims.Make(PrimitiveType.Cube, transform, Vector3.zero, new Vector3(0.03f, 1.6f, 0.03f),
-                                    streakMats[i], false).transform;
+            float s = 0.07f + 0.09f * seeds[WispCount + i];
+            litter[i] = Prims.Make(PrimitiveType.Cube, transform, Vector3.zero, new Vector3(s, 0.004f, s * 1.35f), paper[i % paper.Length], false).transform;
+            RE4Surfaces.NoShadows(litter[i].GetComponent<Renderer>());
         }
     }
+
+    static Material shaftMat;
+    static Material[] paper;
 
     /// <summary>Raised concrete collar, dark shaft, spinning fan under a steel grate, faint glow.</summary>
     void BuildVent()
@@ -94,7 +92,7 @@ public class RE4Updraft : MonoBehaviour
         Prims.Make(PrimitiveType.Cylinder, v, new Vector3(0f, 0.302f, 0f), new Vector3(d, 0.002f, d), shaft, false);
         // Soft glow in the shaft so it reads as "active"
         Prims.Make(PrimitiveType.Cylinder, v, new Vector3(0f, 0.304f, 0f), new Vector3(d * 0.85f, 0.001f, d * 0.85f),
-                   Prims.Unlit(new Color(0.6f, 0.85f, 1f, 0.12f)), false);
+                   Prims.Unlit(new Color(0.4f, 0.65f, 0.9f, 0.10f)), false);
 
         // Fan, spinning under the grate
         fan = new GameObject("Fan").transform;
@@ -129,30 +127,32 @@ public class RE4Updraft : MonoBehaviour
     {
         if (fan) fan.Rotate(0f, 400f * Time.deltaTime, 0f, Space.Self);
 
-        for (int i = 0; i < RingCount; i++)
+        var cam = Camera.main;
+        Vector3 eye = cam ? cam.transform.position : transform.position;
+        if ((eye - transform.position).sqrMagnitude > 140f * 140f) return;
+        bool isDay = RE4TimeOfDay.Daytime;
+        for (int i = 0; i < WispCount; i++)
         {
-            float t = Mathf.Repeat(Time.time * 0.15f + i / (float)RingCount, 1f);
-            rings[i].localPosition = Vector3.up * (0.6f + t * height);
-            rings[i].localRotation = Quaternion.Euler(0f, Time.time * 20f + i * 37f, 0f);
-            float s = radius * Mathf.Lerp(0.55f, 1.05f, t);
-            rings[i].localScale = new Vector3(s, 1f, s);
-            ringMats[i].color = WithAlpha(Fade(t) * 0.35f);
+            float seed = seeds[i], t = Mathf.Repeat(Time.time * (0.10f + 0.06f * seed) + seed * 5.1f, 1f);
+            float ang = (seed * 360f + t * 260f) * Mathf.Deg2Rad, r = radius * Mathf.Lerp(0.25f, 0.85f, Mathf.Repeat(seed * 7.3f, 1f));
+            var p = new Vector3(Mathf.Cos(ang) * r, 1f + t * height * 0.9f, Mathf.Sin(ang) * r);
+            wisps[i].localPosition = p;
+            Vector3 to = transform.position + p - eye;
+            to.y = 0f;
+            if (to.sqrMagnitude > 0.01f) wisps[i].rotation = Quaternion.LookRotation(to) * Quaternion.Euler(0f, 0f, 9f * Mathf.Sin(ang * 2f));
+            wispMats[i].color = isDay ? new Color(0.9f, 0.97f, 1f, Fade(t) * 0.16f) : new Color(0.5f, 0.72f, 1f, Fade(t) * 0.14f);
         }
-
-        for (int i = 0; i < StreakCount; i++)
+        for (int i = 0; i < LitterCount; i++)
         {
-            float t = Mathf.Repeat(Time.time * 0.22f + streakSeed[i], 1f);
-            float ang = (streakSeed[i] * 360f + Time.time * 25f) * Mathf.Deg2Rad;
-            float r = radius * Mathf.Lerp(0.2f, 0.9f, Mathf.Repeat(streakSeed[i] * 7.3f, 1f));
-            streaks[i].localPosition = new Vector3(Mathf.Cos(ang) * r, 1f + t * height * 0.8f, Mathf.Sin(ang) * r);
-            streakMats[i].color = WithAlpha(Fade(t) * 0.25f);
+            float seed = seeds[WispCount + i], t = Mathf.Repeat(Time.time * (0.07f + 0.05f * seed) + seed * 3.7f, 1f);
+            float ang = (seed * 360f + Time.time * (70f + 50f * seed)) * Mathf.Deg2Rad, r = radius * (0.35f + 0.55f * Mathf.Repeat(seed * 9.1f, 1f));
+            litter[i].localPosition = new Vector3(Mathf.Cos(ang) * r, 0.7f + t * height * 0.75f, Mathf.Sin(ang) * r);
+            litter[i].localRotation = Quaternion.Euler(Time.time * 210f * (0.6f + seed), seed * 360f + Time.time * 130f, Time.time * 90f);
         }
     }
 
     /// <summary>Fades in near the bottom, out near the top.</summary>
     static float Fade(float t) => Mathf.Clamp01(t / 0.12f) * Mathf.Clamp01((1f - t) / 0.35f);
-
-    static Color WithAlpha(float a) => new Color(Air.r, Air.g, Air.b, a);
 
     /// <summary>Lift at a world point (0 outside every column). Weaker near the edge and the top.</summary>
     public static float LiftAt(Vector3 p)

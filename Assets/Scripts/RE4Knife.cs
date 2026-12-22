@@ -94,7 +94,7 @@ public class RE4Knife : MonoBehaviour
     RE4Target meleeTarget;
     AudioSource audioSrc;
     Sfx.Bank swishSfx, clangSfx, tingSfx, kickSfx, fleshSfx;
-    GUIStyle popupStyle, promptStyle, bigStyle, smallStyle;
+    GUIStyle popupStyle, promptStyle;
 
     void Awake()
     {
@@ -115,12 +115,10 @@ public class RE4Knife : MonoBehaviour
 
     void BuildModels()
     {
-        var off = UnityEngine.Rendering.ShadowCastingMode.Off;
-
         knife = new GameObject("KnifeModel").transform;
         knife.SetParent(transform, false);
-        var handle = Prims.Lit(new Color(0.08f, 0.08f, 0.08f));
-        var steel = Prims.Lit(new Color(0.75f, 0.77f, 0.8f));
+        var handle = RE4WeaponLook.Polymer(0.05f, 0.05f, 0.05f);
+        var steel = RE4WeaponLook.Metal(0.46f, 0.47f, 0.49f);
         foreach (var go in new[]
         {
             Prims.Make(PrimitiveType.Cube, knife, new Vector3(0f, 0f, 0f), new Vector3(0.025f, 0.03f, 0.11f), handle, false),
@@ -128,22 +126,18 @@ public class RE4Knife : MonoBehaviour
             Prims.Make(PrimitiveType.Cube, knife, new Vector3(0f, 0.004f, 0.15f), new Vector3(0.005f, 0.03f, 0.17f), steel, false),
             Prims.Make(PrimitiveType.Cube, knife, new Vector3(0f, 0.008f, 0.24f), new Vector3(0.005f, 0.018f, 0.03f), steel, false,
                        Quaternion.Euler(-30f, 0f, 0f)),
+            Prims.Make(PrimitiveType.Cube, knife, new Vector3(0f, -0.003f, 0.13f), new Vector3(0.0062f, 0.004f, 0.11f), handle, false),   // fuller
+            Prims.Make(PrimitiveType.Cube, knife, new Vector3(0f, 0f, -0.06f), new Vector3(0.028f, 0.034f, 0.014f), steel, false),         // pommel
         })
-            go.GetComponent<Renderer>().shadowCastingMode = off;
+            RE4WeaponLook.Dress(go);
+        RE4WeaponLook.Hand(knife, Vector3.zero, Quaternion.Euler(90f, 0f, 0f), new Vector2(0.014f, 0.017f), false, false, new Vector3(0.10f, -0.30f, -0.34f));
         knife.gameObject.SetActive(false);
 
         leg = new GameObject("KickLeg").transform;
         leg.SetParent(transform, false);
         leg.localPosition = LegPos;
         leg.localRotation = LegDown;
-        var pants = Prims.Lit(new Color(0.18f, 0.2f, 0.26f));
-        var boot = Prims.Lit(new Color(0.12f, 0.09f, 0.06f));
-        foreach (var go in new[]
-        {
-            Prims.Make(PrimitiveType.Cube, leg, new Vector3(0f, 0f, 0.35f), new Vector3(0.16f, 0.16f, 0.7f), pants, false),
-            Prims.Make(PrimitiveType.Cube, leg, new Vector3(0f, 0.03f, 0.76f), new Vector3(0.14f, 0.2f, 0.14f), boot, false),
-        })
-            go.GetComponent<Renderer>().shadowCastingMode = off;
+        RE4WeaponLook.Leg(leg, RE4WeaponLook.Polymer(0.09f, 0.10f, 0.13f), RE4WeaponLook.Polymer(0.06f, 0.045f, 0.03f));
         leg.gameObject.SetActive(false);
     }
 
@@ -443,20 +437,13 @@ public class RE4Knife : MonoBehaviour
         {
             popupStyle = new GUIStyle(GUI.skin.label) { fontSize = 34, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
             promptStyle = new GUIStyle(GUI.skin.label) { fontSize = 22, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-            bigStyle = new GUIStyle(GUI.skin.label) { fontSize = 40, fontStyle = FontStyle.Bold, alignment = TextAnchor.LowerRight, richText = true };
-            smallStyle = new GUIStyle(GUI.skin.label) { fontSize = 14 };
         }
 
         // Weapon HUD + controls help (the guns draw these when one of them is equipped)
         if (Equipped && !AnyGunEquipped())
         {
-            GUI.color = IsBroken ? new Color(1f, 0.3f, 0.3f) : Color.white;
-            GUI.Label(new Rect(Screen.width - 320, Screen.height - 90, 290, 70), $"{Mathf.CeilToInt(Durability)}<size=24>%</size>", bigStyle);
-            GUI.color = new Color(1f, 1f, 1f, 0.7f);
-            GUI.Label(new Rect(Screen.width - 320, Screen.height - 120, 290, 30), "<size=18>Combat Knife</size>", bigStyle);
-            GUI.color = Color.white;
-            if (!RE4PauseMenu.IsPaused)
-                GUI.Label(new Rect(16, 12, 1000, 120), player.InputLocked ? RE4Gun.HelpText() : "Click to capture mouse", smallStyle);
+            RE4Hud.Weapon("Combat Knife", Mathf.CeilToInt(Durability).ToString(), "%", IsBroken);
+            RE4Hud.Controls(player.InputLocked);
         }
 
         float cx = Screen.width * 0.5f, cy = Screen.height * 0.5f;
@@ -477,13 +464,7 @@ public class RE4Knife : MonoBehaviour
         }
 
         // Durability bar (above the health bar drawn by RE4Player)
-        float frac = Durability / maxDurability;
-        GUI.color = new Color(0f, 0f, 0f, 0.5f);
-        GUI.DrawTexture(new Rect(20f, Screen.height - 70f, 200f, 8f), Texture2D.whiteTexture);
-        GUI.color = IsBroken ? new Color(1f, 0.3f, 0.3f) : new Color(0.75f, 0.8f, 0.9f);
-        GUI.DrawTexture(new Rect(20f, Screen.height - 70f, 200f * frac, 8f), Texture2D.whiteTexture);
         GUI.color = Color.white;
-        GUI.Label(new Rect(226f, Screen.height - 76f, 220f, 20f),
-            IsBroken ? $"KNIFE BROKEN ({Mathf.CeilToInt(brokenRepairTime - (Time.time - brokenSince))}s)" : "KNIFE");
+        RE4Hud.Knife(Durability / maxDurability, IsBroken, brokenRepairTime - (Time.time - brokenSince));
     }
 }

@@ -4,7 +4,7 @@ using UnityEngine.Rendering;
 /// <summary>
 /// Day / night switch (pause menu → Controls → GAME → Daytime, saved).
 /// Night: a low moon behind drifting cloud, dark blue haze and very little ambient light; lamps, the player light and
-/// the flashlight do the rest. Day: a pale sun through overcast, with haze.
+/// the flashlight do the rest. Day: low warm sun through broken cloud, light haze.
 /// The sky is one shader (Resources/RE4Sky) whose horizon colour matches the fog, so far streets melt into it.
 /// </summary>
 public static class RE4TimeOfDay
@@ -34,15 +34,15 @@ public static class RE4TimeOfDay
         cloudLit = new Color(0.30f, 0.36f, 0.45f), cloudDark = new Color(0.05f, 0.065f, 0.095f), disc = new Color(0.86f, 0.93f, 1f),
         discSize = 0.032f, discPower = 2.2f, glow = 0.35f, cover = 0.52f, stars = 0.9f, craters = 1f,
         ambientSky = new Color(0.115f, 0.145f, 0.20f), ambientSide = new Color(0.08f, 0.095f, 0.125f), ambientGround = new Color(0.05f, 0.052f, 0.06f),
-        fog = 0.017f, reflections = 0.8f,
+        fog = 0.0135f, reflections = 0.8f,
     };
     static readonly Mood Day = new Mood
     {
-        zenith = new Color(0.50f, 0.56f, 0.62f), horizon = new Color(0.70f, 0.71f, 0.69f), below = new Color(0.33f, 0.32f, 0.30f),
-        cloudLit = new Color(0.90f, 0.89f, 0.85f), cloudDark = new Color(0.50f, 0.53f, 0.56f), disc = new Color(1f, 0.95f, 0.84f),
-        discSize = 0.02f, discPower = 5f, glow = 0.9f, cover = 0.72f, stars = 0f, craters = 0f,
-        ambientSky = new Color(0.50f, 0.54f, 0.58f), ambientSide = new Color(0.42f, 0.43f, 0.43f), ambientGround = new Color(0.27f, 0.26f, 0.24f),
-        fog = 0.0085f, reflections = 0.7f,
+        zenith = new Color(0.27f, 0.39f, 0.54f), horizon = new Color(0.66f, 0.70f, 0.72f), below = new Color(0.27f, 0.26f, 0.24f),
+        cloudLit = new Color(0.97f, 0.94f, 0.88f), cloudDark = new Color(0.46f, 0.51f, 0.57f), disc = new Color(1f, 0.94f, 0.80f),
+        discSize = 0.02f, discPower = 6f, glow = 0.9f, cover = 0.56f, stars = 0f, craters = 0f,
+        ambientSky = new Color(0.44f, 0.51f, 0.60f), ambientSide = new Color(0.37f, 0.40f, 0.43f), ambientGround = new Color(0.25f, 0.23f, 0.20f),
+        fog = 0.0042f, reflections = 0.75f,
     };
     static Light moon;
     static Shader skyShader;
@@ -117,7 +117,12 @@ public static class RE4TimeOfDay
     public static void Apply()
     {
         bool day = Daytime;
-        if (sun) sun.gameObject.SetActive(day);
+        if (sun)
+        {
+            sun.gameObject.SetActive(day);
+            sun.color = new Color(1f, 0.88f, 0.70f);
+            sun.intensity = QualitySettings.activeColorSpace == ColorSpace.Gamma ? 1.15f : 1.4f;
+        }
         if (moon) moon.gameObject.SetActive(!day);
         RenderSettings.sun = day ? sun : moon;
         if (playerLight) playerLight.enabled = !day;

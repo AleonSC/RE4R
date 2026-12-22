@@ -25,6 +25,13 @@ public class RE4LampLife : MonoBehaviour
 
     void LateUpdate()
     {
+        bool day = RE4TimeOfDay.Daytime;          // street lamps go off at daybreak
+        if (lamp.enabled == day)
+        {
+            lamp.enabled = !day;
+            if (hum) hum.mute = day;
+        }
+        if (day) return;
         var cam = Camera.main;
         if (halo && cam) halo.transform.rotation = cam.transform.rotation;
         if (!dying) return;

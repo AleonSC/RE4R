@@ -81,6 +81,17 @@ public static class RE4Buildings
     /// <summary>Static-batch all facade decor (thousands of small, never-moving boxes) once the block is built.</summary>
     public static void Finish()
     {
+        // Pieces too small, or lying too flat on a wall, for anyone to miss their shadow: every caster is drawn again
+        // for each light and cascade, so thousands of sills and trims would cost more than the rest of the frame.
+        foreach (var go in decor)
+        {
+            var r = go ? go.GetComponent<Renderer>() : null;
+            if (!r) continue;
+            Vector3 s = r.bounds.size;
+            float min = Mathf.Min(s.x, Mathf.Min(s.y, s.z)), max = Mathf.Max(s.x, Mathf.Max(s.y, s.z)), mid = s.x + s.y + s.z - min - max;
+            if (max < 0.5f || mid < 0.045f || go.name == "Facade" && min < 0.13f)
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
         if (decor.Count > 0) StaticBatchingUtility.Combine(decor.ToArray(), new GameObject("FacadeBatchRoot"));
         decor.Clear();
     }
@@ -322,7 +333,7 @@ public static class RE4Buildings
                 float h = 0.8f * cloud + 0.25f * Fbm(u, v, 48, 2, 96) + 0.05f * Hash(x, y, 92) + 0.12f * pt;
                 // Fine cracks where two noises cross, wider ones gone dark
                 float crack = Mathf.Abs(Fbm(u, v, 5, 4, 98) - 0.5f);
-                if (crack < 0.006f && Fbm(u, v, 3, 2, 99) > 0.5f) { c *= 0.72f; h -= 0.35f; }
+                if (crack < 0.004f && Fbm(u, v, 3, 2, 99) > 0.55f) { c *= 0.84f; h -= 0.3f; }
                 hgt[y * Size + x] = h;
                 px[y * Size + x] = new Color(c, c * 0.975f, c * 0.935f);
             }

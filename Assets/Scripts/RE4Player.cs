@@ -503,13 +503,7 @@ public class RE4Player : MonoBehaviour
             GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
         }
 
-        float frac = Mathf.Clamp01(Health / (float)maxHealth);
-        GUI.color = new Color(0f, 0f, 0f, 0.5f);
-        GUI.DrawTexture(new Rect(20f, Screen.height - 50f, 200f, 14f), Texture2D.whiteTexture);
-        GUI.color = Color.Lerp(new Color(0.9f, 0.15f, 0.1f), new Color(0.3f, 0.85f, 0.35f), frac);
-        GUI.DrawTexture(new Rect(20f, Screen.height - 50f, 200f * frac, 14f), Texture2D.whiteTexture);
-        GUI.color = Color.white;
-        GUI.Label(new Rect(226f, Screen.height - 54f, 120f, 20f), $"HP {Health}");
+        RE4Hud.Health(Health, maxHealth);
 
         if (promptStyle == null)
             promptStyle = new GUIStyle(GUI.skin.label) { fontSize = 22, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };

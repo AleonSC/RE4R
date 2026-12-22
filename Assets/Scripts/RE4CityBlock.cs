@@ -51,6 +51,7 @@ public static class RE4CityBlock
         else if (m == low || m == mid) RE4Streets.WorldUV(go, RE4Buildings.PlasterTile);
         else if (m == mid2 || m == high || m == tower) RE4Streets.WorldUV(go, RE4Buildings.BrickTile);
         else if (m == crate) RE4Streets.WorldUV(go, 1.2f);
+        if (!collide) RE4Buildings.AddDecor(go);            // never moves: drawn with the rest of the static decor
         return go;
     }
 

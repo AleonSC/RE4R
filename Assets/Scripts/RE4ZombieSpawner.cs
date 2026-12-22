@@ -54,7 +54,6 @@ public class RE4ZombieSpawner : MonoBehaviour
     RE4Player player;
     float startTime, nextSpawn;
     int variant = 100;
-    GUIStyle style;
 
     void Start()
     {
@@ -150,11 +149,9 @@ public class RE4ZombieSpawner : MonoBehaviour
 
     void OnGUI()
     {
-        if (style == null)
-            style = new GUIStyle(GUI.skin.label) { fontSize = 16, fontStyle = FontStyle.Bold, alignment = TextAnchor.UpperRight };
-        GUI.color = new Color(1f, 1f, 1f, 0.85f);
-        GUI.Label(new Rect(Screen.width - 320f, 14f, 300f, 60f),
-                  $"WAVE {Wave}   ·   ZOMBIES {Alive}/{MaxAlive}\nKILLS {Kills}", style);
-        GUI.color = Color.white;
+        float s = RE4Hud.Scale, right = Screen.width - 44f * s, y = 34f * s;
+        RE4Hud.Backing(new Rect(right - 260f * s, y - 40f * s, 350f * s, 150f * s), 0.45f);
+        RE4Hud.Text(new Rect(right - 300f * s, y, 300f * s, 30f * s), $"WAVE {Wave}", 24f, RE4Hud.Bone, TextAnchor.UpperRight, true);
+        RE4Hud.Text(new Rect(right - 300f * s, y + 32f * s, 300f * s, 22f * s), $"{Alive} / {MaxAlive} infected   ·   {Kills} killed", 15f, RE4Hud.Dim, TextAnchor.UpperRight);
     }
 }
