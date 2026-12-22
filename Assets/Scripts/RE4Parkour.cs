@@ -56,10 +56,10 @@ public class RE4Parkour : MonoBehaviour
     [Tooltip("On the ground, speed carried in from a landing, vault, slide or roll eases back to run speed this fast (m/s²).")]
     public float momentumDecay = 2.5f;
     public float momentumMaxCarry = 12f;
-    [Tooltip("Climbs keep this fraction of your run-up speed coming over the top.")]
+    [Tooltip("Tall climbs keep this fraction of your run-up speed coming over the top (low ones keep nearly all of it).")]
     public float climbMomentumKeep = 0.7f;
     [Tooltip("Grabs (cables, bars) ease from where you were into the hang over this long.")]
-    public float grabBlendTime = 0.18f;
+    public float grabBlendTime = 0.25f;
 
     [Header("Ledge Assist")]
     [Tooltip("In the air, ledges and holds this much further away / higher still count.")]
@@ -74,12 +74,14 @@ public class RE4Parkour : MonoBehaviour
     public float maxVaultHeight = 1.3f;
     public float maxVaultDepth = 1.4f;
     public float vaultMinSpeed = 2.5f;
-    public float vaultTime = 0.45f;
+    [Tooltip("The faster you run, the earlier a jump press catches the ledge ahead (metres of reach per m/s).")]
+    public float ledgeReachPerSpeed = 0.12f;
+    [Tooltip("Keep Space held while sprinting and you flow over low obstacles without another press.")]
+    public bool holdToVault = true;
 
     [Header("Vault Over Zombies")]
     public float zombieVaultRange = 2.2f;
     public float zombieVaultLandDistance = 1.4f;
-    public float zombieVaultTime = 0.55f;
 
     [Header("Vault Launch")]
     public float vaultLaunchSpeed = 19f;
@@ -143,6 +145,8 @@ public class RE4Parkour : MonoBehaviour
     [Tooltip("Extra speed per unit of downhill slope.")]
     public float zipSlopeSpeed = 30f;
     public float zipAccel = 8f;
+    [Tooltip("You slow to this speed coming up to the end post.")]
+    public float zipExitSpeed = 6.5f, zipBrake = 25f;
 
     [Header("Swing Bar")]
     public float barGrabRadius = 0.75f;
@@ -260,13 +264,19 @@ public class RE4Parkour : MonoBehaviour
     float lastGrounded = -10f, jumpPressedAt = -10f, rollPressedAt = -10f;
     bool prevGrounded = true, wallClimbUsed;
 
-    // Climb / vault (scripted movement)
-    Vector3 p0, p1, p2, p3, exitVel;
-    bool climbDrop; // mantle with a third leg: down the far side of a parapet
-    float moveStart, moveDur, arcTop;
+    // Climb / vault (scripted movement): one curve that starts at the speed you came in with and ends at exitVel
+    Vector3 exitVel, pathFrom, pathTo, pathV0;
+    float pathVy0, pathApex, pathRise; // feet go up to pathApex over pathRise seconds...
+    bool pathFall;                     // ...then drop away under gravity (vaults), instead of settling on the spot
+    bool softLanding;                  // the drop off a vault never counts as a hard landing
+    float moveStart, moveDur;
+
+    // Velocity going into this frame: what a grab, climb or vault starts from
+    Vector3 entryVel, lastTickPos;
+    float lastTickDt;
 
     // Free climb: holdPoint is the lip of the hold (on its front face, at its top height)
-    Vector3 holdPoint, holdInward, hopFrom, hopTo;
+    Vector3 holdPoint, holdInward, hopFrom, hopTo, hopVel, hangPos;
     float hopStart, hopDur, regrabAt, hopYaw, hopYawDone, nextCornerTry, shimmyV, lastGroundY;
     bool hopping;
 
@@ -314,8 +324,8 @@ public class RE4Parkour : MonoBehaviour
     float carrySpeed;
     Vector3 airPlanar; // horizontal velocity on the last airborne frame (landing momentum)
 
-    // Grab blending (cables, bars): offset from the hang pose that eases away
-    Vector3 grabOffset;
+    // Grab blending (cables, bars): offset from the hang pose (and the speed it had) that eases away
+    Vector3 grabOffset, grabVel;
     float grabBlendStart = -10f;
 
     // Grappling hook
@@ -336,7 +346,7 @@ public class RE4Parkour : MonoBehaviour
     LineRenderer[] gliderLines;
     Transform[] gliderTips;
 
-    float landDip;
+    float landDip, rollPitch0;
     float fovKick, speedFov, trauma;
     string popup;
     float popupUntil;
@@ -392,9 +402,16 @@ public class RE4Parkour : MonoBehaviour
 
     public Control Tick(Vector2 move, ref Vector3 planarVel, ref float vy, float dt)
     {
+        // How fast we really moved last frame (planarVel still reads full speed while pushing into a wall).
+        Vector3 actual = lastTickDt > 0f ? (transform.position - lastTickPos) / lastTickDt : Vector3.zero;
+        lastTickPos = transform.position;
+        lastTickDt = dt;
+        entryVel = Vector3.ClampMagnitude(new Vector3(planarVel.x, 0f, planarVel.z), new Vector2(actual.x, actual.z).magnitude + 1f);
+        entryVel.y = cc.enabled && cc.isGrounded ? 0f : vy;
+
         Control c = TickInner(move, ref planarVel, ref vy, dt);
         if (!(cc.enabled && cc.isGrounded)) airPlanar = new Vector3(planarVel.x, 0f, planarVel.z);
-        UpdateCameraFx(dt);
+        UpdateCameraFx(new Vector3(planarVel.x, 0f, planarVel.z).magnitude, dt);
         UpdateRope();
         UpdateGlider();
         UpdateTrolley();
@@ -408,6 +425,7 @@ public class RE4Parkour : MonoBehaviour
         bool grounded = cc.enabled && cc.isGrounded;
 
         if (grounded) { lastGrounded = now; lastGroundY = transform.position.y; wallClimbUsed = false; jumpedThisAir = false; wallChain = 0; }
+        if (grounded && prevGrounded) softLanding = false;
         if (input && GameInput.JumpPressed) jumpPressedAt = now;
         bool jumpBuffered = now - jumpPressedAt <= jumpBuffer;
         bool jumpHeld = input && GameInput.Jump;
@@ -463,9 +481,14 @@ public class RE4Parkour : MonoBehaviour
             return Control.Normal;
         }
 
-        // Space right after a vault: launch off it.
+        // Space right after a vault: launch off it, unless there's something to climb right in front (then flow on up it).
         if (jumpBuffered && now - vaultEndedAt <= vaultLaunchWindow)
         {
+            if (TryClimbOrVault(planarVel, Flat(transform.forward), !grounded))
+            {
+                jumpPressedAt = -10f;
+                return Control.Override;
+            }
             VaultLaunch(ref planarVel, ref vy);
             return Control.Normal;
         }
@@ -483,6 +506,11 @@ public class RE4Parkour : MonoBehaviour
             jumpPressedAt = -10f;
             return Control.Override;
         }
+
+        // Space still held at a sprint: flow over the next low obstacle too.
+        if (holdToVault && grounded && jumpHeld && !jumpBuffered && player.IsSprinting && move.y > 0.5f
+            && TryClimbOrVault(planarVel, Flat(transform.forward), false, true))
+            return Control.Override;
 
         // Airborne + holding jump + pushing forward → grab ledges as they come into reach. Ledge assist: also
         // when falling pushing forward, so a jump that comes up a little short still makes it.
@@ -512,7 +540,8 @@ public class RE4Parkour : MonoBehaviour
             if (reaching && now >= zipRegrabAt && (TryGrabZipline(planarVel) || TryGrabBar(planarVel)))
             {
                 jumpPressedAt = -10f;
-                return Control.Override;
+                return State == Move.Ziplining ? TickZipline(false, ref planarVel, ref vy, dt)
+                                               : TickBar(move, false, ref planarVel, ref vy, dt);
             }
 
             if (TryStartWallRun(move, planarVel, ref vy)) return Control.NoGravity;
@@ -600,9 +629,11 @@ public class RE4Parkour : MonoBehaviour
                                      QueryTriggerInteraction.Ignore);
     }
 
-    bool FindVaultLanding(Vector3 wallPoint, Vector3 inward, float topY, out Vector3 land)
+    /// <param name="depth">How thick the obstacle is.</param>
+    bool FindVaultLanding(Vector3 wallPoint, Vector3 inward, float topY, out Vector3 land, out float depth)
     {
         land = Vector3.zero;
+        depth = 0f;
         for (float d = 0.3f; d <= maxVaultDepth + 0.01f; d += 0.15f)
         {
             Vector3 o = new Vector3(wallPoint.x, topY + 0.2f, wallPoint.z) + inward * d;
@@ -610,6 +641,7 @@ public class RE4Parkour : MonoBehaviour
                 && onTop.point.y > topY - 0.3f)
                 continue; // still on top of the obstacle
 
+            depth = d;
             Vector3 l = o + inward * 0.5f;
             if (!Physics.Raycast(l, Vector3.down, out var g, 6f, Mask, QueryTriggerInteraction.Ignore)) return false;
             land = g.point;
@@ -618,15 +650,15 @@ public class RE4Parkour : MonoBehaviour
         return false; // too deep to vault over
     }
 
-    bool TryClimbOrVault(Vector3 planarVel) => TryClimbOrVault(planarVel, transform.forward);
-
     /// <param name="assist">In the air: ledge assist (reach a little further and higher).</param>
-    bool TryClimbOrVault(Vector3 planarVel, Vector3 fwd, bool assist = false)
+    /// <param name="vaultOnly">Only low obstacles you can hop straight over.</param>
+    bool TryClimbOrVault(Vector3 planarVel, Vector3 fwd, bool assist = false, bool vaultOnly = false)
     {
-        float reach = climbCheckDistance + (assist ? ledgeAssistReach : 0f);
-        float maxH = maxClimbHeight + (assist ? ledgeAssistUp : 0f);
         Vector3 hv = new Vector3(planarVel.x, 0f, planarVel.z);
         float hs = hv.magnitude;
+        // At speed the press can come earlier: otherwise you'd leave the ground first and catch the ledge a beat later.
+        float reach = climbCheckDistance + Mathf.Max(assist ? ledgeAssistReach : 0f, Mathf.Min(hs, 8f) * ledgeReachPerSpeed);
+        float maxH = maxClimbHeight + (assist ? ledgeAssistUp : 0f);
 
         Vector3 wallPoint, inward;
         float topY;
@@ -635,36 +667,38 @@ public class RE4Parkour : MonoBehaviour
         if (!found && assist && hs > 1f && Vector3.Angle(hv, fwd) > 10f)
             found = FindLedge(hv / hs, reach, maxH, out wallPoint, out inward, out topY);
         if (!found) return false;
-        float h = topY - transform.position.y;
+        Vector3 feet = transform.position;
+        float h = topY - feet.y;
         if (h < minClimbHeight || h > maxH) return false;
+        float gap = Mathf.Max(0f, Vector3.Dot(wallPoint - feet, inward)); // to the face
 
-        if (h <= maxVaultHeight && hs >= vaultMinSpeed && FindVaultLanding(wallPoint, inward, topY, out Vector3 land))
+        if (h <= maxVaultHeight && hs >= vaultMinSpeed
+            && FindVaultLanding(wallPoint, inward, topY, out Vector3 land, out float depth))
         {
             SetGrip(new Vector3(wallPoint.x, topY, wallPoint.z), inward);
             State = Move.Vaulting;
-            p0 = transform.position;
-            p2 = land;
-            arcTop = topY + 0.15f;
-            moveDur = vaultTime * Mathf.Clamp(6f / Mathf.Max(hs, 0.1f), 0.75f, 1f); // faster run-up, quicker vault
-            exitVel = inward * Mathf.Max(hs, 4f);
-            BeginScripted();
+            // Straight through at your running speed: over the middle of the obstacle, then drop off the far side.
+            float dist = new Vector2(land.x - feet.x, land.z - feet.z).magnitude;
+            float apex = topY + 0.12f, exit = Mathf.Max(hs, 4f);
+            float dur = 2f * dist / (new Vector2(entryVel.x, entryVel.z).magnitude + exit);
+            float rise = dur * Mathf.Clamp((gap + depth * 0.5f) / Mathf.Max(dist, 0.1f), 0.25f, 0.8f);
+            float minRise = 0.1f + 0.1f * Mathf.Max(0f, apex - feet.y); // from a standstill against it: no pop
+            if (rise < minRise) { dur *= minRise / rise; rise = minRise; }
+            Vector3 exitDir = Flat(inward + hv / hs);
+            BeginPath(land, (exitDir == Vector3.zero ? inward : exitDir) * exit, apex, dur, rise, true);
             return true;
         }
+        if (vaultOnly) return false;
 
         Vector3 stand = new Vector3(wallPoint.x, topY, wallPoint.z) + inward * 0.45f;
         if (!HasHeadroom(stand)) return false;
 
         SetGrip(new Vector3(wallPoint.x, topY, wallPoint.z), inward);
         State = Move.Climbing;
-        p0 = transform.position;
-        p1 = Vector3.Lerp(p0, stand, 0.3f);
-        p1.y = topY + 0.1f;
-        p2 = stand;
         // Momentum: a running climb is quicker and comes out over the top still moving.
         float run = Mathf.Clamp01((hs - 3f) / 5f);
-        moveDur = (0.25f + 0.15f * h) * Mathf.Lerp(1f, 0.75f, run);
-        exitVel = inward * Mathf.Max(1.5f, hs * climbMomentumKeep);
-        BeginScripted();
+        float keep = Mathf.Lerp(1f, climbMomentumKeep, Mathf.InverseLerp(0.6f, 2f, h));
+        BeginPath(stand, inward * Mathf.Max(1.5f, hs * keep), topY, (0.25f + 0.15f * h) * Mathf.Lerp(1f, 0.75f, run));
         return true;
     }
 
@@ -716,7 +750,7 @@ public class RE4Parkour : MonoBehaviour
         if (Mathf.Abs(land.y - feet.y) > 0.8f || !HasHeadroom(land)) return false;
 
         // Feet clear the head; the arc (body and head) must be clear of scenery.
-        float top = zp.y + 2f;
+        float top = zp.y + 1.9f;
         Vector3 apex = new Vector3(zp.x, top, zp.z);
         if (!ClearOfScenery(feet + Vector3.up * 1f, apex + Vector3.up * 1f)
             || !ClearOfScenery(apex + Vector3.up * 1f, land + Vector3.up * 1f)
@@ -725,69 +759,132 @@ public class RE4Parkour : MonoBehaviour
 
         SetGrip(zp + Vector3.up * 1.7f, dir); // a hand on its shoulders
         State = Move.Vaulting;
-        p0 = feet;
-        p2 = land;
-        arcTop = top;
-        moveDur = zombieVaultTime;
-        exitVel = dir * Mathf.Max(hs, 5f);
-        BeginScripted();
+        float dist = new Vector2(land.x - feet.x, land.z - feet.z).magnitude, exit = Mathf.Max(hs, 5f);
+        float rise = Mathf.Max(0.26f, bestD / hs);
+        BeginPath(land, dir * exit, top, rise * Mathf.Max(1.3f, dist / bestD), rise, true);
         best.Knockdown(-dir, 1); // shoved down and back as you push off
         Punch(5f, 0.3f);
         return true;
     }
 
-    void BeginScripted()
+    static Vector3 Hermite(Vector3 a, Vector3 va, Vector3 b, Vector3 vb, float u)
     {
-        moveStart = Time.time;
+        float u2 = u * u, u3 = u2 * u;
+        return a * (2f * u3 - 3f * u2 + 1f) + va * (u3 - 2f * u2 + u) + b * (3f * u2 - 2f * u3) + vb * (u3 - u2);
+    }
+
+    static Vector3 HermiteSlope(Vector3 a, Vector3 va, Vector3 b, Vector3 vb, float u)
+    {
+        float u2 = u * u;
+        return (b - a) * (6f * u - 6f * u2) + va * (3f * u2 - 4f * u + 1f) + vb * (3f * u2 - 2f * u);
+    }
+
+    /// <summary>
+    /// Start a climb or vault to <paramref name="to"/> (feet on the ground there), coming out at <paramref name="exit"/>.
+    /// The curve picks up the velocity we have now, so nothing stops or jerks on the way in, over or out.
+    /// </summary>
+    /// <param name="apex">Highest the feet go; reached after <paramref name="rise"/> seconds (0: timed to clear the lip).</param>
+    /// <param name="fall">Drop off the far side under gravity; if still airborne at the end, normal falling takes over.</param>
+    void BeginPath(Vector3 to, Vector3 exit, float apex, float dur, float rise = 0f, bool fall = false)
+    {
+        float skin = cc.skinWidth; // the controller rests this far above the floor
+        pathFrom = transform.position;
+        pathTo = to + Vector3.up * skin;
+        pathApex = Mathf.Max(apex + skin, pathTo.y);
+        pathFall = fall;
+        moveDur = dur;
+        exitVel = exit;
+        softLanding = fall && pathTo.y > pathFrom.y - 1f;
+        // Faster than this and the curve would overshoot and double back.
+        float mean = Mathf.Max(new Vector2(pathTo.x - pathFrom.x, pathTo.z - pathFrom.z).magnitude, 0.05f) / dur;
+        float outRatio = exit.magnitude / mean;
+        pathV0 = Vector3.ClampMagnitude(new Vector3(entryVel.x, 0f, entryVel.z), mean * Mathf.Sqrt(Mathf.Clamp(8.4f - outRatio * outRatio, 0f, 6.8f)));
+        pathRise = rise > 0f ? rise : dur * 0.75f;
+        SetPathLift();
+        if (rise <= 0f)
+            // Rise sooner until the eyes are above the lip by the time the body gets to it.
+            for (float f = 0.65f; f > 0.3f && !PathClearsLip(); f -= 0.1f)
+            {
+                pathRise = dur * f;
+                SetPathLift();
+            }
+
         cc.enabled = false;
+        moveStart = Time.time - Time.deltaTime; // take the first step this frame
+        transform.position = PathAt(Time.deltaTime, out _);
+    }
+
+    void SetPathLift() =>
+        pathVy0 = Mathf.Clamp(entryVel.y, -4f, 2.6f * Mathf.Max(0f, pathApex - pathFrom.y) / pathRise);
+
+    bool PathClearsLip()
+    {
+        for (int i = 1; i <= 12; i++)
+        {
+            Vector3 p = PathAt(moveDur * i / 12f, out _);
+            if (Vector3.Dot(p - holdPoint, holdInward) > -0.2f && p.y + 1.2f < holdPoint.y) return false;
+        }
+        return true;
+    }
+
+    /// <summary>Feet position and velocity <paramref name="t"/> seconds into the climb or vault.</summary>
+    Vector3 PathAt(float t, out Vector3 vel)
+    {
+        float u = Mathf.Clamp01(t / moveDur);
+        Vector3 a = new Vector3(pathFrom.x, 0f, pathFrom.z), b = new Vector3(pathTo.x, 0f, pathTo.z);
+        Vector3 pos = Hermite(a, pathV0 * moveDur, b, exitVel * moveDur, u);
+        vel = HermiteSlope(a, pathV0 * moveDur, b, exitVel * moveDur, u) / moveDur;
+
+        t = Mathf.Min(t, moveDur);
+        if (t < pathRise)
+        {
+            Vector3 lo = Vector3.up * pathFrom.y, hi = Vector3.up * pathApex, lift = Vector3.up * (pathVy0 * pathRise);
+            pos.y = Hermite(lo, lift, hi, Vector3.zero, t / pathRise).y;
+            vel.y = HermiteSlope(lo, lift, hi, Vector3.zero, t / pathRise).y / pathRise;
+        }
+        else if (pathFall)
+        {
+            float f = t - pathRise;
+            pos.y = pathApex + 0.5f * player.gravity * f * f;
+            vel.y = player.gravity * f;
+            if (pos.y <= pathTo.y) { pos.y = pathTo.y; vel.y = 0f; }
+        }
+        else
+        {
+            pos.y = Mathf.Lerp(pathApex, pathTo.y, Mathf.SmoothStep(0f, 1f, (t - pathRise) / Mathf.Max(moveDur - pathRise, 1e-3f)));
+            vel.y = 0f;
+        }
+        return pos;
     }
 
     Control TickScripted(ref Vector3 planarVel, ref float vy)
     {
-        float p = Mathf.Clamp01((Time.time - moveStart) / moveDur);
-        Vector3 pos;
-
-        if (State == Move.Climbing && climbDrop)
-        {
-            pos = p < 0.45f ? Vector3.Lerp(p0, p1, Mathf.SmoothStep(0f, 1f, p / 0.45f))
-                : p < 0.75f ? Vector3.Lerp(p1, p2, Mathf.SmoothStep(0f, 1f, (p - 0.45f) / 0.3f))
-                : Vector3.Lerp(p2, p3, (p - 0.75f) / 0.25f);
-        }
-        else if (State == Move.Climbing)
-        {
-            const float split = 0.65f;
-            pos = p < split
-                ? Vector3.Lerp(p0, p1, Mathf.SmoothStep(0f, 1f, p / split))
-                : Vector3.Lerp(p1, p2, Mathf.SmoothStep(0f, 1f, (p - split) / (1f - split)));
-        }
-        else
-        {
-            pos = Vector3.Lerp(p0, p2, p);
-            float baseY = Mathf.Lerp(p0.y, p2.y, p);
-            float lift = Mathf.Max(0f, arcTop - Mathf.Lerp(p0.y, p2.y, 0.5f));
-            pos.y = baseY + Mathf.Sin(p * Mathf.PI) * lift;
-        }
+        float t = Time.time - moveStart;
+        Vector3 pos = PathAt(t, out Vector3 vel);
         transform.position = pos;
-        planarVel = exitVel;
+        planarVel = new Vector3(vel.x, 0f, vel.z);
         vy = 0f;
 
         // Space pressed during a vault or climb: launch once we're over the top / the lip.
-        float overAt = State == Move.Vaulting ? 0.5f : climbDrop ? 0.45f : 0.65f;
-        if (jumpPressedAt > moveStart && Time.time - jumpPressedAt <= jumpBuffer && p >= overAt && player.InputLocked)
+        if (jumpPressedAt > moveStart && Time.time - jumpPressedAt <= jumpBuffer && player.InputLocked
+            && t >= pathRise && Vector3.Dot(pos - holdPoint, holdInward) > 0f)
         {
             VaultLaunch(ref planarVel, ref vy);
             return Control.Normal;
         }
 
-        if (p >= 1f)
+        if (t >= moveDur)
         {
             vaultEndedAt = Time.time; // a vault or a climb: Space just after still launches
             Carry(exitVel.magnitude);
             State = Move.None;
-            climbDrop = false;
+            planarVel = exitVel;
+            bool falling = pathFall && pos.y > pathTo.y + 0.02f;
+            if (falling && !HasHeadroom(pos)) { pos.y = pathTo.y; transform.position = pos; falling = false; }
+            vy = falling ? vel.y : -2f;
+            prevGrounded = !falling;
             cc.enabled = true;
-            prevGrounded = true;
-            vy = -2f;
+            cc.Move((exitVel + Vector3.up * vy) * (t - moveDur)); // the rest of this frame, so there's no hitch
         }
         return Control.Override;
     }
@@ -886,7 +983,7 @@ public class RE4Parkour : MonoBehaviour
         cc.enabled = false;
         jumpPressedAt = -10f;
         // Ease into the hang: longer the further the hands had to reach.
-        BeginHop(hold, inw, pos, Mathf.Lerp(0.12f, 0.24f, Vector3.Distance(transform.position, pos) / 0.8f));
+        BeginHop(hold, inw, pos, Mathf.Lerp(0.16f, 0.28f, Vector3.Distance(transform.position, pos) / 0.8f), entryVel);
         GripPrev = hold;
         GripPrevInward = inw;
         return true;
@@ -898,7 +995,8 @@ public class RE4Parkour : MonoBehaviour
         holdInward = GripPrevInward = inward;
     }
 
-    void BeginHop(Vector3 hold, Vector3 inward, Vector3 pos, float dur)
+    /// <param name="v0">Speed we arrive with (a grab from the air), eased out over the hop.</param>
+    void BeginHop(Vector3 hold, Vector3 inward, Vector3 pos, float dur, Vector3 v0 = default)
     {
         // Fresh grab from the air: both hands come from where we are, not an old hold.
         GripPrev = State == Move.Hanging && !hopping && holdPoint != Vector3.zero ? holdPoint : hold;
@@ -907,12 +1005,17 @@ public class RE4Parkour : MonoBehaviour
         holdPoint = hold;
         holdInward = inward;
         hopFrom = transform.position;
-        hopTo = pos;
-        hopStart = Time.time;
+        hopTo = hangPos = pos;
+        hopVel = Vector3.ClampMagnitude(v0, 5f);
+        hopStart = Time.time - Time.deltaTime; // take the first step this frame
         hopDur = dur;
         hopping = true;
         shimmyV = 0f;
+        transform.position = HopPos(Mathf.Clamp01(Time.deltaTime / dur));
     }
+
+    Vector3 HopPos(float p) => Hermite(hopFrom, hopVel * hopDur, hopTo, Vector3.zero, p)
+                               - holdInward * (Mathf.Pow(Mathf.Sin(p * Mathf.PI), 2f) * 0.1f); // swing out from the wall a touch
 
     /// <summary>Just walked off an edge holding crouch: drop, turn round and hang from it.</summary>
     bool TryDropToHang()
@@ -929,7 +1032,7 @@ public class RE4Parkour : MonoBehaviour
         State = Move.Hanging;
         cc.enabled = false;
         jumpPressedAt = -10f;
-        BeginHop(hold, inw, pos, 0.3f);
+        BeginHop(hold, inw, pos, 0.35f, entryVel);
         hopYaw = yaw; // turn to face the wall as we drop
         GripPrev = hold;
         GripPrevInward = inw;
@@ -968,8 +1071,8 @@ public class RE4Parkour : MonoBehaviour
                 continue;
             float fy = floor.point.y;
             if (fy > top + 0.35f || fy < top - Mathf.Max(0.3f, maxDrop)) continue;
-            Vector3 stand = floor.point + Vector3.up * 0.02f;
-            if (!HasHeadroom(stand)) continue;
+            Vector3 stand = floor.point;
+            if (!HasHeadroom(stand + Vector3.up * 0.02f)) continue;
 
             // Clear path: over the lip, then down onto the floor.
             Vector3 over = new Vector3(stand.x, Mathf.Max(top, fy) + 0.3f, stand.z);
@@ -979,24 +1082,9 @@ public class RE4Parkour : MonoBehaviour
 
             hopping = false;
             State = Move.Climbing;
-            p0 = transform.position;
-            p1 = p0 - holdInward * 0.05f;
-            p1.y = Mathf.Max(top, fy) + 0.15f;
-            climbDrop = fy < top - 0.3f;
-            if (climbDrop)
-            {
-                // Up beside the lip, across the top, then drop down the far side.
-                p2 = new Vector3(stand.x, top + 0.15f, stand.z);
-                p3 = stand;
-                moveDur = 0.6f;
-            }
-            else
-            {
-                p2 = stand;
-                moveDur = 0.4f;
-            }
-            exitVel = holdInward * 2f;
-            BeginScripted();
+            // Lower floor beyond the lip (a parapet): up, across the top, then drop down the far side.
+            bool drop = fy < top - 0.3f;
+            BeginPath(stand, holdInward * 2f, Mathf.Max(top, fy) + (drop ? 0.1f : 0f), drop ? 0.6f : 0.46f, drop ? 0.36f : 0f, drop);
             return true;
         }
         return false;
@@ -1024,9 +1112,7 @@ public class RE4Parkour : MonoBehaviour
         {
             float p = Mathf.Clamp01((Time.time - hopStart) / hopDur);
             float sp = Mathf.SmoothStep(0f, 1f, p);
-            Vector3 pos = Vector3.Lerp(hopFrom, hopTo, sp);
-            pos -= holdInward * (Mathf.Sin(p * Mathf.PI) * 0.1f); // swing out from the wall a touch
-            transform.position = pos;
+            transform.position = HopPos(p);
             if (hopYaw != 0f)
             {
                 // Round a corner: turn the view with the wall.
@@ -1101,7 +1187,7 @@ public class RE4Parkour : MonoBehaviour
                 GripPrevInward = holdInward;
                 holdPoint = hold;
                 holdInward = inw;
-                transform.position = pos;
+                hangPos = pos;
             }
             else
             {
@@ -1113,6 +1199,8 @@ public class RE4Parkour : MonoBehaviour
                 }
             }
         }
+        // The hang spot steps in and out around sills and pipes: glide to it.
+        transform.position = Vector3.Lerp(transform.position, hangPos, 1f - Mathf.Exp(-20f * dt));
         return Control.Override;
     }
 
@@ -1428,8 +1516,8 @@ public class RE4Parkour : MonoBehaviour
             if (zipSign > 0f ? s > z.Length - ZipEndGap - 1f : s < ZipEndGap + 1f) continue; // already at that end
             zip = z;
             zipS = s;
-            StartGrabBlend(z.At(s) - Vector3.up * zipHandHeight);
             zipSpeed = Mathf.Max(Vector3.Dot(planarVel, dir * zipSign), zipMinSpeed);
+            StartGrabBlend(z.At(s) - Vector3.up * zipHandHeight, dir * (zipSign * zipSpeed));
             State = Move.Ziplining;
             cc.enabled = false;
             launching = false;
@@ -1448,6 +1536,9 @@ public class RE4Parkour : MonoBehaviour
         // Faster downhill, slower uphill.
         float target = Mathf.Clamp(zipBaseSpeed - dir.y * zipSlopeSpeed, zipMinSpeed, zipMaxSpeed);
         zipSpeed = Mathf.MoveTowards(zipSpeed, target, zipAccel * dt);
+        // Brake into the post, so you step off instead of losing half your speed at once.
+        float left = zipSign > 0f ? zip.Length - ZipEndGap - zipS : zipS - ZipEndGap;
+        zipSpeed = Mathf.Min(zipSpeed, Mathf.Sqrt(zipExitSpeed * zipExitSpeed + 2f * zipBrake * Mathf.Max(left, 0f)));
         Vector3 flat = Flat(dir);
 
         if (input && jumpBuffered)
@@ -1473,7 +1564,7 @@ public class RE4Parkour : MonoBehaviour
                        || !ClearOfScenery(from + Vector3.up * 0.2f, to + Vector3.up * 0.2f + dir * 0.4f);
         if (atEnd || blocked)
         {
-            EndRide(flat * zipSpeed * (blocked ? 0.2f : 0.5f), blocked ? 0f : 2f, ref planarVel, ref vy);
+            EndRide(flat * zipSpeed * (blocked ? 0.2f : 1f), blocked ? 0f : 2f, ref planarVel, ref vy);
             return Control.Normal;
         }
         zipS = next;
@@ -1500,16 +1591,17 @@ public class RE4Parkour : MonoBehaviour
     }
 
     /// <summary>Grabbed something: ease from where we are into the hang pose instead of snapping.</summary>
-    void StartGrabBlend(Vector3 hangPos)
+    void StartGrabBlend(Vector3 pose, Vector3 poseVel)
     {
-        grabOffset = transform.position - hangPos;
-        grabBlendStart = Time.time;
+        grabOffset = transform.position - pose;
+        grabVel = Vector3.ClampMagnitude(entryVel - poseVel, 7f); // the body swings through a little, then settles
+        grabBlendStart = Time.time - Time.deltaTime;
     }
 
     Vector3 GrabBlend()
     {
         float k = (Time.time - grabBlendStart) / Mathf.Max(grabBlendTime, 1e-3f);
-        return k >= 1f ? Vector3.zero : grabOffset * (1f - Mathf.SmoothStep(0f, 1f, k));
+        return k >= 1f ? Vector3.zero : Hermite(grabOffset, grabVel * grabBlendTime, Vector3.zero, Vector3.zero, k);
     }
 
     void UpdateTrolley()
@@ -1549,7 +1641,8 @@ public class RE4Parkour : MonoBehaviour
             barAngle = Mathf.Clamp(Mathf.Atan2(Vector3.Dot(feet, across), -feet.y), -0.8f, 0.8f);
             barOmega = Mathf.Max(Vector3.Dot(hv, across), 3f) / barRadius;
             barStart = Time.time;
-            StartGrabBlend(pt + (-Vector3.up * Mathf.Cos(barAngle) + across * Mathf.Sin(barAngle)) * barRadius);
+            StartGrabBlend(pt + (-Vector3.up * Mathf.Cos(barAngle) + across * Mathf.Sin(barAngle)) * barRadius,
+                           (Vector3.up * Mathf.Sin(barAngle) + across * Mathf.Cos(barAngle)) * (barOmega * barRadius));
             State = Move.Swinging;
             cc.enabled = false;
             launching = false;
@@ -1712,7 +1805,7 @@ public class RE4Parkour : MonoBehaviour
 
         float hs = new Vector3(exitVel.x, 0f, exitVel.z).magnitude;
         State = Move.None;
-        climbDrop = false;
+        softLanding = false;
         cc.enabled = true;
         prevGrounded = false;
         lastGrounded = -10f;
@@ -1904,6 +1997,8 @@ public class RE4Parkour : MonoBehaviour
 
     void OnLand(float impact, ref Vector3 planarVel)
     {
+        if (softLanding) impact = Mathf.Min(impact, hardLandingSpeed - 0.1f);
+        softLanding = false;
         if (impact < hardLandingSpeed)
         {
             if (impact > 5f) landDip = Mathf.Max(landDip, 0.3f);
@@ -1919,6 +2014,7 @@ public class RE4Parkour : MonoBehaviour
             rollDir = hv.sqrMagnitude > 0.25f ? hv.normalized : transform.forward;
             rollSpeed = Mathf.Max(hv.magnitude, 4f);
             rollStart = Time.time;
+            rollPitch0 = CameraPitch;
             State = Move.Rolling;
             ShowPopup("SAFETY ROLL");
             Punch(4f, 0.35f);
@@ -2076,13 +2172,7 @@ public class RE4Parkour : MonoBehaviour
         hookAttached = false;
         hookReadyAt = Time.time + hookCooldown;
         State = Move.Climbing;
-        p0 = transform.position;
-        p1 = p0 - lipInward * 0.1f;          // straight up the face, not through it
-        p1.y = lip.y + 0.15f;
-        p2 = stand;
-        moveDur = 0.2f + 0.1f * h;
-        exitVel = lipInward * 2f;
-        BeginScripted();
+        BeginPath(stand, lipInward * (anchorPerch ? 2f : 3f), lip.y, 0.25f + 0.1f * h);
         return true;
     }
 
@@ -2261,7 +2351,7 @@ public class RE4Parkour : MonoBehaviour
         }
 
         // Fly into a ledge while pushing forward: grab it.
-        if (move.y > 0.1f && (TryClimbOrVault(planarVel) || TryGrabHold())) return Control.Override;
+        if (move.y > 0.1f && (TryClimbOrVault(planarVel, transform.forward) || TryGrabHold())) return Control.Override;
 
         // Real velocity from last frame (walls / ceilings take their share), not the air-damped one.
         Vector3 vel = t > 0.05f ? cc.velocity : planarVel + Vector3.up * vy;
@@ -2352,7 +2442,7 @@ public class RE4Parkour : MonoBehaviour
 
     // ------------------------------------------------------------------ camera
 
-    void UpdateCameraFx(float dt)
+    void UpdateCameraFx(float speed, float dt)
     {
         float roll = 0f, eye = 0f, pitch = 0f;
         switch (State)
@@ -2360,15 +2450,15 @@ public class RE4Parkour : MonoBehaviour
             case Move.Climbing:
             {
                 float p = Mathf.Clamp01((Time.time - moveStart) / moveDur);
-                pitch = Mathf.Sin(p * Mathf.PI) * 12f;
-                eye = -Mathf.Sin(p * Mathf.PI) * 0.25f;
+                pitch = Mathf.Sin(p * Mathf.PI) * 9f;
+                eye = -Mathf.Sin(p * Mathf.PI) * 0.2f;
                 break;
             }
             case Move.Vaulting:
             {
                 float p = Mathf.Clamp01((Time.time - moveStart) / moveDur);
                 roll = Mathf.Sin(p * Mathf.PI) * 6f;
-                eye = -Mathf.Sin(p * Mathf.PI) * 0.3f;
+                eye = -Mathf.Sin(p * Mathf.PI) * 0.35f; // legs tucked up to the side
                 break;
             }
             case Move.WallClimbing:
@@ -2430,7 +2520,7 @@ public class RE4Parkour : MonoBehaviour
                 float p = Mathf.Clamp01((Time.time - rollStart) / rollTime);
                 // Forward somersault: half linear, half eased, so it neither snaps in nor whips round mid-roll.
                 float e = Mathf.Lerp(p, Mathf.SmoothStep(0f, 1f, p), 0.5f);
-                pitch = 360f * e;
+                pitch = 360f * e + rollPitch0 * (1f - Mathf.SmoothStep(0f, 1f, p * 3f));
                 eye = -Mathf.Sin(p * Mathf.PI) * 0.55f;
                 roll = Mathf.Sin(p * Mathf.PI) * 7f; // over the shoulder
                 break;
@@ -2449,9 +2539,7 @@ public class RE4Parkour : MonoBehaviour
 
         // FOV: kicks fade out; going faster than a sprint widens the view (launches, ziplines, drop kicks).
         fovKick = Mathf.Lerp(fovKick, 0f, 1f - Mathf.Exp(-3f * dt));
-        Vector3 hv = cc.enabled ? cc.velocity : Vector3.zero;
-        hv.y = 0f;
-        float fast = State == Move.Ziplining ? zipSpeed : hv.magnitude;
+        float fast = State == Move.Ziplining ? zipSpeed : speed;
         speedFov = Mathf.Lerp(speedFov, Mathf.Clamp((fast - 7f) * 0.9f, 0f, 12f), 1f - Mathf.Exp(-4f * dt));
 
         // Shake: trauma squared, smooth noise, fading out.
@@ -2465,7 +2553,7 @@ public class RE4Parkour : MonoBehaviour
         EyeOffset = Mathf.Lerp(EyeOffset, eye, k);
         // Wrap first, so coming out of the somersault at ~360° settles forward instead of unwinding backwards.
         if (State != Move.Rolling) CameraPitch = Mathf.DeltaAngle(0f, CameraPitch);
-        CameraPitch = State == Move.Rolling || State == Move.Climbing ? pitch : Mathf.Lerp(CameraPitch, pitch, k);
+        CameraPitch = State == Move.Rolling ? pitch : Mathf.Lerp(CameraPitch, pitch, k);
     }
 
     /// <summary>A jolt: widen the view by <paramref name="fov"/> degrees and add camera shake (0..1).</summary>
@@ -2524,8 +2612,8 @@ public class RE4Parkour : MonoBehaviour
     {
         if (cc) cc.enabled = true;
         if (reelSrc) reelSrc.Stop();
-        climbDrop = false;
         carrySpeed = 0f;
+        lastTickDt = 0f;
         prevGrounded = true;
         State = Move.None;
         hopping = false;

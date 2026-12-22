@@ -29,6 +29,10 @@ public class RE4Player : MonoBehaviour
     public float sprintFov = 76f;
     public float fovSharpness = 10f;
     public float bobAmount = 0.04f;
+    [Tooltip("How fast the view catches up after a kerb or a stair (1/s). Lower = softer steps.")]
+    public float stepSmoothing = 11f;
+    [Tooltip("Stiffness of the eye height when crouching, standing up and landing (1/s). Lower = softer.")]
+    public float eyeSpring = 18f;
 
     [Header("Crouch / Dodge (C or Ctrl)")]
     public float crouchEyeHeight = 1.05f;
@@ -104,9 +108,9 @@ public class RE4Player : MonoBehaviour
     public float StridePhase => bobT;
 
     CharacterController cc;
-    float yaw, pitch, vy;
+    float yaw, pitch, vy, eyeLevel, eyeVel;
     Vector3 planarVel;
-    float bobT;
+    float bobT, bobFade, stepOffset;
     Vector3 camBase;
     float kickPitch, kickYaw;
     float qtLeft, qtRate, lastDashTap = -10f;
@@ -137,6 +141,7 @@ public class RE4Player : MonoBehaviour
             CamPivot.SetParent(transform, false);
         }
         CamPivot.localPosition = new Vector3(0f, eyeHeight, 0f);
+        eyeLevel = eyeHeight;
 
         Cam = GetComponentInChildren<Camera>();
         if (!Cam)
@@ -279,9 +284,11 @@ public class RE4Player : MonoBehaviour
         float eye = IsDodging ? dodgeEyeHeight : (IsCrouching ? crouchEyeHeight : eyeHeight);
         if (IsDashing) eye -= Mathf.Sin((Time.time - dashStart) / dashTime * Mathf.PI) * 0.15f;
         if (Parkour) eye += Parkour.EyeOffset;
-        Vector3 pivotPos = CamPivot.localPosition;
-        pivotPos.y = Mathf.Lerp(pivotPos.y, eye, 1f - Mathf.Exp(-18f * dt));
-        CamPivot.localPosition = pivotPos;
+        // Critically damped spring: ducking and standing up ease in as well as out, and a landing's impact
+        // (added to eyeVel in MoveBody) sinks into the knees instead of stopping the view dead.
+        float off = eyeLevel - eye, pull = (eyeVel + eyeSpring * off) * dt, decay = Mathf.Exp(-eyeSpring * dt);
+        eyeVel = (eyeVel - eyeSpring * pull) * decay;
+        eyeLevel = eye + (off + pull) * decay;
         cc.height = IsCrouching ? 1.2f : 1.8f;
         cc.center = new Vector3(0f, cc.height * 0.5f, 0f);
 
@@ -307,6 +314,8 @@ public class RE4Player : MonoBehaviour
             float fs = InputLocked && GameInput.Sprint ? flyFastSpeed : flySpeed;
             flyVel = Vector3.Lerp(flyVel, dir * fs, 1f - Mathf.Exp(-10f * dt));
             transform.position += flyVel * dt;
+            stepOffset = 0f;
+            CamPivot.localPosition = new Vector3(0f, eyeLevel, 0f);
             MoveFactor = 0f;
             IsSprinting = false;
             Cam.transform.localPosition = Vector3.Lerp(Cam.transform.localPosition, camBase, 1f - Mathf.Exp(-15f * dt));
@@ -342,21 +351,62 @@ public class RE4Player : MonoBehaviour
                 if (cc.isGrounded && vy < 0f) vy = -2f;
                 vy += gravity * dt;
             }
-            cc.Move((planarVel + Vector3.up * vy) * dt);
+            MoveBody(control == RE4Parkour.Control.Normal, dt);
         }
+
+        // The view glides over kerbs and stairs instead of hopping up each one.
+        stepOffset *= Mathf.Exp(-stepSmoothing * dt);
+        CamPivot.localPosition = new Vector3(0f, eyeLevel + stepOffset, 0f);
 
         float hs = new Vector3(planarVel.x, 0f, planarVel.z).magnitude;
         MoveFactor = hs / walkSpeed;
 
         // ---- Head bob + FOV ----
-        if (hs > 0.1f) bobT += dt * (IsSprinting ? 11f : 8f) * Mathf.Clamp01(hs / walkSpeed);
-        float amp = bobAmount * Mathf.Clamp01(hs / runSpeed) * (IsAiming ? 0.25f : 1f);
-        Vector3 bob = new Vector3(Mathf.Cos(bobT) * amp * 0.6f, Mathf.Abs(Mathf.Sin(bobT)) * amp, 0f);
+        // Only while the feet are on something; sin² rises and falls softly where |sin| would jolt on every step.
+        bool stepping = IsGrounded || (Parkour && Parkour.State == RE4Parkour.Move.WallRunning);
+        if (hs > 0.1f && stepping) bobT += dt * (IsSprinting ? 11f : 8f) * Mathf.Clamp01(hs / walkSpeed);
+        bobFade = Mathf.MoveTowards(bobFade, stepping ? 1f : 0f, dt * 5f);
+        float amp = bobAmount * Mathf.Clamp01(hs / runSpeed) * (IsAiming ? 0.25f : 1f) * bobFade;
+        float sinT = Mathf.Sin(bobT);
+        Vector3 bob = new Vector3(Mathf.Cos(bobT) * amp * 0.6f, sinT * sinT * amp, 0f);
         Cam.transform.localPosition = Vector3.Lerp(Cam.transform.localPosition, camBase + bob, 1f - Mathf.Exp(-15f * dt));
 
         float targetFov = IsAiming ? (AimFovOverride > 0f ? AimFovOverride : aimFov) : (IsSprinting || IsDashing ? sprintFov : hipFov);
         if (Parkour && !IsAiming) targetFov += Parkour.FovKick;
         Cam.fieldOfView = Mathf.Lerp(Cam.fieldOfView, targetFov, 1f - Mathf.Exp(-fovSharpness * dt));
+    }
+
+    /// <summary>
+    /// Move the controller, keeping the feet on the ground down slopes, stairs and kerbs (rather than skipping
+    /// off them), and note any step up or down for the view to smooth out.
+    /// </summary>
+    void MoveBody(bool canStick, float dt)
+    {
+        bool wasGrounded = cc.isGrounded;
+        float fall = vy;
+        Vector3 from = transform.position;
+        cc.Move((planarVel + Vector3.up * vy) * dt);
+        if (vy > 0f && (cc.collisionFlags & CollisionFlags.Above) != 0) vy = 0f; // bumped the ceiling: fall, don't hang there
+
+        const int Mask = ~(1 << 2);
+        if (canStick && wasGrounded && !cc.isGrounded && vy <= 0f)
+        {
+            const float up = 0.3f;
+            if (Physics.Raycast(transform.position + Vector3.up * up, Vector3.down, out var below, up + cc.skinWidth + cc.stepOffset,
+                                Mask, QueryTriggerInteraction.Ignore) && below.normal.y > 0.6f)
+                cc.Move(Vector3.down * (below.distance - up + 0.02f));
+            else vy = 0f; // off an edge: the fall starts from rest
+        }
+
+        if (!wasGrounded && cc.isGrounded && fall < -3f) eyeVel += Mathf.Max(fall, -14f) * 0.55f;
+        if (!wasGrounded || !cc.isGrounded) return;
+        Vector3 d = transform.position - from;
+        float slope = 0f; // the part of the climb that is just the ground's own pitch
+        if (Physics.Raycast(transform.position + Vector3.up * 0.4f, Vector3.down, out var g, 1f, Mask, QueryTriggerInteraction.Ignore)
+            && g.normal.y > 0.5f)
+            slope = -(g.normal.x * d.x + g.normal.z * d.z) / g.normal.y;
+        float ramp = Mathf.Clamp(d.y, Mathf.Min(0f, slope), Mathf.Max(0f, slope));
+        stepOffset = Mathf.Clamp(stepOffset - (d.y - ramp), -0.5f, 0.5f);
     }
 
     public void Push(Vector3 velocity) => planarVel += velocity;
@@ -424,7 +474,7 @@ public class RE4Player : MonoBehaviour
             transform.position = spawnPos;
             cc.enabled = true;
             planarVel = Vector3.zero;
-            vy = 0f;
+            vy = stepOffset = 0f;
             deathMsgUntil = Time.time + 2.5f;
         }
     }
