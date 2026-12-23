@@ -18,6 +18,11 @@ using UnityEngine;
 public static class ZombieNav
 {
     public const float Cell = 0.5f;
+    /// <summary>
+    /// Anything taller than this is a wall to a zombie, anything lower a step up. One height for both: something in
+    /// between would neither stop them nor lift them, and they'd walk on inside it (the side of a ramp, near its foot).
+    /// </summary>
+    public const float Knee = 0.6f;
     const int Unreached = int.MaxValue;
     const int ClimbCost = 60;              // a window is worth going 3 m out of the way to avoid
     // A barricade on the way counts as 120 m of walking: they'd sooner go right round to any side of the building that's
@@ -153,7 +158,7 @@ public static class ZombieNav
             int layers = 0;
             foreach (float y in surf)
             {
-                if (last - y < 0.3f) continue; // the same floor twice (touching boxes)
+                if (last - y < 0.5f) continue; // the same floor twice (touching boxes), or buried in the foot of a ramp (Clear looks from here up)
                 last = y;
                 if (sills.TryGetValue(c, out float sill) && Mathf.Abs(y - sill) < 0.2f) continue;
                 if (!Clear(Center(c) + Vector3.up * (y + 1.12f), half)) continue;
@@ -186,24 +191,19 @@ public static class ZombieNav
     /// <summary>Join each node to its neighbours at about the same height, then label the connected areas.</summary>
     static void Link()
     {
-        int count = nodeY.Length, end = Mathf.Min(count, linkCursor + LinksPerFrame / 8);
-        for (int i = linkCursor; i < end; i++)
+        // Twice through them: the straight links first, then the diagonals, which go by those
+        int count = nodeY.Length, end = Mathf.Min(count * 2, linkCursor + LinksPerFrame / 4);
+        for (; linkCursor < end; linkCursor++)
         {
-            int c = nodeCol[i], x = c % W, z = c / W;
-            for (int k = 0; k < 4; k++) links[i * 8 + k] = Neighbour(i, x + DX[k], z + DZ[k]);
-        }
-        for (int i = linkCursor; i < end; i++)
-        {
-            int c = nodeCol[i], x = c % W, z = c / W;
-            for (int k = 4; k < 8; k++)
+            int i = linkCursor % count;
+            if (linkCursor < count)
             {
-                // A diagonal only if both straight ways round the corner are open at this height.
-                int n = links[i * 8 + OrthoA[k]] >= 0 && links[i * 8 + OrthoB[k]] >= 0 ? Neighbour(i, x + DX[k], z + DZ[k]) : -1;
-                links[i * 8 + k] = n;
+                int c = nodeCol[i], x = c % W, z = c / W;
+                for (int k = 0; k < 4; k++) links[i * 8 + k] = Neighbour(i, x + DX[k], z + DZ[k]);
             }
+            else for (int k = 4; k < 8; k++) links[i * 8 + k] = Diagonal(i, k);
         }
-        linkCursor = end;
-        if (linkCursor < count) return;
+        if (linkCursor < count * 2) return;
         FindWays();
         Label();
         phase = 2;
@@ -268,7 +268,41 @@ public static class ZombieNav
             float d = Mathf.Abs(nodeY[j] - y);
             if (d <= bestD) { bestD = d; best = j; }
         }
-        return best;
+        return best < 0 || bestD < 0.3f || CanStep(i, best) ? best : -1;
+    }
+
+    /// <summary>The node diagonally across from i, or -1: only if both ways round the corner lead there.</summary>
+    static int Diagonal(int i, int k)
+    {
+        int a = links[i * 8 + OrthoA[k]], b = links[i * 8 + OrthoB[k]];
+        if (a < 0 || b < 0) return -1;
+        int n = links[a * 8 + OrthoB[k]];
+        return n >= 0 && n == links[b * 8 + OrthoA[k]] && Mathf.Abs(nodeY[n] - nodeY[i]) <= StepUp ? n : -1;
+    }
+
+    /// <summary>
+    /// A tall step between neighbouring nodes is one they can take right across the cell, not just in the middle of it:
+    /// along the side of a ramp it soon gets too high.
+    /// </summary>
+    static bool CanStep(int a, int b)
+    {
+        if (nodeY[a] > nodeY[b]) (a, b) = (b, a);
+        Vector3 from = NodePos(a), d = NodePos(b) - from;
+        d.y = 0f;
+        float len = d.magnitude;
+        d /= len;
+        Vector3 side = Vector3.Cross(Vector3.up, d) * (Cell * 0.48f);
+        for (int k = -1; k <= 1; k += 2)
+        {
+            Vector3 p = from + side * k + Vector3.up * Knee;
+            float foot = float.MinValue;
+            int n = Physics.RaycastNonAlloc(p, Vector3.down, rays, Knee * 2f, Mask, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < n; i++) if (!Ignored(rays[i].collider)) foot = Mathf.Max(foot, rays[i].point.y);
+            if (foot > float.MinValue) p.y = foot + Knee;
+            n = Physics.RaycastNonAlloc(p, d, rays, len, Mask, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < n; i++) if (!Ignored(rays[i].collider)) return false;
+        }
+        return true;
     }
 
     static void Label()
@@ -472,8 +506,41 @@ public static class ZombieNav
         return -1;
     }
 
-    /// <summary>The node a zombie at p is on (or just next to).</summary>
-    static int Here(Vector3 p) => OwnSide(FindNode(p, 1f, 0.6f, 3), p);
+    /// <summary>
+    /// The node a zombie at p is on (or just next to): the nearest, going by height too. The edge of a ramp can run
+    /// through the column they're in, and beside it isn't on it.
+    /// </summary>
+    static int Here(Vector3 p)
+    {
+        int c0 = ToCell(p), best = -1;
+        if (c0 < 0) return -1;
+        int cx = c0 % W, cz = c0 / W;
+        float bestD = float.MaxValue;
+        for (int r = 0; r <= 3; r++)
+        {
+            for (int dz = -r; dz <= r; dz++)
+                for (int dx = -r; dx <= r; dx++)
+                {
+                    if (Mathf.Abs(dx) != r && Mathf.Abs(dz) != r) continue;
+                    int x = cx + dx, z = cz + dz;
+                    if (x < 0 || z < 0 || x >= W || z >= H) continue;
+                    int c = z * W + x;
+                    Vector3 to = Center(c) - p;
+                    to.y = 0f;
+                    float flat = to.magnitude;
+                    for (int j = colStart[c]; j < colStart[c + 1]; j++)
+                    {
+                        float up = nodeY[j] - p.y, d = flat + 1.5f * Mathf.Abs(up);
+                        if (up > Knee || up < -1f || d >= bestD) continue;
+                        bestD = d;
+                        best = j;
+                    }
+                }
+            // Level with the one in their own column, that's it; otherwise look at those round it as well
+            if (best >= 0 && (r > 0 || Mathf.Abs(nodeY[best] - p.y) < 0.1f)) break;
+        }
+        return OwnSide(best, p);
+    }
 
     /// <summary>True if p is on open ground you can walk to from the streets.</summary>
     public static bool OnStreets(Vector3 p)
@@ -492,8 +559,43 @@ public static class ZombieNav
     }
 
     /// <summary>
+    /// Walking in a straight line from p (on node i) to another node keeps to ground that joins up all the way. Not so
+    /// past the side of a ramp or over the edge of a floor, however near the node is as the crow flies.
+    /// </summary>
+    static bool Straight(Vector3 p, int i, int to)
+    {
+        if (ToCell(p) != nodeCol[i]) p = NodePos(i); // (hard up against something: go by the nearest node)
+        Vector3 d = NodePos(to) - p;
+        d.y = 0f;
+        int steps = Mathf.CeilToInt(d.magnitude / 0.1f), at = i;
+        for (int s = 1; s <= steps; s++)
+        {
+            int c = ToCell(p + d * (s / (float)steps));
+            if (c == nodeCol[at]) continue;
+            int next = -1;
+            for (int k = 0; k < 8 && next < 0; k++)
+            {
+                int n = links[at * 8 + k];
+                if (n >= 0 && nodeCol[n] == c) next = n;
+            }
+            if (next < 0 || Boards(at, next) != null) return false;
+            at = next;
+        }
+        return at == to;
+    }
+
+    /// <summary>True if a zombie at <paramref name="from"/> can walk straight at the player, on the same ground all the way.</summary>
+    public static bool StraightToPlayer(Vector3 from)
+    {
+        if (!Ready) return true;
+        int i = Here(from);
+        return i >= 0 && A.Target >= 0 && Straight(from, i, A.Target);
+    }
+
+    /// <summary>
     /// Direction to walk to follow the field toward the player (flat, normalized), or toward the street below them
-    /// if they're out of reach, looking a few cells ahead to smooth corners.
+    /// if they're out of reach, looking a few cells ahead to smooth corners (as far as it can walk there directly:
+    /// the way round to the foot of a ramp and up it isn't a corner to cut).
     /// Zero if there is no route (or the grid isn't ready yet).
     /// </summary>
     /// <param name="via">A window to climb through or a barricade to break down, just ahead on the way.</param>
@@ -536,6 +638,7 @@ public static class ZombieNav
             if (best == cur) break;
             if (way == null) way = Boards(cur, best);
             if (way != null) { via = way; break; }
+            if (step > 0 && !Straight(from, i, best)) break;
             cur = best;
         }
         Vector3 d = NodePos(cur) - from;
