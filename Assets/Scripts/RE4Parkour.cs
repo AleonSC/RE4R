@@ -3,6 +3,7 @@ using UnityEngine;
 /// <summary>
 /// Dying Light 2–style parkour layered on RE4Player:
 /// - Jump (Space) with coyote time + input buffer, sprint-jump momentum, low air control.
+/// - Lunge: jump while heading for an edge close in front of you and you leap off it, about 40% further than a sprint jump.
 /// - Climb / mantle: jump at (or hold Space in the air against) a ledge up to ~2.3 m above your feet.
 /// - Vault: sprint + jump at a low, thin obstacle to hop over it without losing speed.
 ///   Vault launch: press Space during (or just after) a vault or any climb / mantle to fling yourself forward.
@@ -55,6 +56,14 @@ public class RE4Parkour : MonoBehaviour
     public float sprintJumpBoost = 1.1f;
     [Tooltip("Fraction of ground acceleration available in the air.")]
     public float airControl = 0.15f;
+
+    [Header("Lunge (jumping off a ledge)")]
+    [Tooltip("Jump with the edge this close ahead and the jump becomes a lunge.")]
+    public float lungeEdgeDistance = 1.4f;
+    [Tooltip("It has to drop at least this far to count as an edge.")]
+    public float lungeMinDrop = 1f;
+    [Tooltip("Take-off speed at a sprint (about 5.5 m on the flat; a sprint jump goes 4 m) and at a walk or from standing (3.5 m).")]
+    public float lungeSpeed = 8.4f, lungeWalkSpeed = 5.5f;
 
     [Header("Momentum")]
     [Tooltip("In the air, speed above your run speed bleeds off this fast (m/s²) while you keep pushing that way.")]
@@ -372,6 +381,7 @@ public class RE4Parkour : MonoBehaviour
     Vector3 launchVel;
     float launchStart, vaultEndedAt = -10f;
     bool launching;
+    float lungedAt = -10f;
 
     // Zipline
     RE4Zipline zip;
@@ -624,7 +634,7 @@ public class RE4Parkour : MonoBehaviour
         if (jumpBuffered && (grounded || now - lastGrounded <= coyoteTime) && vy <= 0.1f)
         {
             vy = jumpSpeed;
-            if (player.IsSprinting) planarVel *= sprintJumpBoost;
+            if (!TryLunge(move, ref planarVel) && player.IsSprinting) planarVel *= sprintJumpBoost;
             jumpedThisAir = true;
             lastGrounded = -10f;
             jumpPressedAt = -10f;
@@ -674,6 +684,70 @@ public class RE4Parkour : MonoBehaviour
             if (TryWallSlide(move, ref planarVel, ref vy, dt)) return Control.NoGravity;
         }
         return Control.Normal;
+    }
+
+    // ------------------------------------------------------------------ lunge
+
+    /// <summary>
+    /// Jumping with an edge close ahead: take off faster, so it carries further. In the air it's an ordinary jump
+    /// (AirMove keeps the speed while you push on, and sheds it if you let go).
+    /// </summary>
+    bool TryLunge(Vector2 move, ref Vector3 planarVel)
+    {
+        if (move.y < 0.1f || player.IsAiming || player.IsCrouching || player.IsDashing) return false; // (careful steps stay careful)
+        Vector3 dir = Flat(transform.right * move.x + transform.forward * move.y);
+        Vector3 plain = planarVel * (player.IsSprinting ? sprintJumpBoost : 1f); // how an ordinary jump would take off
+        if (!EdgeAhead(dir) || JumpMeetsBar(plain)) return false;
+
+        float along = Mathf.Max(0f, Vector3.Dot(plain, dir));
+        float run = Mathf.InverseLerp(player.walkSpeed, player.runSpeed, along);
+        planarVel = dir * Mathf.Max(along, Mathf.Lerp(lungeWalkSpeed, lungeSpeed, run));
+        lungedAt = Time.time;
+        ShowPopup("LUNGE");
+        Punch(6f, 0.15f);
+        return true;
+    }
+
+    /// <summary>The ground ends close ahead, with a real drop (not a slope, stairs or a crack) and nothing in the way.</summary>
+    bool EdgeAhead(Vector3 dir)
+    {
+        const float step = 0.2f;
+        const int gap = 3; // this many samples in a row without ground: wide enough to be worth it
+        Vector3 feet = transform.position, at = feet; // at follows the ground, so only a sudden drop counts
+        int open = 0;
+        for (float d = 0f; d <= lungeEdgeDistance + (gap - 1) * step + 0.01f; d += step)
+        {
+            at.x = feet.x + dir.x * d;
+            at.z = feet.z + dir.z * d;
+            if (Physics.Raycast(at + Vector3.up * 0.5f, Vector3.down, out var h, 0.5f + lungeMinDrop, Mask, QueryTriggerInteraction.Ignore))
+            {
+                if (!IsEnemy(h.collider)) at.y = h.point.y;
+                open = 0;
+            }
+            else if (++open == gap)
+                return ClearOfScenery(feet + Vector3.up * 0.6f, at + Vector3.up * 0.6f)
+                    && ClearOfScenery(feet + Vector3.up * 1.5f, at + Vector3.up * 1.5f);
+        }
+        return false;
+    }
+
+    /// <summary>A plain jump would bring your hands to a swing bar or a cable: a lunge could sail right over it.</summary>
+    bool JumpMeetsBar(Vector3 vel)
+    {
+        const float graze = 0.1f; // near misses count: the real arc bends a little as the speed bleeds off
+        float barR = barGrabRadius + graze, zipR = zipGrabRadius + graze;
+        for (float t = 0f; t <= 0.9f; t += 0.02f)
+        {
+            Vector3 hand = HandPoint + vel * t + Vector3.up * ((jumpSpeed + 0.5f * player.gravity * t) * t);
+            foreach (var b in RE4Bar.All)
+                if ((b.Closest(hand) - hand).sqrMagnitude <= barR * barR) return true;
+            foreach (var z in RE4Zipline.All)
+            {
+                z.Closest(hand, out Vector3 pt);
+                if ((pt - hand).sqrMagnitude <= zipR * zipR) return true;
+            }
+        }
+        return false;
     }
 
     // ------------------------------------------------------------------ climb / vault
@@ -2912,9 +2986,9 @@ public class RE4Parkour : MonoBehaviour
             }
         }
 
-        if (launching)
+        if (launching || State == Move.None && Time.time - lungedAt < 0.4f)
         {
-            float lp = Mathf.Clamp01((Time.time - launchStart) / 0.4f);
+            float lp = Mathf.Clamp01((Time.time - (launching ? launchStart : lungedAt)) / 0.4f);
             pitch += Mathf.Sin(lp * Mathf.PI) * 6f; // tuck forward into the leap
             eye -= Mathf.Sin(lp * Mathf.PI) * 0.12f;
         }
@@ -3007,7 +3081,7 @@ public class RE4Parkour : MonoBehaviour
         if (cc) cc.enabled = true;
         if (reelSrc) reelSrc.Stop();
         carrySpeed = 0f;
-        slideEndedAt = slideJumpedAt = rollPressedAt = -10f;
+        slideEndedAt = slideJumpedAt = rollPressedAt = lungedAt = -10f;
         lastTickDt = 0f;
         prevGrounded = true;
         State = Move.None;
