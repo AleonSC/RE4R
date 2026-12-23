@@ -268,7 +268,7 @@ public class RE4ClimbBody : MonoBehaviour
                 g.key = -2 * grip.id;
                 g.pos = grip.transform.position + weapon.TransformVector(grip.away);
                 g.rot = grip.transform.rotation;
-                g.time = 0.16f;
+                g.time = grip.reach;
                 pose = grip.pose;
             }
             else
@@ -295,7 +295,7 @@ public class RE4ClimbBody : MonoBehaviour
         }
         if (free && Scoped) { a.rig.Shown = false; return; }           // eye to the scope: the gun isn't drawn either
 
-        bool jumped = a.glide.Follow(g, moved, !shown && grip);
+        bool jumped = a.glide.Follow(g, moved, grip && (!shown && !grip.joins || grip.snap));
         if (jumped) { a.from.Set(a.now); a.fromScale = a.scale; }
         float left = a.glide.left;
         if (free && left <= 0.001f) { a.rig.Shown = false; a.onScenery = false; return; }

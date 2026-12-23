@@ -43,7 +43,7 @@ Defaults listed; every key except Esc can be rebound.
 ## Pause menu & keybinds
 - **Esc** pauses (time and audio freeze) and frees the mouse; the game also pauses when the window loses focus.
 - **Controls**: each action has a primary and secondary slot. Click a slot, then press a key or mouse button (Backspace clears, Esc cancels). A key already used elsewhere is moved, with a notice.
-- Look sensitivity slider and invert Y; **Reset to defaults** restores everything.
+- Look sensitivity slider, invert Y and **Attack markers** on/off; **Reset to defaults** restores everything.
 - Saved in PlayerPrefs. HUD prompts (`[F] KICK`, the control list) show your current keys. The control list is up for the first few seconds; **F1** brings it back.
 - Code: `KeyBindings` (map + save), `GameInput` (reads it), `RE4PauseMenu` (UI, auto-added to the player).
 
@@ -231,14 +231,17 @@ Use the city's roofs, alleys, fire escapes and containers.
 - Rooftops aren't automatically safe: zombies climb the interior stairs (and use the footbridges, stair towers and the Canal Road overpass) to reach any roof those connect to. Roofs with no stairs — tenements, the market hall, the clock tower — are still out of reach, and they wait below.
 
 ## Knife & parry
-- Villagers walk up, raise their arms (glowing orange), then swing. Body shots won't interrupt the windup.
+- **Reading a swing:** a growl and an **orange** glow as the arm goes up, a shaking hold, then a **white flash** as the arm comes at you. White = press now.
 - Hold **V** when the swing lands = **parry** (pushes you back, costs knife durability).
-- Press V within **0.2 s** of the hit (when the glow flares) = **perfect parry**: slow-mo, little durability lost, and the enemy is left wide open.
+- Press V during the white flash (the last **0.2 s**) = **perfect parry**: slow-mo, little durability lost, and the enemy is left wide open. The knife's edge gleams while a perfect parry would count.
+- **Attack markers** (`RE4AttackCues`): an orange circle over each attacker with a ring closing on it, white when it's time; a red diamond for a grab. Attackers off screen get one at the edge with an arrow; grey means the knife is broken. Turn them off in the pause menu (Controls → GAME).
+- Body shots won't interrupt a windup.
 - Open enemies (after a perfect parry or a headshot) glow yellow and show **[F] KICK**. The kick knocks down everyone in front of you.
-- If the knife hits 0 durability it breaks; in this demo it repairs itself after 10 s.
+- The knife bar turns amber, then blinks red before it breaks at 0 durability. In this demo it repairs itself after 10 s.
+
 ## Crouch dodge
 - ~35% of villager attacks are **grabs**: arms reach out low with a **red** glow. Grabs can't be parried.
-- When **[C] DODGE** appears, tap C (or Ctrl) to duck under it, or just be crouching when it lands. The villager whiffs and is off balance for a moment.
+- When the red marker lights up with **DODGE**, tap C (or Ctrl) to duck under it, or just be crouching when it lands. The villager whiffs and is off balance for a moment.
 - Orange = parry it. Red = dodge it. Normal swings still hit you if you're crouched.
 - Getting grabbed costs 30 HP.
 
@@ -254,8 +257,9 @@ The villagers wear zombie bodies generated entirely in code: `ZombieBuilder` scu
 - **Four ways to walk**: a dragger with a dead leg, a stiff-armed reacher, a lurcher always about to fall, and a jerky twitcher, each with small differences per zombie. Unaware ones slump; arms come up as they notice you and get close. Sprinters run flat out, clawing ahead.
 - Loose, spring-driven joints: limbs lag, overshoot and settle; it leans into turns with the head trailing. Head and eyes follow you once it has noticed you, and scan around while it searches.
 - Hits push the body the way the shot was going and twist it to the side that was hit; leg shots buckle the hips.
-- Swing windup: rears back with both arms overhead, or draws one claw back to rake from the left or right (the same timing, damage and parry for all three); eyes and body glow **orange**. Grab windup: hunches and reaches out low, glowing **red**, then lunges, and stumbles on past if it misses.
+- Swing windup: rears back with both arms overhead, or draws one claw back to rake from the left or right (the same timing, damage and parry for all three); eyes and body glow **orange**. The arm strains, coils, then travels during the perfect-parry window (glowing **white**, claws trailing a streak) and lands with the damage. Grab windup: hunches and reaches out low, glowing **red**, then lunges, and stumbles on past if it misses.
 - Leg shots: drops to one knee, hunched forward, glowing **yellow** (kickable).
+- Parried: the attacking arm is flung back the way it came, harder on a perfect parry.
 - Stagger: thrown the way it was hit, then reels, wide open; glows **yellow** when open for a kick.
 - Knockdown (kick / point-blank shotgun / blast): a live **ragdoll**. It flies, flails and lands by physics, knocks others off balance if it hits them, then gets up from where it lies: sits up if it's on its back, pushes itself up if it's on its front. Still shootable while down.
 - **Dismemberment** (`ZombieGore`): damage is tracked per limb segment. One hit from any gun shoots it off (toughness is set in `ZombieGore.Init`). The piece flies off as a physics gib, leaving a stump that pumps blood. Losing a leg drops the zombie into a slow **belly crawl** (it rears up and claws at you). Losing an arm stops its grabs, and with both arms gone it can't attack. A flier's wings grow from its arms, so shooting off an arm brings it down: it tumbles out of the sky and fights on foot. Corpses can be dismembered too. Respawning zombies grow their limbs back.
@@ -281,7 +285,7 @@ All sounds are synthesised at startup in `Sfx.cs` (no audio assets): layered cra
 - **Footsteps** (`RE4Footsteps`, auto-added to the player) land on the head-bob's low point and change with the surface underfoot: concrete, metal (containers, steel), wood (boards, pallets) or gravel/dirt. Tag your own materials with `Sfx.SetSurface`. Crouching is quiet, sprinting loud; jumps, landings (by fall speed) and ledge grabs have their own sounds.
 - **Ambience** (`RE4Ambience`, on the demo player): gusting wind that gets stronger on rooftops, crickets at night, wind rushing past at speed, and every 9–22 s a far-off event from a random direction (night: gunfire, a slamming door, a siren, collapsing debris, an owl; day: birds, crows). Under a roof the outside is muffled. Follows the Daytime toggle.
 - **Zombie footsteps** (3D, within 18 m): shamblers plant one foot and drag the other, sprinters pound the ground, legless crawlers slap it hand over hand. Same surface-aware steps as the player; a shared budget (~24/s) keeps a big horde cheap.
-- **Fights**: zombie swings whoosh with a snarl, grab lunges growl; landed blows thud and grabs bite, with your own pain grunt (fall damage too). Bodies thump to the ground on death/knockdown, and shot-off limbs crack and splat.
+- **Fights**: a rising growl warns of a swing, a deeper one of a grab; the whoosh plays as the arm comes, before the hit; landed blows thud and grabs bite, with your own pain grunt (fall damage too). Bodies thump to the ground on death/knockdown, and shot-off limbs crack and splat.
 - **Weapon switching**: a holster rustle for the weapon going away, then a draw sound for the new one: handguns clear the holster and click off safe (the TMP also taps its mag), shotgun/sniper swing off the sling with a rattle, the bolt thrower creaks and latches, the knife scrapes out of its sheath.
 - **Grenades**: the spoon pings off as one leaves your hand; frags clunk when they bounce, flash canisters tink. A flashbang cracks, then fizzes as the charge burns out. Caught close to any blast, your ears ring and everything else goes muffled for a few seconds before your hearing comes back.
 - **Lamp posts (perches)**: hooking one rings the hollow pole; landing on its cap booms and the pole sways and groans. Every street lamp hums and buzzes (you hear it walking underneath, plainly from on top). Lamp caps, bins and hydrants count as metal for footsteps, and landings now carry the surface sound too.

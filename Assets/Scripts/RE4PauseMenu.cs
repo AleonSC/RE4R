@@ -183,6 +183,8 @@ public class RE4PauseMenu : MonoBehaviour
         if (Mathf.RoundToInt(mz) != RE4ZombieSpawner.MaxZombies) RE4ZombieSpawner.MaxZombies = Mathf.RoundToInt(mz);
         bool day = GUILayout.Toggle(RE4TimeOfDay.Daytime, "  Daytime", GUILayout.Height(26));
         if (day != RE4TimeOfDay.Daytime) RE4TimeOfDay.Daytime = day;
+        bool cues = GUILayout.Toggle(RE4AttackCues.On, "  Attack markers (when to parry, when to duck, and attackers behind you)", GUILayout.Height(26));
+        if (cues != RE4AttackCues.On) RE4AttackCues.On = cues;
         bool fx = GUILayout.Toggle(RE4PostFx.On, "  Film effects (bloom, contact shadows, colour grade: turn off for more speed)", GUILayout.Height(26));
         if (fx != RE4PostFx.On) RE4PostFx.On = fx;
         GUI.enabled = fx;

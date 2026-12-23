@@ -24,10 +24,10 @@ public static class Sfx
         public const float Parry = -6f, Kick = -9f, Flesh = -7f, Groan = -7f, Shriek = -9f;
         public const float Action = -5f;   // pump, bolt
         public const float Reload = -10f;  // magazine, shells
-        public const float Swish = -12f, DryFire = -4f, Impact = -4f, Ui = -7f;
+        public const float Swish = -12f, GuardUp = -15f, DryFire = -4f, Impact = -4f, Ui = -7f;
         // Movement: steps are scaled further by gait in RE4Footsteps (crouch quiet, sprint full).
         // Fights: zombie swings/lunges, falls and gore are 3D at the zombie; blows, bites and grunts are yours.
-        public const float ZombieSwing = -6f, BodyFall = -7f, LimbOff = -2f, BodyBlow = -4f, Bite = -5f, Pain = -8f;
+        public const float ZombieSwing = -6f, ZombieTell = -5f, BodyFall = -7f, LimbOff = -2f, BodyBlow = -4f, Bite = -5f, Pain = -8f;
         // measured: swing -17, lunge -15, body fall -18, limb off -18 (at 1.5 m), blow -16, bite -14, grunt -20
         public const float Holster = -16f, Equip = -14f; // weapon switching
         public const float PoleSway = -13f, LampHum = -24f; // lamp posts: landing on one, the lamp buzzing nearby
@@ -847,6 +847,16 @@ public static class Sfx
         return Finish("Kick" + v, d, Level.Kick, 1.8f);
     });
 
+    /// <summary>Knife snapped up into guard: cloth, and the edge singing for an instant.</summary>
+    public static Bank GuardUp() => new Bank(3, v =>
+    {
+        var r = new System.Random(1450 + v);
+        var d = New(0.3f);
+        Sweep(d, r, 0f, 0.09f, 700f, 2400f, 1.3f, 0.6f);
+        Metal(d, r, 0.03f, Range(r, 2300f, 2700f), 26f, 0.22f, 3);
+        return Finish("GuardUp" + v, d, Level.GuardUp);
+    });
+
     public static Bank Parry(bool perfect) => new Bank(2, v =>
     {
         var r = new System.Random((perfect ? 1300 : 1400) + v);
@@ -1501,6 +1511,29 @@ public static class Sfx
         Sweep(d, r, 0.08f, 0.25f, 1500f, 2500f, 2f, 0.15f);           // sleeve flap
         Reverb(d, 0.5f, 0.08f, 4000f);
         return Finish("ZombieSwing" + v, d, Level.ZombieSwing, 1.3f);
+    });
+
+    /// <summary>
+    /// The rasp a zombie draws in just before the blow comes: your cue. A swing is short, dry and rising;
+    /// a grab is a low, wet double gurgle, so you can tell them apart without looking.
+    /// </summary>
+    public static Bank ZombieTell(bool grab) => new Bank(3, v =>
+    {
+        var r = new System.Random((grab ? 5150 : 5140) + v);
+        var d = New(0.4f);
+        if (grab)
+        {
+            Snarl(d, r, 0f, 0.13f, Range(r, 62f, 74f), 1f, 380f, 820f);
+            Snarl(d, r, 0.12f, 0.17f, Range(r, 78f, 90f), 0.9f, 430f, 900f);
+            Noise(d, r, 0.02f, 30f, 0.18f, 250f, 1400f, 0.01f);        // spit
+        }
+        else
+        {
+            Snarl(d, r, 0f, 0.15f, Range(r, 190f, 230f), 0.8f, Range(r, 900f, 1050f), Range(r, 1900f, 2200f));
+            Sweep(d, r, 0f, 0.16f, 900f, 3000f, 1.6f, 0.7f);            // sucked in through the teeth
+        }
+        Reverb(d, 0.4f, 0.06f, 5000f);
+        return Finish("ZombieTell" + (grab ? "Grab" : "Swing") + v, d, Level.ZombieTell, 1.3f);
     });
 
     /// <summary>Zombie lunging to grab: a hungry, rising growl and clothes rushing forward.</summary>

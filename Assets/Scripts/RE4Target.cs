@@ -3,7 +3,7 @@ using UnityEngine;
 
 /// <summary>
 /// Shootable / stabbable enemy.
-/// - Villagers (chasePlayer) walk up, raise their arms (telegraph, glowing orange), then swing.
+/// - Villagers (chasePlayer) walk up, raise their arms (telegraph, glowing orange), flash white as the blow comes down, and hit.
 /// - The swing can be parried with the knife. A perfect parry leaves them open for a melee kick.
 /// - Headshots stagger hard (also melee-able). Body shots / knife flinch, but not during a windup (super armor).
 /// - Falls over on death and respawns.
@@ -128,8 +128,32 @@ public class RE4Target : MonoBehaviour
     }
     /// <summary>Seconds until the swing or grab lands.</summary>
     public float WindupLeft => state == State.Windup ? stateUntil - Time.time : 0f;
+    /// <summary>How long this windup lasts in all.</summary>
+    public float WindupLength => currentWindup;
+    /// <summary>
+    /// How long before it lands a blow starts to travel. It is the knife's perfect-parry window, so everything you
+    /// can see and hear of the blow itself (arm, flash, whoosh, marker) starts the moment a press would be perfect.
+    /// </summary>
+    public float StrikeLead => Mathf.Clamp(player && player.Knife ? player.Knife.perfectWindow : 0.2f, 0.12f, 0.3f);
+    /// <summary>Just before the blow: it draws back the last bit (<see cref="Coiled"/>).</summary>
+    public const float CoilTime = 0.16f;
+    /// <summary>The blow is on its way. For a swing: guard now and it's a perfect parry.</summary>
+    public bool BlowComing => state == State.Windup && !Flies && WindupLeft <= StrikeLead;
+    /// <summary>Winding up close enough, and level enough, that it could land.</summary>
+    public bool Threatens
+    {
+        get
+        {
+            if (state != State.Windup || Flies || !SameLevel()) return false;
+            Vector3 to = player.transform.position - transform.position;
+            to.y = 0f;
+            return to.magnitude <= attackReach + 0.8f;
+        }
+    }
+    /// <summary>Which arm is swinging: 1 its right, -1 its left, 0 both from above (set by <see cref="ZombieBody"/>).</summary>
+    public int SwingSide { get; set; }
     public float WindupProgress => state == State.Windup ? Mathf.Clamp01(1f - (stateUntil - Time.time) / currentWindup) : 0f;
-    /// <summary>Telegraph colour (orange = swing, red = grab, yellow = open); alpha is strength.</summary>
+    /// <summary>Telegraph colour (orange = swing, then white = parry now; red = grab; yellow = open); alpha is strength.</summary>
     public Color Tint { get; private set; }
     /// <summary>Raised on every hit that lands: (headshot, direction).</summary>
     public event System.Action<bool, Vector3> Damaged;
@@ -142,7 +166,9 @@ public class RE4Target : MonoBehaviour
     /// the object is deactivated and handed back for reuse (see ReviveAsZombie).
     /// </summary>
     public System.Action<RE4Target> Expired;
-    /// <summary>Raised the moment a swing (false) or grab lunge (true) is thrown, hit or miss.</summary>
+    /// <summary>Raised as it draws back for a swing (false) or grab (true), <see cref="CoilTime"/> before the blow comes.</summary>
+    public event System.Action<bool> Coiled;
+    /// <summary>Raised when the blow starts to travel, <see cref="StrikeLead"/> before it lands or misses.</summary>
     public event System.Action<bool> Striking;
     /// <summary>Raised when a kick/blast knocks it off its feet (after it has been shoved back).</summary>
     public event System.Action KnockedDown;
@@ -161,6 +187,7 @@ public class RE4Target : MonoBehaviour
     State state = State.Active;
     float stateUntil, nextAttack;
     bool vulnerable, isGrab, kneeling;
+    int windupBeat;          // 0 raising, 1 coiled, 2 striking
     int legHits;
     float currentWindup = 1f;
     int hp;
@@ -182,6 +209,7 @@ public class RE4Target : MonoBehaviour
     bool seesPlayer, wantsMove;
 
     static readonly Color Telegraph = new Color(1f, 0.45f, 0.05f);
+    static readonly Color ParryNow = new Color(1f, 0.96f, 0.86f);
     static readonly Color GrabColor = new Color(1f, 0.08f, 0.08f);
     static readonly Color OpenColor = new Color(1f, 0.9f, 0.2f);
 
@@ -407,7 +435,7 @@ public class RE4Target : MonoBehaviour
         if (!IsAlive) return;
         Stagger(perfect ? perfectParryStagger : parryStagger, perfect);
         Shove(Flat(dirFromPlayer) * (perfect ? 0.6f : 0.3f));
-        if (body) body.Jolt(dirFromPlayer, perfect ? 1.4f : 0.9f);
+        if (body) body.Parried(dirFromPlayer, perfect);
         flash = 0.6f;
     }
 
@@ -898,10 +926,27 @@ public class RE4Target : MonoBehaviour
     /// <summary>Can't hit a player standing on a rooftop.</summary>
     bool SameLevel() => player && Mathf.Abs(player.transform.position.y - transform.position.y) < 1.2f;
 
+    void BeginWindup(bool grab, float now)
+    {
+        state = State.Windup;
+        isGrab = grab;
+        currentWindup = grab ? grabWindupTime : windupTime;
+        stateUntil = now + currentWindup;
+        windupBeat = 0;
+        SwingSide = 0;
+    }
+
+    /// <summary>Announces the windup's beats, each once and in order.</summary>
+    void Beat(int upTo)
+    {
+        if (windupBeat < 1 && upTo >= 1) { windupBeat = 1; Coiled?.Invoke(isGrab); }
+        if (windupBeat < 2 && upTo >= 2) { windupBeat = 2; Striking?.Invoke(isGrab); }
+    }
+
     void Strike(Vector3 toPlayer, float dist)
     {
         if (Flies) { StartDive(); return; }
-        Striking?.Invoke(isGrab);
+        Beat(2); // (if a slow frame skipped it)
         state = State.Recover;
         stateUntil = Time.time + recoverTime;
         nextAttack = Time.time + attackCooldown;
@@ -967,11 +1012,8 @@ public class RE4Target : MonoBehaviour
                     if (canAttack && Mind == Awareness.Alert && dist < attackRange && now >= nextAttack && SameLevel()
                         && Vector3.Angle(transform.forward, toP) < 30f && ActiveAttackers() < MaxAttackers)
                     {
-                        state = State.Windup;
                         attackersCount++;
-                        isGrab = Random.value < grabChance;
-                        currentWindup = isGrab ? grabWindupTime : windupTime;
-                        stateUntil = now + currentWindup;
+                        BeginWindup(Random.value < grabChance, now);
                     }
                 }
                 break;
@@ -979,19 +1021,23 @@ public class RE4Target : MonoBehaviour
             case State.Windup:
             {
                 Turn(toP, 60f);
-                float p = 1f - (stateUntil - now) / currentWindup;
+                float left = stateUntil - now, lead = Flies ? 0.25f : StrikeLead;
+                float p = 1f - left / currentWindup, blow = Mathf.SmoothStep(0f, 1f, 1f - left / lead);
+                float build = 0.7f * Mathf.SmoothStep(0f, 1f, p * 2.2f);   // up early, so there is time to see which it is
+                if (!Flies && left <= lead + CoilTime) Beat(left <= lead ? 2 : 1);
                 if (isGrab)
                 {
-                    // Arms reach out low, red glow; prompt to dodge near the end.
+                    // Arms reach out low, red glow; prompt to dodge near the end. Never the white flash: it can't be parried.
                     armAngle = Mathf.Lerp(0f, -15f, Mathf.SmoothStep(0f, 1f, p));
                     tint = GrabColor;
-                    tint.a = stateUntil - now <= dodgePromptWindow ? 0.8f + 0.2f * Mathf.Sin(now * 30f) : p * 0.6f;
+                    tint.a = left <= lead ? 1f : left <= dodgePromptWindow ? 0.8f + 0.2f * Mathf.Sin(now * 30f) : build;
                 }
                 else
                 {
-                    armAngle = Mathf.Lerp(0f, -110f, Mathf.SmoothStep(0f, 1f, p));
-                    tint = Telegraph;
-                    tint.a = stateUntil - now < 0.25f ? 1f : p * 0.6f; // flare right before the hit = parry cue
+                    // Orange builds up, then the flash: exactly as long as a press makes a perfect parry
+                    armAngle = Mathf.Lerp(Mathf.Lerp(0f, -110f, Mathf.SmoothStep(0f, 1f, p * 1.4f)), 35f, Flies ? 0f : blow);
+                    tint = left <= lead ? Color.Lerp(ParryNow, Telegraph, 0.35f * (1f - left / lead)) : Telegraph;
+                    tint.a = left <= lead ? 1f : build;
                 }
                 armTarget = armAngle;
                 if (now >= stateUntil) Strike(toP, dist);
@@ -1146,10 +1192,7 @@ public class RE4Target : MonoBehaviour
 
             if (canAttack && now >= nextAttack && dist < 20f && CanSeePlayer())
             {
-                state = State.Windup; // hover, screech, glow orange
-                isGrab = false;
-                currentWindup = windupTime;
-                stateUntil = now + currentWindup;
+                BeginWindup(false, now); // hover, screech, glow orange
             }
         }
         FlyTowards(goal, flySpeed * dt, now);

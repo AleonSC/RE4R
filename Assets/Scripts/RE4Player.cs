@@ -171,6 +171,7 @@ public class RE4Player : MonoBehaviour
         Parkour = GetComponent<RE4Parkour>();
         if (Parkour && !GetComponent<RE4ClimbBody>()) gameObject.AddComponent<RE4ClimbBody>();
         if (!GetComponent<RE4PauseMenu>()) gameObject.AddComponent<RE4PauseMenu>();
+        if (!GetComponent<RE4AttackCues>()) gameObject.AddComponent<RE4AttackCues>();
         if (!GetComponent<RE4Footsteps>()) gameObject.AddComponent<RE4Footsteps>();
         if (!GetComponent<RE4SlideFx>()) gameObject.AddComponent<RE4SlideFx>();
         if (!GetComponent<RE4MapEditor>()) gameObject.AddComponent<RE4MapEditor>();
@@ -517,6 +518,7 @@ public class RE4Player : MonoBehaviour
 
         foreach (var t in RE4Target.All)
         {
+            if (RE4AttackCues.On) break; // the marker on the attacker says it
             if (!t.DodgePromptActive || (t.transform.position - transform.position).sqrMagnitude > 3.5f * 3.5f) continue;
             GUI.color = new Color(1f, 0.25f, 0.2f);
             GUI.Label(new Rect(cx - 150f, cy + 95f, 300f, 40f), $"[{KeyBindings.Label(GameAction.Crouch)}]  DODGE", promptStyle);
