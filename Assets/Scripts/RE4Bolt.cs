@@ -180,7 +180,7 @@ public class RE4Bolt : MonoBehaviour
                 var tgt = box.owner;
                 if (!tgt.IsAlive)
                 {
-                    tgt.HitLimb(box, BodyDamage, dir);
+                    tgt.HitLimb(box, BodyDamage, dir, hit.point);
                     if (hit.rigidbody && !hit.rigidbody.isKinematic)
                         hit.rigidbody.AddForceAtPosition(dir * 12f, hit.point, ForceMode.Impulse);
                     if (isMine) { StickTo(hit, dir); return; }
@@ -210,7 +210,7 @@ public class RE4Bolt : MonoBehaviour
     {
         var tgt = box.owner;
         float dmg = box.isHead ? HeadDamage : BodyDamage;
-        tgt.HitLimb(box, dmg, dir);
+        tgt.HitLimb(box, dmg, dir, hit.point);
         Vector3 flat = dir; flat.y = 0f;
         tgt.TakeHit(Mathf.RoundToInt(dmg), box.isHead, flat, RE4Target.HitType.Bullet, box.isLeg && !box.isHead);
         if (!box.isHead) tgt.HeavyStagger(flat); // a heavy bolt rocks them back even mid-windup: open for a kick

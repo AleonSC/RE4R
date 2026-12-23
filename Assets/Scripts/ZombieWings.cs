@@ -49,7 +49,7 @@ public class ZombieWings : MonoBehaviour
         rig = bones;
         if (!membraneMat)
         {
-            var skin = ZombieBuilder.SkinMaterial;
+            var skin = ZombieSkins.SkinMaterial;
             membraneMat = new Material(skin) { color = skin.color * new Color(0.55f, 0.36f, 0.34f, 1f) };
             fingerMat = new Material(skin) { color = skin.color * new Color(0.72f, 0.6f, 0.56f, 1f) };
             eyeMat = Prims.Unlit(EyeColor); // full bright whatever the lighting

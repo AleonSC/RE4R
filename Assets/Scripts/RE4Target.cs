@@ -119,7 +119,15 @@ public class RE4Target : MonoBehaviour
     public bool Crawling { get; private set; }
     /// <summary>Raised per bullet/pellet that hits a body part, alive or dead: (part, damage, direction).</summary>
     public event System.Action<TargetHitbox, float, Vector3> LimbHit;
-    public void HitLimb(TargetHitbox part, float damage, Vector3 dir) => LimbHit?.Invoke(part, damage, dir);
+    /// <summary>Raised for hits whose exact spot is known: (part, point, direction). Comes before the damage.</summary>
+    public event System.Action<TargetHitbox, Vector3, Vector3> ShotAt;
+    public void HitLimb(TargetHitbox part, float damage, Vector3 dir, Vector3? point = null)
+    {
+        LimbHit?.Invoke(part, damage, dir);
+        if (point.HasValue) ShotAt?.Invoke(part, point.Value, dir);
+    }
+    /// <summary>Seconds until the swing or grab lands.</summary>
+    public float WindupLeft => state == State.Windup ? stateUntil - Time.time : 0f;
     public float WindupProgress => state == State.Windup ? Mathf.Clamp01(1f - (stateUntil - Time.time) / currentWindup) : 0f;
     /// <summary>Telegraph colour (orange = swing, red = grab, yellow = open); alpha is strength.</summary>
     public Color Tint { get; private set; }
@@ -141,13 +149,13 @@ public class RE4Target : MonoBehaviour
     /// <summary>The hit that landed last: damage, and whether it was a kick/point-blank blast.</summary>
     public int LastDamage { get; private set; }
     public bool LastHitKnockdown { get; private set; }
-    /// <summary>Launch velocity of the drop kick that landed last (zero if the last hit was something else).</summary>
+    /// <summary>Launch velocity of the kick or blast that landed last (zero if the last hit was something else).</summary>
     public Vector3 LastDropKick { get; private set; }
     /// <summary>The last drop kick was a slide tackle: legs swept out, it topples over head first.</summary>
     public bool LastHitSweep { get; private set; }
-    /// <summary>Drop-kicked: the body is a live physics ragdoll until ZombieBody stands it back up (EndRagdoll).</summary>
+    /// <summary>Kicked or blown off its feet: the body is a live physics ragdoll until ZombieBody stands it back up (EndRagdoll).</summary>
     public bool Ragdolled { get; private set; }
-    /// <summary>Raised when a drop kick sends it flying as a ragdoll (alive), with the launch velocity.</summary>
+    /// <summary>Raised when a kick or blast sends it flying as a ragdoll (alive), with the launch velocity.</summary>
     public event System.Action<Vector3> Ragdolling;
 
     State state = State.Active;
@@ -233,7 +241,7 @@ public class RE4Target : MonoBehaviour
         var rig = ZombieBuilder.Build(t.visual, t, variant);
         if (flier) root.AddComponent<ZombieWings>().Init(t, rig);
         t.body = root.AddComponent<ZombieBody>();
-        t.body.Init(t, rig, timeOffset);
+        t.body.Init(t, rig, timeOffset, variant);
         return t;
     }
 
@@ -293,6 +301,7 @@ public class RE4Target : MonoBehaviour
         spawnRot = rot;
         state = State.Active;
         fall = tilt = armAngle = flash = airVy = 0f;
+        shove = Vector3.zero;
         hp = maxHealth;
         legHits = 0;
         kneeling = vulnerable = isGrab = diving = diveHit = false;
@@ -375,7 +384,7 @@ public class RE4Target : MonoBehaviour
         if (head)
         {
             Stagger(headStagger, true);
-            transform.position += flat * 0.35f;
+            Shove(flat * 0.35f);
         }
         else if (state != State.Windup) // super armor while winding up: you need a headshot or a parry
         {
@@ -388,7 +397,7 @@ public class RE4Target : MonoBehaviour
             }
             if (state == State.Stagger) stateUntil = Mathf.Max(stateUntil, Time.time + flinchTime * 0.5f);
             else Stagger(flinchTime, false);
-            transform.position += flat * (type == HitType.Knife ? 0.12f : 0.08f);
+            Shove(flat * (type == HitType.Knife ? 0.12f : 0.08f));
         }
     }
 
@@ -397,23 +406,53 @@ public class RE4Target : MonoBehaviour
     {
         if (!IsAlive) return;
         Stagger(perfect ? perfectParryStagger : parryStagger, perfect);
-        transform.position += Flat(dirFromPlayer) * (perfect ? 0.6f : 0.3f);
+        Shove(Flat(dirFromPlayer) * (perfect ? 0.6f : 0.3f));
+        if (body) body.Jolt(dirFromPlayer, perfect ? 1.4f : 0.9f);
         flash = 0.6f;
     }
 
-    /// <summary>Called by a melee kick.</summary>
-    public void Knockdown(Vector3 dir, int damage)
+    // ---- being pushed: the body slides back over a few frames (its feet step to keep up) and stops at walls
+    Vector3 shove;
+    const float ShoveRate = 9f;
+    float nextBump;
+
+    /// <summary>Pushes it this far (metres, along the ground).</summary>
+    public void Shove(Vector3 by) { by.y = 0f; shove = Vector3.ClampMagnitude(shove + by, 1f); }
+
+    void TickShove(float dt)
+    {
+        if (shove.sqrMagnitude < 1e-6f) return;
+        Vector3 step = shove * (1f - Mathf.Exp(-ShoveRate * dt));
+        shove -= step;
+        float len = step.magnitude;
+        if (WallHit(transform.position + Vector3.up * 0.6f, step / len, len + 0.35f)) shove = Vector3.zero;
+        else transform.position += step;
+    }
+
+    /// <summary>A flying body crashed into it: knocked off balance, no damage.</summary>
+    public void Bumped(Vector3 push)
+    {
+        if (!IsAlive || state == State.Knockdown || Flies || Time.time < nextBump) return;
+        nextBump = Time.time + 1f;
+        if (state != State.Stagger) Stagger(0.9f, false);
+        Shove(Vector3.ClampMagnitude(push * 0.12f, 0.6f));
+        if (body) body.Jolt(push, 1.2f);
+    }
+
+    /// <summary>Called by a melee kick, a point-blank blast or an explosion. force: 1 = a kick.</summary>
+    public void Knockdown(Vector3 dir, int damage, float force = 1f)
     {
         if (!IsAlive) return;
         if (Ragdolled) { TakeHit(damage, false, dir, HitType.Kick); return; } // already flying: don't yank the root
         Vector3 flat = Flat(dir);
+        if (customBody && !Flies && !Crawling) { DropKick(flat * (3.8f * force) + Vector3.up * (1.7f * force), damage); return; }
         hp -= damage;
         flash = 1f;
         Notice();
         LastDamage = damage; LastHitKnockdown = true; LastDropKick = Vector3.zero;
         Damaged?.Invoke(false, dir);
         if (hp <= 0) { Die(); return; } // a ragdoll gets launched instead of shoved
-        if (Crawling) { transform.position += flat * 0.6f; Stagger(headStagger, false); return; } // already on the ground
+        if (Crawling) { Shove(flat * 0.6f); Stagger(headStagger, false); return; } // already on the ground
         transform.position += flat * 1.2f;
         transform.rotation = Quaternion.LookRotation(-flat); // fall away from the player
         state = State.Knockdown;
@@ -423,8 +462,8 @@ public class RE4Target : MonoBehaviour
     }
 
     /// <summary>
-    /// Sprinting drop kick: the body goes limp and flies as a physics ragdoll (ZombieBody), then gets back up
-    /// where it lands. Kills launch the corpse the same way. Fliers and simple bodies just get knocked down.
+    /// Drop kick, or anything else that takes it off its feet: the body flies as a live physics ragdoll (ZombieBody),
+    /// then gets back up where it lands. Kills launch the corpse the same way. Fliers and simple bodies just get knocked down.
     /// </summary>
     public void DropKick(Vector3 launch, int damage, bool sweep = false)
     {
@@ -440,6 +479,7 @@ public class RE4Target : MonoBehaviour
         diving = false;
         kneeling = false;
         vulnerable = false;
+        shove = Vector3.zero;
         state = State.Knockdown;
         stateUntil = Time.time + 30f; // ZombieBody ends it (EndRagdoll) once the body settles
         Ragdolled = true;
@@ -475,7 +515,8 @@ public class RE4Target : MonoBehaviour
     {
         if (!IsAlive || state == State.Knockdown) return;
         Stagger(headStagger, true);
-        transform.position += Flat(dir) * 0.4f;
+        Shove(Flat(dir) * 0.4f);
+        if (body) body.Jolt(dir, 1f);
     }
 
     /// <summary>A leg was shot off: collapse, then crawl (slowly) for the rest of its life.</summary>
@@ -538,6 +579,7 @@ public class RE4Target : MonoBehaviour
         Ragdolled = false;
         LastDropKick = Vector3.zero;
         fall = tilt = armAngle = 0f;
+        shove = Vector3.zero;
         hp = maxHealth;
         legHits = 0;
         kneeling = false;
@@ -866,7 +908,7 @@ public class RE4Target : MonoBehaviour
         if (isGrab)
         {
             armAngle = 0f; // lunge with arms out
-            transform.position += transform.forward * 0.5f;
+            Shove(transform.forward * 0.5f);
             if (player && dist <= attackReach + 0.5f && SameLevel() && Vector3.Angle(transform.forward, toPlayer) < 60f)
             {
                 var r = player.ReceiveAttack(this, grabDamage, blockable: false, dodgeable: true);
@@ -994,6 +1036,8 @@ public class RE4Target : MonoBehaviour
                 break;
         }
 
+        if (state != State.Dead && !Ragdolled) TickShove(dt);
+
         // Fliers drop out of the sky when staggered, kicked or killed.
         if (flier)
         {
@@ -1018,7 +1062,7 @@ public class RE4Target : MonoBehaviour
         tilt = Mathf.Lerp(tilt, tiltTarget, 1f - Mathf.Exp((state == State.Stagger ? -5f : -12f) * dt));
         // Custom bodies animate their own fall (ZombieBody) and ragdoll on death: leave the visual alone.
         if (!customBody) visual.localRotation = Quaternion.Euler(-85f * fall - tilt, 0f, sway);
-        else if (state != State.Dead && !Ragdolled) visual.localRotation = Quaternion.Euler(-tilt, 0f, sway);
+        else if (flier && state != State.Dead && !Ragdolled) visual.localRotation = Quaternion.Euler(-tilt, 0f, sway); // (walkers lean from the hips, feet planted)
 
         flash = Mathf.MoveTowards(flash, 0f, dt * 6f);
         Tint = tint;

@@ -236,20 +236,22 @@ Use the city's roofs, alleys, fire escapes and containers.
 All tuning values are public fields on `RE4Player`, `RE4Gun`, `RE4Knife` and `RE4Target`.
 
 ## Zombies
-The villagers wear a detailed zombie body that `ZombieBuilder` generates entirely in code: lathed limbs, a sculpted head with sunken clouded eyes, rotted nose, teeth, hinged jaw and patchy hair, exposed ribs and forearm bone, a torn plaid shirt with real holes in the mesh, jeans and boots, plus painted skin/cloth textures with normal maps. Meshes and materials are built once and shared.
+The villagers wear zombie bodies generated entirely in code: `ZombieBuilder` sculpts four of them (average, bloated with its gut burst open, gaunt in an open shirt, and one with half its scalp gone), each with its own face, wounds, hair, torn clothes and boots; `ZombieSkins` paints the skin, faces, cloth and flesh. Shirts, trousers and hair colours mix, so a horde doesn't look cloned. Everything is built once at startup, on several cores, and shared. Each body also has a simpler mesh for further away.
 
 `ZombieBody` animates it from the `RE4Target` AI (same combat rules as above):
-- Loose, spring-driven joints: limbs lag, overshoot and settle; hits ripple through the body; it leans into turns with the head trailing.
-- Shambling walk with a dragged leg and floppy arms, organic (noise-based) idle sway and twitches, chewing jaw.
-- Swing windup: arms rear back overhead, eyes and body glow **orange**. Grab windup: hunches and reaches out low, glowing **red**.
+- **Planted feet** (`ZombieLegs`): each foot is put down on the ground under it, slopes and kerbs included, and stays there until its next step; stride and pace follow the actual speed.
+- **Four ways to walk**: a dragger with a dead leg, a stiff-armed reacher, a lurcher always about to fall, and a jerky twitcher, each with small differences per zombie. Unaware ones slump; arms come up as they notice you and get close. Sprinters run flat out, clawing ahead.
+- Loose, spring-driven joints: limbs lag, overshoot and settle; it leans into turns with the head trailing. Head and eyes follow you once it has noticed you, and scan around while it searches.
+- Hits push the body the way the shot was going and twist it to the side that was hit; leg shots buckle the hips.
+- Swing windup: rears back with both arms overhead, or draws one claw back to rake from the left or right (the same timing, damage and parry for all three); eyes and body glow **orange**. Grab windup: hunches and reaches out low, glowing **red**, then lunges, and stumbles on past if it misses.
 - Leg shots: drops to one knee, hunched forward, glowing **yellow** (kickable).
-- Stagger: head snaps back, arms flail; glows **yellow** when open for a kick.
-- Knockdown (kick / point-blank shotgun): stumbles back, slams onto its back, writhes and paws at the air, then sits up, gets a foot and a knee under it and stands (3 s). Still shootable while down.
+- Stagger: thrown the way it was hit, then reels, wide open; glows **yellow** when open for a kick.
+- Knockdown (kick / point-blank shotgun / blast): a live **ragdoll**. It flies, flails and lands by physics, knocks others off balance if it hits them, then gets up from where it lies: sits up if it's on its back, pushes itself up if it's on its front. Still shootable while down.
 - **Dismemberment** (`ZombieGore`): damage is tracked per limb segment. One hit from any gun shoots it off (toughness is set in `ZombieGore.Init`). The piece flies off as a physics gib, leaving a stump that pumps blood. Losing a leg drops the zombie into a slow **belly crawl** (it rears up and claws at you). Losing an arm stops its grabs, and with both arms gone it can't attack. A flier's wings grow from its arms, so shooting off an arm brings it down: it tumbles out of the sky and fights on foot. Corpses can be dismembered too. Respawning zombies grow their limbs back.
-- Death: **ragdoll** (`ZombieRagdoll`). Physics bodies and joints are built at spawn and stay kinematic until death, then the body keeps its momentum and is thrown along the killing blow (kicks launch it). Shooting or slashing a corpse shoves the limb you hit; you walk through corpses.
-- Blood spray that splats on the ground, synthesised groans (no audio assets).
+- Death: **ragdoll** (`ZombieRagdoll`). Physics bodies and joints are built at spawn and stay kinematic until needed. The dying body keeps its momentum, is pushed at the exact spot the shot landed, and its strength drains away so the knees buckle and it crumples; headshots drop it on the spot, kicks and blasts launch it. Some twitch. Shooting or slashing a corpse shoves the limb you hit; you walk through corpses.
+- Blood (`ZombieBlood`): drops that stretch as they fly and splat on floors and walls, bullet holes where you hit, torn stumps with bone, and a pool spreading under corpses. Synthesised groans (no audio assets).
 
-Spawn more with `RE4Target.CreateZombie(position, yaw, variant)`; `variant` changes shirt colour, speed and size.
+Spawn more with `RE4Target.CreateZombie(position, yaw, variant)`; `variant` picks the body, clothes, walk, speed and size.
 
 ## Zombie AI
 - **Senses**: they see in a 130° cone with line of sight (walls and cover block it), out to their sight range; **crouching** roughly halves how far away they can spot you. Bumping into one always gets noticed.
@@ -261,7 +263,7 @@ Spawn more with `RE4Target.CreateZombie(position, yaw, variant)`; `variant` chan
 - **Aim dodge**: aim at a walker's head from 5–30 m and it may juke sideways (sprinters don't bother).
 - The endless spawner's horde always knows where you are. Tuning: `RE4Target` (Senses / Tactics), `RE4Target.MaxAttackers`.
 
-Horde performance: each zombie is one skinned mesh (one renderer); its bone hitboxes ride the ragdoll's kinematic bodies, so moving them is cheap. Pooled zombies come back with the ragdoll switched off. Zombies push apart via a per-frame spatial hash. Animation runs every frame only when close and on screen (every 2nd/4th/8th frame further out or off screen), settled corpses stop animating, small parts and shadows drop with distance. Telegraph lights (4 at a time), idle groans (~6/s horde-wide, only within earshot) and blood drops (ring of 400) are budgeted. You get 0.4 s of invulnerability after an enemy hit.
+Horde performance: each zombie is one skinned mesh (one renderer); its bone hitboxes ride the ragdoll's kinematic bodies, so moving them is cheap. Pooled zombies come back with the ragdoll switched off. Zombies push apart via a per-frame spatial hash. Animation runs every frame only when close and on screen (every 2nd/4th/8th frame further out or off screen), settled corpses stop animating, and beyond ~15 m they switch to the simpler mesh; bullet holes and shadows drop with distance too. Telegraph lights (4 at a time), idle groans (~6/s horde-wide, only within earshot) and blood drops (ring of 400) are budgeted. You get 0.4 s of invulnerability after an enemy hit.
 
 ## Audio
 All sounds are synthesised at startup in `Sfx.cs` (no audio assets): layered crack / body / thump, mechanical clicks and metal rings, a small reverb and distant echoes, then soft-clipped and normalised. Each sound has 2–4 variants so repeats don't sound identical. Loudness is set in one table, `Sfx.Level` (shots loudest, then melee and zombie voices, then gun handling, then UI clicks). Bullet impacts play in 3D at the hit point; zombie groans and shrieks use formant-shaped voices with inverse-distance falloff.

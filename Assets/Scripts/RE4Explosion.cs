@@ -42,7 +42,7 @@ public static class RE4Explosion
             Vector3 flat = to; flat.y = 0f;
             if (flat.sqrMagnitude < 0.01f) flat = Vector3.forward;
             flat.Normalize();
-            if (d <= s.knockdownRadius) t.Knockdown(flat, dmg);
+            if (d <= s.knockdownRadius) t.Knockdown(flat, dmg, Mathf.Lerp(2f, 1.1f, d / s.knockdownRadius));
             else { t.TakeHit(dmg, false, flat, RE4Target.HitType.Bullet); t.HeavyStagger(flat); }
         }
 
@@ -53,7 +53,7 @@ public static class RE4Explosion
         {
             var rb = cols[i].attachedRigidbody;
             if (rb && !rb.isKinematic && bodies.Add(rb))
-                rb.AddExplosionForce(s.force, c, s.radius, 0.6f, ForceMode.Impulse);
+                rb.AddExplosionForce(s.force * Mathf.Min(1f, rb.mass / 8f), c, s.radius, 0.6f, ForceMode.Impulse); // light limbs get less, or they are torn about
         }
 
         // The player, if they're standing in it.

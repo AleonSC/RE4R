@@ -62,6 +62,7 @@ public class RE4ZombieSpawner : MonoBehaviour
 #else
         player = FindObjectOfType<RE4Player>();
 #endif
+        ZombieBuilder.Prewarm(); // now, while everything is loading, not when the first one shows up
         startTime = Time.time;
         nextSpawn = Time.time + 2f;
         onDied = _ => Kills++;

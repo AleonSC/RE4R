@@ -6,11 +6,17 @@ using UnityEngine;
 /// toughness it is shot off: a physics copy of that segment (and everything below it) flies away and the
 /// real one is hidden, leaving a bloody stump. The rig itself stays whole, so the animation, the ragdoll and
 /// respawning keep working. A lost leg turns the zombie into a crawler; lost arms take away its attacks.
-/// Works on corpses too.
+/// Bullets that don't take anything off leave a hole where they went in. Works on corpses too.
 /// </summary>
 public class ZombieGore : MonoBehaviour
 {
     class Limb { public Transform bone; public float hp, dmg; public bool off, leg; public int side; public GameObject stump; }
+
+    // bullet holes: the oldest is reused, and none are drawn from far away
+    const int MaxHoles = 6;
+    readonly List<MeshRenderer> holes = new List<MeshRenderer>();
+    int nextHole;
+    bool holesShown = true;
 
     readonly Dictionary<Transform, Limb> limbs = new Dictionary<Transform, Limb>();
     RE4Target target;
@@ -30,12 +36,13 @@ public class ZombieGore : MonoBehaviour
         Add(rig.hipA, T, true, 1); Add(rig.kneeA, T, true, 1);
         Add(rig.hipB, T, true, -1); Add(rig.kneeB, T, true, -1);
         target.LimbHit += OnLimbHit;
+        target.ShotAt += OnShot;
         lastPos = transform.position;
     }
 
     void Add(Transform bone, float hp, bool leg, int side) => limbs[bone] = new Limb { bone = bone, hp = hp, leg = leg, side = side };
 
-    void OnDestroy() { if (target) target.LimbHit -= OnLimbHit; }
+    void OnDestroy() { if (target) { target.LimbHit -= OnLimbHit; target.ShotAt -= OnShot; } }
 
     void Update()
     {
@@ -49,6 +56,32 @@ public class ZombieGore : MonoBehaviour
         if (!limbs.TryGetValue(box.transform, out var l) || l.off) return;
         l.dmg += damage;
         if (l.dmg >= l.hp) Sever(l, dir);
+    }
+
+    void OnShot(TargetHitbox box, Vector3 point, Vector3 dir)
+    {
+        if (limbs.TryGetValue(box.transform, out var l) && l.off) return;
+        if (!ZombieBuilder.SurfacePoint(rig, box.transform, point, dir, out var at, out var n)) return;
+        MeshRenderer h;
+        if (holes.Count < MaxHoles) holes.Add(h = Blood.Make("BulletHole", Blood.Hole, ZombieSkins.BitsMaterial));
+        else
+        {
+            h = holes[nextHole = (nextHole + 1) % MaxHoles];
+            if (!h) holes[nextHole] = h = Blood.Make("BulletHole", Blood.Hole, ZombieSkins.BitsMaterial); // went with a limb
+        }
+        h.transform.SetParent(box.transform, false);
+        h.transform.localPosition = at;
+        h.transform.localRotation = Quaternion.LookRotation(n) * Quaternion.Euler(0f, 0f, Random.Range(0f, 360f));
+        h.transform.localScale = Vector3.one * Random.Range(0.012f, 0.018f);
+        h.enabled = holesShown;
+    }
+
+    /// <summary>Hides the bullet holes when nobody is close enough to see them.</summary>
+    public void ShowDetail(bool on)
+    {
+        if (on == holesShown) return;
+        holesShown = on;
+        foreach (var h in holes) if (h) h.enabled = on;
     }
 
     static readonly Vector3 Gone = Vector3.one * 1e-4f; // collapses a bone's skinned verts onto its joint
@@ -79,28 +112,50 @@ public class ZombieGore : MonoBehaviour
         }
         SkinGib(src, gib.transform);
         var srcRb = src.GetComponent<Rigidbody>();
-        Vector3 baseVel = srcRb && !srcRb.isKinematic ? Velocity(srcRb) : vel;
+        Vector3 baseVel = srcRb && !srcRb.isKinematic ? ZombieRagdoll.Velocity(srcRb) : vel;
         Vector3 flat = dir; flat.y = 0f; flat = flat.sqrMagnitude > 1e-4f ? flat.normalized : Vector3.zero;
         foreach (var rb in gib.GetComponentsInChildren<Rigidbody>())
         {
             rb.isKinematic = false;
             rb.interpolation = RigidbodyInterpolation.Interpolate;
-            SetVelocity(rb, baseVel + flat * Random.Range(2.5f, 4.5f) + Vector3.up * Random.Range(1.5f, 3f));
+            ZombieRagdoll.SetVelocity(rb, baseVel + flat * Random.Range(2.5f, 4.5f) + Vector3.up * Random.Range(1.5f, 3f));
             rb.angularVelocity = Random.insideUnitSphere * 12f;
         }
         gib.AddComponent<Gib>();
-        gib.AddComponent<BloodSpurt>().Init(gib.transform, true, 0.8f);
 
         // --- hide the real segment (shrink its bone to nothing), leave a stump
         foreach (var c in src.GetComponentsInChildren<Collider>()) { c.enabled = false; ragdoll.Severed.Add(c); }
         src.localScale = Gone;
-        float rad = l.leg ? (src == rig.hipA || src == rig.hipB ? 0.17f : 0.12f) : (src == rig.shA || src == rig.shB ? 0.11f : 0.09f);
-        l.stump = Prims.Make(PrimitiveType.Sphere, src.parent, src.localPosition, new Vector3(rad, rad * 0.7f, rad), ZombieBuilder.BloodMaterial, false);
-        l.stump.name = "Stump";
-        l.stump.AddComponent<BloodSpurt>().Init(src, false, 2.2f);
+        bool upper = src == rig.shA || src == rig.shB, thigh = src == rig.hipA || src == rig.hipB;
+        float rad = thigh ? 0.072f : l.leg ? 0.052f : upper ? 0.05f : 0.038f;
+        // the shoulder's stump faces out to the side, the others along what's left of the limb
+        var facing = upper ? Quaternion.Euler(0f, 0f, l.side * 68f) : Quaternion.identity;
+        l.stump = Cap(src.parent, src.localPosition + facing * Vector3.down * (upper ? 0.02f : 0f), facing, rad);
+        l.stump.AddComponent<BloodSpurt>().Init(l.stump.transform, 2.2f);
+        var end = Cap(gib.transform, Vector3.zero, Quaternion.Euler(180f, 0f, 0f), rad);
+        end.AddComponent<BloodSpurt>().Init(end.transform, 0.8f);
+        BloodBurst(src.position, flat, l.leg ? 26 : 18);
 
         if (l.leg) target.LoseLeg();
         else target.LoseArm(l.side);
+    }
+
+    static int capKind;
+    static GameObject Cap(Transform parent, Vector3 at, Quaternion facing, float radius)
+    {
+        var r = Blood.Make("Stump", ZombieBuilder.Stump(capKind++), null);
+        r.sharedMaterials = ZombieBuilder.StumpMaterials;
+        r.transform.SetParent(parent, false);
+        r.transform.localPosition = at;
+        r.transform.localRotation = facing;
+        r.transform.localScale = Vector3.one * radius;
+        return r.gameObject;
+    }
+
+    static void BloodBurst(Vector3 at, Vector3 dir, int n)
+    {
+        for (int i = 0; i < n; i++)
+            BloodDrop.Spawn(at, Random.Range(0.012f, 0.034f), dir * Random.Range(1f, 5f) + Random.insideUnitSphere * 2f + Vector3.up * Random.Range(0.3f, 2f));
     }
 
     /// <summary>The body is one skinned mesh: give the gib its own copy whose bones are the gib's (copied)
@@ -120,7 +175,7 @@ public class ZombieGore : MonoBehaviour
         smr.sharedMaterials = rig.skin.sharedMaterials;
         smr.bones = gb;
         smr.rootBone = gib;
-        smr.quality = SkinQuality.Bone1;
+        smr.quality = SkinQuality.Bone2;
         smr.localBounds = new Bounds(Vector3.down * 0.4f, Vector3.one * 2f);
     }
 
@@ -144,24 +199,8 @@ public class ZombieGore : MonoBehaviour
             foreach (var c in l.bone.GetComponentsInChildren<Collider>()) c.enabled = true;
         }
         ragdoll.Severed.Clear();
-    }
-
-    static Vector3 Velocity(Rigidbody rb)
-    {
-#if UNITY_6000_0_OR_NEWER
-        return rb.linearVelocity;
-#else
-        return rb.velocity;
-#endif
-    }
-
-    static void SetVelocity(Rigidbody rb, Vector3 v)
-    {
-#if UNITY_6000_0_OR_NEWER
-        rb.linearVelocity = v;
-#else
-        rb.velocity = v;
-#endif
+        foreach (var h in holes) if (h) Destroy(h.gameObject);
+        holes.Clear();
     }
 }
 
@@ -177,15 +216,14 @@ public class Gib : MonoBehaviour
     }
 }
 
-/// <summary>Pumps blood droplets out of a wound for a few seconds, weakening as it goes.</summary>
+/// <summary>Pumps blood out of a stump for a few seconds, weakening as it goes.</summary>
 public class BloodSpurt : MonoBehaviour
 {
     Transform src;
-    bool alongUp;
     float duration, t, acc;
 
-    /// <param name="limb">The limb bone: blood leaves along its length (down it for a stump, up it for the severed piece).</param>
-    public void Init(Transform limb, bool fromSeveredPiece, float seconds) { src = limb; alongUp = fromSeveredPiece; duration = seconds; }
+    /// <param name="stump">Blood leaves along the way it points (its -y).</param>
+    public void Init(Transform stump, float seconds) { src = stump; duration = seconds; }
 
     void Update()
     {
@@ -194,15 +232,13 @@ public class BloodSpurt : MonoBehaviour
         t += dt;
         if (t > duration) { Destroy(this); return; }
         float k = 1f - t / duration;
-        float pulse = 0.55f + 0.45f * Mathf.Sin(t * 14f); // heartbeat-ish pumping
-        acc += dt * 45f * k * pulse;
-        Vector3 outDir = alongUp ? src.up : -src.up;
-        Vector3 at = alongUp ? src.position : transform.position;
+        float pulse = Mathf.Pow(0.5f + 0.5f * Mathf.Sin(t * 13f), 2f); // a failing heartbeat
+        acc += dt * 60f * k * (0.15f + pulse);
         while (acc >= 1f)
         {
             acc -= 1f;
-            BloodDrop.Spawn(at, Random.Range(0.012f, 0.028f),
-                            outDir * Random.Range(1f, 2.6f) * (0.4f + 0.6f * k) + Random.insideUnitSphere * 0.5f);
+            BloodDrop.Spawn(src.position, Random.Range(0.01f, 0.026f),
+                            -src.up * Random.Range(1f, 2.8f) * (0.35f + 0.65f * k * pulse) + Random.insideUnitSphere * 0.45f);
         }
     }
 }

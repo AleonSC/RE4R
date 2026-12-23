@@ -1275,14 +1275,14 @@ public class RE4Gun : MonoBehaviour
                     float pelletDmg = (box.isHead ? headDamage : bodyDamage) * fall;
                     if (!box.owner.IsAlive)
                     {
-                        box.owner.HitLimb(box, pelletDmg, dir); // corpses can be dismembered too
+                        box.owner.HitLimb(box, pelletDmg, dir, hit.point); // corpses can be dismembered too
                         // ragdolled corpse: shove the limb that was hit, let the bullet carry on
                         if (hit.rigidbody && !hit.rigidbody.isKinematic)
                             hit.rigidbody.AddForceAtPosition(dir * impactForce * 2f, hit.point, ForceMode.Impulse);
                         continue;
                     }
                     if (!pierced.Add(box.owner)) continue; // already hit this enemy (head+body)
-                    box.owner.HitLimb(box, pelletDmg, dir); // enough damage to one limb shoots it off (ZombieGore)
+                    box.owner.HitLimb(box, pelletDmg, dir, hit.point); // enough damage to one limb shoots it off (ZombieGore)
                     tally.TryGetValue(box.owner, out var e);
                     e.dmg += pelletDmg;
                     e.count++;
@@ -1325,7 +1325,7 @@ public class RE4Gun : MonoBehaviour
             else dmg = Mathf.Max(1, Mathf.RoundToInt(e.dmg));
 
             if (knockdownPellets > 0 && e.count >= knockdownPellets && e.dist <= knockdownRange)
-                tgt.Knockdown(flatFwd, dmg); // point-blank: blown off their feet
+                tgt.Knockdown(flatFwd, dmg, 1.2f); // point-blank: blown off their feet
             else
             {
                 tgt.TakeHit(dmg, e.head, flatFwd, RE4Target.HitType.Bullet, e.leg && !e.head);
