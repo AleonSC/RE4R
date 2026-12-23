@@ -30,7 +30,7 @@ public class RE4PauseMenu : MonoBehaviour
         "Sprint / open glider (in air)", "Jump / climb / vault", "Crouch / dodge / slide", "Dash (double-tap = quick turn)",
         "Aim", "Fire / knife slash (knife equipped)", "Reload", "Knife guard / parry", "Melee kick", "Grappling hook",
         "Pistol", "Shotgun", "Sniper rifle", "Knife", "TMP", "Bolt thrower", "Rocket launcher", "Grenade", "Flash grenade", "Incendiary grenade", "Magnum", "Semi-auto rifle",
-        "Flashlight", "Open case (inventory)", "Interact / take weapon", "Barricade a door or window",
+        "Flashlight", "Open case (inventory)", "Interact / take weapon / trade", "Barricade a door or window",
     };
 
     void Update()
@@ -183,6 +183,8 @@ public class RE4PauseMenu : MonoBehaviour
         if (Mathf.RoundToInt(mz) != RE4ZombieSpawner.MaxZombies) RE4ZombieSpawner.MaxZombies = Mathf.RoundToInt(mz);
         bool day = GUILayout.Toggle(RE4TimeOfDay.Daytime, "  Daytime", GUILayout.Height(26));
         if (day != RE4TimeOfDay.Daytime) RE4TimeOfDay.Daytime = day;
+        bool cues = GUILayout.Toggle(RE4AttackCues.On, "  Attack markers (when to parry, when to duck, and attackers behind you)", GUILayout.Height(26));
+        if (cues != RE4AttackCues.On) RE4AttackCues.On = cues;
         bool fx = GUILayout.Toggle(RE4PostFx.On, "  Film effects (bloom, contact shadows, colour grade: turn off for more speed)", GUILayout.Height(26));
         if (fx != RE4PostFx.On) RE4PostFx.On = fx;
         GUI.enabled = fx;

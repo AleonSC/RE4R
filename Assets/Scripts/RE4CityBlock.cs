@@ -112,6 +112,7 @@ public static partial class RE4CityBlock
         BuildOuterRing();
         BuildRooftops();
         BuildLinks();
+        BuildSlopes();
         BuildStreetProps();
         BuildBoundaryWalls();
         BuildSkyline();
@@ -156,7 +157,7 @@ public static partial class RE4CityBlock
         {
             RE4Streets.Bollard(cx + dx * 0.6f, cs + ds * 2f);
             RE4Streets.Bollard(cx + dx * 1.3f, cs + ds * 1.3f);
-            RE4Streets.Bollard(cx + dx * 2f, cs + ds * 0.6f);
+            if (dx < 0f || ds > 0f) RE4Streets.Bollard(cx + dx * 2f, cs + ds * 0.6f);   // (a chute comes down at the south-west one)
         }
 
         RE4Streets.Hydrant(7.6f, 28f);
@@ -368,7 +369,8 @@ public static partial class RE4CityBlock
         }
 
         // Rooftop clutter: AC unit, vent, and a water tank on the taller ones
-        AcUnit(x + w * 0.25f, s + d * 0.3f, h);
+        bool runUp = face == Side.North && h < 7f;              // S1: out of the way of the ramp across to SW
+        AcUnit(x + w * (runUp ? 0.79f : 0.25f), s + d * (runUp ? 0.32f : 0.3f), h);
         RoofVent(x + w * 0.65f, s + d * 0.6f, h);
         if (h >= 12f) WaterTank(x + w * 0.5f, s + d * 0.2f, 2.5f, 2.5f, h + 0.6f, 0.6f);
         // Parapet on the street edge
@@ -403,6 +405,7 @@ public static partial class RE4CityBlock
     static readonly (float x, float s, float r)[] Openings =
     {
         (-18f, -10f, 2f), (142f, -10f, 0.9f), (43f, -10f, 1.9f),           // NW – W1, NE – E1, N2 – the signal gantry
+        (-12.2f, -10f, 1.2f),                                              // NW – the ramp from W1
         (-10f, 69.35f, 1.15f), (135f, 40.85f, 1.05f), (-19f, 100f, 2.2f),  // W3 – broken bridge, E2 – pipe bridge, SW – W4
     };
 

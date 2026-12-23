@@ -1163,6 +1163,7 @@ public class RE4Gun : MonoBehaviour
 
         if (reloadPerShell)
         {
+            if (reserveAmmo <= 0) { IsReloading = false; return; } // sold or dropped halfway through
             Ammo++;
             reserveAmmo--;
             audioSrc.PlayOneShot(reloadEndSfx.Next());

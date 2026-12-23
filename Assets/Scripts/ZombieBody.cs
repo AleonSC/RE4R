@@ -28,7 +28,7 @@ public class ZombieBody : MonoBehaviour
     static AudioClip[] groanClips, shriekClips;
     AudioClip myGroan, myShriek; // each zombie keeps one voice
     AudioSource feet;            // made the first time this zombie is close enough to be heard walking
-    static Sfx.Bank dragSfx, crawlSfx, swingSfx, lungeSfx, bodyFallSfx, scuffSfx, landSfx;
+    static Sfx.Bank dragSfx, crawlSfx, swingSfx, lungeSfx, tellSfx, grabTellSfx, bodyFallSfx, scuffSfx, landSfx;
     const float FeetRange = 18f;
     static MaterialPropertyBlock mpb;
 
@@ -131,6 +131,7 @@ public class ZombieBody : MonoBehaviour
         PickGait(variant);
         target.Damaged += OnDamaged;
         target.ShotAt += OnShotAt;
+        target.Coiled += OnCoiled;
         target.Striking += OnStriking;
         target.Noticed += OnNoticed;
         target.Died += OnDied;
@@ -160,7 +161,7 @@ public class ZombieBody : MonoBehaviour
         glow.transform.SetParent(rig.spine, false);
         glow.transform.localPosition = new Vector3(0f, 0.45f, 0.35f);
         glow.type = LightType.Point;
-        glow.range = 2.6f;
+        glow.range = GlowRange;
         glow.shadows = LightShadows.None;
         glow.enabled = false;
 
@@ -186,7 +187,8 @@ public class ZombieBody : MonoBehaviour
         if (dragSfx == null)
         {
             dragSfx = Sfx.ZombieDrag(); crawlSfx = Sfx.CrawlSlap();
-            swingSfx = Sfx.ZombieSwing(); lungeSfx = Sfx.ZombieLunge(); bodyFallSfx = Sfx.BodyFall();
+            swingSfx = Sfx.ZombieSwing(); lungeSfx = Sfx.ZombieLunge();
+            tellSfx = Sfx.ZombieTell(false); grabTellSfx = Sfx.ZombieTell(true); bodyFallSfx = Sfx.BodyFall();
         }
     }
 
@@ -223,12 +225,15 @@ public class ZombieBody : MonoBehaviour
         lastPos = transform.position;
         lastYaw = transform.eulerAngles.y;
         glow.enabled = false;
+        parriedAt = -10f;
+        TrailsOff(true);
     }
 
     // ------------------------------------------------------------------ budgets shared by all zombies
     static Vector3 viewPos;
-    static int viewFrame = -1, lightFrame = -1, lightsUsed;
+    static int viewFrame = -1, lightFrame = -1, warnLights, openLights;
     const int MaxGlowLights = 4;
+    const float GlowRange = 2.6f;
     static float groanTokens = 8f, groanTokenTime;
 
     static Vector3 ViewerPos()
@@ -242,11 +247,15 @@ public class ZombieBody : MonoBehaviour
         return viewPos;
     }
 
-    /// <summary>Only a few telegraph point lights per frame; the eyes still glow on the rest.</summary>
-    static bool TakeGlowLight()
+    /// <summary>
+    /// Only a few telegraph point lights per frame; the eyes still glow on the rest. Enemies that merely stand open
+    /// for a kick can't take the lights that warn you of a blow.
+    /// </summary>
+    static bool TakeGlowLight(bool warning)
     {
-        if (lightFrame != Time.frameCount) { lightFrame = Time.frameCount; lightsUsed = 0; }
-        return lightsUsed++ < MaxGlowLights;
+        if (lightFrame != Time.frameCount) { lightFrame = Time.frameCount; warnLights = openLights = 0; }
+        int warnings = Mathf.Clamp(RE4Target.MaxAttackers, 1, MaxGlowLights - 1);
+        return warning ? warnLights++ < warnings : openLights++ < MaxGlowLights - warnings;
     }
 
     /// <summary>Footfalls share a budget of ~24 a second across the horde (the nearest get heard; a crowd still sounds like a crowd).</summary>
@@ -302,7 +311,7 @@ public class ZombieBody : MonoBehaviour
     void OnDestroy()
     {
         if (!target) return;
-        target.Damaged -= OnDamaged; target.ShotAt -= OnShotAt; target.Striking -= OnStriking; target.Noticed -= OnNoticed;
+        target.Damaged -= OnDamaged; target.ShotAt -= OnShotAt; target.Coiled -= OnCoiled; target.Striking -= OnStriking; target.Noticed -= OnNoticed;
         target.Died -= OnDied; target.KnockedDown -= OnKnockedDown; target.Ragdolling -= OnRagdolled;
     }
 
@@ -312,11 +321,63 @@ public class ZombieBody : MonoBehaviour
         if (!target.sprinter) Groan(1.1f); // sprinters shriek instead
     }
 
-    /// <summary>The swing / lunge carries a snarl, so it goes out on the voice (cutting off any groan).</summary>
-    void OnStriking(bool grab)
+    /// <summary>A sharp rasp as it draws back: the warning, a beat before the blow comes. Lower and wetter for a grab.</summary>
+    void OnCoiled(bool grab)
     {
         if (!voice) return;
+        Speak(grab ? grabTellSfx.Next() : tellSfx.Next(), Random.Range(0.96f, 1.05f));
+    }
+
+    /// <summary>The blow sets off: a snarl on the voice (cutting off any groan), a whoosh that peaks as it lands, claws leaving a streak.</summary>
+    void OnStriking(bool grab)
+    {
+        bool overhead = !grab && attack == 0;
+        if (grab || overhead || attack == 1) Streak(0, grab);
+        if (grab || overhead || attack == 2) Streak(1, grab);
+        if (!voice) return;
         Speak(grab ? lungeSfx.Next() : swingSfx.Next(), Random.Range(0.94f, 1.06f));
+    }
+
+    // ---- streaks behind the claws while a blow travels
+    readonly TrailRenderer[] trails = new TrailRenderer[2];  // right, left; made the first time they're needed
+    static Material streakMat;
+    static Gradient swingStreak, grabStreak;
+    float streakUntil;
+
+    void Streak(int hand, bool grab)
+    {
+        if ((transform.position - ViewerPos()).sqrMagnitude > 14f * 14f) return;
+        var tr = trails[hand];
+        if (!tr)
+        {
+            if (!streakMat) streakMat = Prims.Unlit(Color.white);
+            if (swingStreak == null) { swingStreak = Fade(new Color(1f, 0.93f, 0.8f), new Color(1f, 0.5f, 0.1f)); grabStreak = Fade(new Color(1f, 0.45f, 0.35f), new Color(1f, 0.08f, 0.06f)); }
+            var go = new GameObject("ClawStreak");
+            go.transform.SetParent(hand == 0 ? rig.handA : rig.handB, false);
+            go.transform.localPosition = new Vector3(0f, -0.1f, 0f); // the fingertips
+            tr = trails[hand] = go.AddComponent<TrailRenderer>();
+            tr.sharedMaterial = streakMat;
+            tr.time = 0.13f;
+            tr.startWidth = 0.055f; tr.endWidth = 0.01f;
+            tr.minVertexDistance = 0.03f;
+            tr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
+        tr.colorGradient = grab ? grabStreak : swingStreak;
+        tr.Clear();
+        tr.emitting = true;
+        streakUntil = Time.time + target.StrikeLead + 0.12f;
+    }
+
+    static Gradient Fade(Color head, Color tail) => new Gradient
+    {
+        colorKeys = new[] { new GradientColorKey(head, 0f), new GradientColorKey(tail, 0.5f), new GradientColorKey(tail, 1f) },
+        alphaKeys = new[] { new GradientAlphaKey(0.75f, 0f), new GradientAlphaKey(0.4f, 0.5f), new GradientAlphaKey(0f, 1f) },
+    };
+
+    void TrailsOff(bool clear = false)
+    {
+        streakUntil = 0f;
+        foreach (var tr in trails) if (tr) { tr.emitting = false; if (clear) tr.Clear(); }
     }
 
     float fellAt = -10f;
@@ -382,6 +443,26 @@ public class ZombieBody : MonoBehaviour
         Vel[Jaw] += 250f * f;
     }
 
+    float parriedAt = -10f, parriedHard;
+
+    /// <summary>The knife knocked its blow aside: the arms that threw it are flung back the way they came.</summary>
+    public void Parried(Vector3 dir, bool perfect)
+    {
+        TrailsOff(true); // stopped dead: no streak carrying on through the blade
+        parriedAt = Time.time; parriedHard = perfect ? 1f : 0.7f;
+        Jolt(dir, perfect ? 1.4f : 0.9f);
+        wSwing *= 0.35f;                                   // the swing is over...
+        wStagger = Mathf.Max(wStagger, 0.55f);             // ...and the reeling starts at once
+        float f = parriedHard;
+        if (target.Crawling) { Vel[attack == 2 ? ShBX : ShAX] -= 700f * f; Vel[SpX] -= 260f * f; }
+        else if (attack == 0) { Vel[ShAX] -= 1150f * f; Vel[ShBX] -= 1050f * f; Vel[ElA] -= 300f * f; Vel[ElB] -= 300f * f; Vel[SpX] -= 420f * f; }
+        else
+        {
+            float s = attack == 1 ? 1f : -1f; int a = attack == 1 ? ShAX : ShBX;
+            Vel[a] -= 250f * f; Vel[a + 1] += s * 1200f * f; Vel[a + 2] += s * 420f * f; Vel[SpY] += s * 520f * f; Vel[HipsYaw] += s * 160f * f;
+        }
+    }
+
     /// <summary>Knocked over without physics (fliers): only the fall animation plays.</summary>
     void OnKnockedDown()
     {
@@ -418,6 +499,7 @@ public class ZombieBody : MonoBehaviour
     void OnDied(RE4Target _)
     {
         glow.enabled = false;
+        TrailsOff();
         pooled = false;
         ragdolledAt = Time.time;
         Vector3 dir = Flat(hitDir);
@@ -445,6 +527,7 @@ public class ZombieBody : MonoBehaviour
     void OnRagdolled(Vector3 launch)
     {
         glow.enabled = false;
+        TrailsOff();
         ragdolledAt = Time.time;
         var l = new ZombieRagdoll.Launch { alive = true };
         if (target.LastHitSweep)
@@ -570,6 +653,7 @@ public class ZombieBody : MonoBehaviour
         }
         var st = target.CurrentState;
         pendingDt += Time.deltaTime;
+        if (streakUntil > 0f && (Time.time > streakUntil || st != RE4Target.State.Windup && st != RE4Target.State.Recover)) TrailsOff();
 
         // A corpse that has finished falling and settling doesn't need animating.
         if (st == RE4Target.State.Dead && lastState == st && stateT > 2.5f) return;
@@ -766,7 +850,8 @@ public class ZombieBody : MonoBehaviour
 
         // stagger (headshot, parry, blast): thrown the way it was hit, then reels on its heels, wide open
         bool stag = st == RE4Target.State.Stagger && !kneel;
-        float stagAmt = target.IsOpen ? 1f : 0.45f;
+        float knocked = Mathf.Exp(-(Time.time - parriedAt) * 2.6f) * parriedHard; // its blow was just parried: 1 fading to 0
+        float stagAmt = target.IsOpen ? 1f : Mathf.Lerp(0.45f, 0.9f, Mathf.Clamp01(knocked * 1.6f));
         W(ref wStagger, ref vStagger, stag, 7f, 2.2f, dt); // eases in on the hit, drifts back out
         if (wStagger > 0f)
         {
@@ -783,6 +868,23 @@ public class ZombieBody : MonoBehaviour
             Q[ShAX] = -112f * jolt - 26f * daze + d1 * 12f + n2 * 8f; Q[ShAZ] = 48f * jolt + 20f; Q[ElA] = -50f * jolt - 24f + d3 * 8f;
             Q[ShBX] = -52f * jolt - 12f * daze + d3 * 12f + n1 * 8f; Q[ShBZ] = -62f * jolt - 20f; Q[ElB] = -34f * jolt - 18f;
             Q[HaA] = 30f; Q[HaB] = 34f; Q[Jaw] = 26f + 6f * d3; Q[HipsY] = 0.9f; Q[Curl] = 25f;
+            if (knocked > 0.02f)
+            {   // parried: whatever it swung with has been thrown back, dragging the body round after it
+                void Fling(int ch, float to) => Q[ch] = Mathf.Lerp(Q[ch], to, knocked);
+                if (attack == 0)
+                {
+                    Fling(ShAX, -172f); Fling(ShBX, -164f); Fling(ShAZ, 42f); Fling(ShBZ, -46f); Fling(ShAY, 0f); Fling(ShBY, 0f); Fling(ElA, -26f); Fling(ElB, -38f);
+                    Fling(SpX, -30f); Fling(HipsF, -0.1f); Fling(HdX, 8f);
+                }
+                else
+                {
+                    float s = attack == 1 ? 1f : -1f; int a = attack == 1 ? ShAX : ShBX, b = attack == 1 ? ShBX : ShAX;
+                    Fling(a, -96f); Fling(a + 1, s * 88f); Fling(a + 2, s * 40f); Fling(a + 3, -12f); Fling(a + 4, -24f);
+                    Fling(b, -46f); Fling(b + 2, s * -44f); Fling(b + 3, -58f);
+                    Fling(SpY, s * 46f); Fling(SpX, -16f); Fling(SpZ, s * -16f); Fling(HipsYaw, s * 18f); Fling(HdY, s * -22f);
+                }
+                Fling(Curl, -12f); Fling(Jaw, 40f);
+            }
             Blend(P, Q, wStagger * stagAmt);
         }
 
@@ -833,14 +935,15 @@ public class ZombieBody : MonoBehaviour
             bool cw = st == RE4Target.State.Windup, cr = st == RE4Target.State.Recover;
             if (cw || cr)
             {
-                float k1 = cw ? Ease(target.WindupProgress) : 1f, k2 = cr ? Ease(stateT / 0.12f) : 0f;
-                float Mix(float idle, float raise, float strike) => Mathf.Lerp(Mathf.Lerp(idle, raise, k1), strike, k2);
+                Beats(cw, cr, out float k1, out float k2, out _, out float k3);
+                float Mix(float idle, float raise, float strike) => Mathf.Lerp(Mathf.LerpUnclamped(Mathf.Lerp(idle, raise, k1), strike, k2), idle, k3 * 0.75f);
                 Q[SpX] = Mix(Q[SpX], -35f, -5f); Q[HipsY] = Mix(Q[HipsY], 0.26f, 0.2f);
-                Q[ShAX] = Mix(Q[ShAX], -195f, -125f); Q[ElA] = Mix(Q[ElA], -40f, -5f);
-                Q[ShBX] = Mix(Q[ShBX], -55f, -90f); Q[ElB] = Mix(Q[ElB], -10f, -20f);
+                int c = attack == 2 ? ShBX : ShAX, e = attack == 2 ? ElB : ElA, prop = attack == 2 ? ShAX : ShBX, propE = attack == 2 ? ElA : ElB;
+                Q[c] = Mix(Q[c], -195f, -125f); Q[e] = Mix(Q[e], -40f, -5f);
+                Q[prop] = Mix(Q[prop], -55f, -90f); Q[propE] = Mix(Q[propE], -10f, -20f);
                 Q[NkX] = Mix(Q[NkX], -35f, -20f); Q[Jaw] = Mix(Q[Jaw], 35f, 40f); Q[Curl] = Mix(40f, 20f, 50f);
             }
-            if (st == RE4Target.State.Stagger) { Q[HdX] -= 25f; Q[SpX] -= 10f; Q[Jaw] = 35f; } // head snaps back
+            if (st == RE4Target.State.Stagger) { Q[HdX] -= 25f; Q[SpX] -= 10f + 14f * knocked; Q[Jaw] = 35f; int c = attack == 2 ? ShBX : ShAX; Q[c] = Mathf.Lerp(Q[c], -200f, knocked); } // head snaps back
             Blend(P, Q, wCrawl);
             if (wClimb > 0f)
             {   // drags itself up over a window sill, and slithers down the other side head first
@@ -907,7 +1010,7 @@ public class ZombieBody : MonoBehaviour
         if (st == RE4Target.State.Windup || st == RE4Target.State.Recover)
         {
             // the front foot plants, the back one drives through with the blow
-            bool struck = st == RE4Target.State.Recover || target.WindupLeft < 0.2f;
+            bool struck = st == RE4Target.State.Recover || target.WindupLeft < target.StrikeLead;
             float lead = target.IsGrabAttack ? 0.3f : 0.2f, s = attack == 2 ? -1f : 1f;
             float back = struck ? 0.22f : -0.2f, front = struck ? -0.1f : lead;
             legs.aheadR = s > 0f ? back : front; legs.aheadL = s > 0f ? front : back;
@@ -962,19 +1065,40 @@ public class ZombieBody : MonoBehaviour
         bool Lost(int arm) => ragdoll.Severed.Contains(rig.hitboxes[arm]) || ragdoll.Severed.Contains(rig.hitboxes[arm + 2]);
         bool noRight = Lost(RightArm), noLeft = Lost(LeftArm);
         attack = noRight ? 2 : noLeft ? 1 : Random.Range(0, 3);
+        if (target.Crawling) attack = noRight ? 2 : 1;         // props itself up on one arm, claws with the other
+        target.SwingSide = attack == 1 ? 1 : attack == 2 ? -1 : 0;
+        parriedAt = -10f;
     }
     const int RightArm = 3, LeftArm = 4; // upper arms in rig.hitboxes; the forearms come two later
+
+    /// <summary>
+    /// The clock every attack is posed by. up: arms raised, early, then held. blow: just below 0 while it coils (drawn
+    /// back past the raise, which starts the swing off with a visible change of direction), then 0 to 1 as the blow
+    /// travels. It sets off <see cref="RE4Target.StrikeLead"/> before the hit and is about 4/5 through when it lands,
+    /// so the arm is moving for the whole of the perfect-parry window. strain: trembling while held. spent: letting go.
+    /// </summary>
+    void Beats(bool wind, bool rec, out float up, out float blow, out float strain, out float spent)
+    {
+        float lead = target.StrikeLead, left = target.WindupLeft, length = target.WindupLength;
+        float raise = Mathf.Clamp((length - lead - RE4Target.CoilTime) * 0.8f, 0.1f, 0.45f);
+        up = wind ? Ease((length - left) / raise) : 1f;
+        float coil = wind ? Ease((lead + RE4Target.CoilTime - left) / (RE4Target.CoilTime * 0.8f)) : 1f;
+        const float lag = 0.04f; // the springs take this long to pass it on
+        float travel = wind ? lead - left : rec ? lead + stateT : lead + 1f;
+        blow = Ease((travel + lag) / (lead + lag + 0.08f));
+        blow -= 0.11f * coil * (1f - blow);
+        strain = wind ? up * (1f - coil) : 0f;
+        spent = rec ? Ease((stateT - 0.28f) / 0.5f) : 0f;
+    }
 
     void Attacks(RE4Target.State st, float dt, bool flying)
     {
         bool wingsUp = target.flier && (flying || target.IsDiving); // fliers telegraph with their wings instead
         bool wind = st == RE4Target.State.Windup && !wingsUp, rec = st == RE4Target.State.Recover && !wingsUp, grab = target.IsGrabAttack;
-        // k1: drawn back (the cue to parry), k2: coming down, a hair before the blow lands so it lands with the arm; k3: letting go
-        float k1 = wind ? Ease(target.WindupProgress * 1.25f) : 1f;
-        float k2 = wind ? 0.45f * Ease(1f - target.WindupLeft / 0.09f) : rec ? 0.45f + 0.55f * Ease(stateT / 0.1f) : 1f;
-        float k3 = rec ? Ease((stateT - 0.28f) / 0.5f) : 0f;
-        float Mix(int ch, float raise, float strike) => Mathf.Lerp(Mathf.Lerp(Mathf.Lerp(P[ch], raise, k1), strike, k2), P[ch], k3 * 0.75f);
-        float shake = wind ? Mathf.Sin(t * 31f) * 2.2f * k1 : 0f; // straining
+        // k1: drawn back, k2: the blow (the cue to parry is its first movement), k3: letting go
+        Beats(wind, rec, out float k1, out float k2, out float strain, out float k3);
+        float Mix(int ch, float raise, float strike) => Mathf.Lerp(Mathf.LerpUnclamped(Mathf.Lerp(P[ch], raise, k1), strike, k2), P[ch], k3 * 0.75f);
+        float shake = Mathf.Sin(t * 31f) * 2.6f * strain; // straining
 
         W(ref wSwing, ref vSwing, (wind || rec) && !grab, 8f, 3f, dt);
         if (wSwing > 0f)
@@ -1007,7 +1131,7 @@ public class ZombieBody : MonoBehaviour
         if (wGrab > 0f)
         {
             System.Array.Copy(P, Q, N);
-            float claw = wind ? Mathf.Sin(t * 13f) * 9f : 0f, spent = rec ? Ease((stateT - 0.2f) / 0.35f) * (1f - k3) : 0f;
+            float claw = Mathf.Sin(t * 13f) * 9f * strain, spent = rec ? Ease((stateT - 0.2f) / 0.35f) * (1f - k3) : 0f;
             Q[ShAX] = Mix(ShAX, -58f, -98f) + spent * 48f; Q[ShBX] = Mix(ShBX, -66f, -94f) + spent * 40f;
             Q[ShAY] = Mix(ShAY, 16f, -16f); Q[ShBY] = Mix(ShBY, -16f, 16f); Q[ShAZ] = Mix(ShAZ, 30f, 6f); Q[ShBZ] = Mix(ShBZ, -30f, -6f);
             Q[ElA] = Mix(ElA, -52f, -10f) + claw; Q[ElB] = Mix(ElB, -46f, -10f) - claw; Q[HaA] = Mix(HaA, -12f, 26f); Q[HaB] = Mix(HaB, -12f, 26f);
@@ -1208,9 +1332,10 @@ public class ZombieBody : MonoBehaviour
     {
         Color tint = target.Tint;
         bool on = tint.a > 0.02f;
-        bool light = on && TakeGlowLight();
+        bool warning = target.CurrentState == RE4Target.State.Windup, blow = target.BlowComing;
+        bool light = on && TakeGlowLight(warning);
         glow.enabled = light;
-        if (light) { glow.color = tint; glow.intensity = tint.a * 3f; }
+        if (light) { glow.color = tint; glow.intensity = tint.a * (blow ? 4.8f : 3f); glow.range = blow ? GlowRange * 1.35f : GlowRange; }
         if (!on && !tintWasOn && !eyesDirty) return; // eyes unchanged
         tintWasOn = on;
         eyesDirty = false;

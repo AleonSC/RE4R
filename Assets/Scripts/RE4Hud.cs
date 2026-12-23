@@ -106,8 +106,13 @@ public static class RE4Hud
     public static void Knife(float frac, bool broken, float repair)
     {
         float s = Scale, x = 44f * s, y = Screen.height - 80f * s;
-        Bar(new Rect(x, y, 260f * s, 4f * s), broken ? 1f : frac, broken ? new Color(0.5f, 0.12f, 0.1f) : new Color(0.72f, 0.77f, 0.83f));
-        Text(new Rect(x + 274f * s, y - 9f * s, 260f * s, 22f * s), broken ? $"KNIFE BROKEN  {Mathf.CeilToInt(repair)}s" : "KNIFE", 13f, broken ? Alarm : Dim, TextAnchor.MiddleLeft);
+        // about to go: amber with two parries left in it, then blinking red with one
+        bool low = frac <= 0.3f, last = frac <= 0.12f;
+        Color c = broken ? new Color(0.5f, 0.12f, 0.1f) : last ? Color.Lerp(new Color(0.55f, 0.14f, 0.1f), Alarm, 0.5f + 0.5f * Mathf.Sin(Time.time * 7f))
+                : low ? new Color(0.95f, 0.66f, 0.24f) : new Color(0.72f, 0.77f, 0.83f);
+        Bar(new Rect(x, y, 260f * s, 4f * s), broken ? 1f : frac, c);
+        Text(new Rect(x + 274f * s, y - 9f * s, 260f * s, 22f * s), broken ? $"KNIFE BROKEN  {Mathf.CeilToInt(repair)}s" : last ? "KNIFE  ABOUT TO BREAK" : "KNIFE", 13f,
+             broken || last ? Alarm : low ? c : Dim, TextAnchor.MiddleLeft);
     }
 
     /// <summary>Barricades carried, over the knife.</summary>
@@ -175,10 +180,10 @@ public static class RE4Hud
         var rows = new[]
         {
             (move, "move"), (L(GameAction.Sprint), "sprint"), (L(GameAction.Jump), "jump · vault · climb · through windows"), ("hold " + L(GameAction.Jump), "catch ledges, vault on the run"),
-            (L(GameAction.Crouch), "crouch · dodge · slide when sprinting"), ("hold " + L(GameAction.Grapple), "grappling hook"), (L(GameAction.Dash), "dash · twice: turn round"),
+            (L(GameAction.Crouch), "crouch · dodge · slide when sprinting"), ("hold " + L(GameAction.Crouch), "in the air: land sliding"), ("hold " + L(GameAction.Grapple), "grappling hook"), (L(GameAction.Dash), "dash · twice: turn round"),
             ("", ""),
             (L(GameAction.Aim) + " + " + L(GameAction.Fire), "aim and shoot"), (L(GameAction.Reload), "reload"), (L(GameAction.Weapon4), "knife"), (L(GameAction.Guard), "guard · parry"),
-            (L(GameAction.Melee), "kick"), ("wheel", "change weapon"), (L(GameAction.Inventory), "case"), (L(GameAction.Interact), "take"), (L(GameAction.Barricade), "barricade a door or window"),
+            (L(GameAction.Melee), "kick"), ("wheel", "change weapon"), (L(GameAction.Inventory), "case"), (L(GameAction.Interact), "take · trade"), (L(GameAction.Barricade), "barricade a door or window"),
             ("", ""),
             ("Esc", "pause, all keys"), ("F1", open ? "close" : "show this again"),
         };

@@ -147,7 +147,7 @@ public static class ZombieNav
             int n = Physics.RaycastNonAlloc(top, Vector3.down, rays, ScanTop + 1f, Mask, QueryTriggerInteraction.Ignore);
             surf.Clear();
             for (int i = 0; i < n; i++)
-                if (rays[i].normal.y > 0.6f && !Ignored(rays[i].collider)) surf.Add(rays[i].point.y);
+                if (rays[i].normal.y > 0.6f && !Ignored(rays[i].collider) && !rays[i].collider.GetComponent<RE4Slick>()) surf.Add(rays[i].point.y);
             surf.Sort((p, q) => q.CompareTo(p)); // highest first
             float last = float.MaxValue;
             int layers = 0;
@@ -474,6 +474,14 @@ public static class ZombieNav
 
     /// <summary>The node a zombie at p is on (or just next to).</summary>
     static int Here(Vector3 p) => OwnSide(FindNode(p, 1f, 0.6f, 3), p);
+
+    /// <summary>True if p is on open ground you can walk to from the streets.</summary>
+    public static bool OnStreets(Vector3 p)
+    {
+        if (!Ready) return false;
+        int i = FindNode(p, 0.3f, 0.3f, 0);
+        return i >= 0 && comp[i] == mainComp;
+    }
 
     /// <summary>True if a zombie at <paramref name="from"/> can walk to the player (up stairs included).</summary>
     public static bool CanReachPlayer(Vector3 from)

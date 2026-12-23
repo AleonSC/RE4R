@@ -24,15 +24,15 @@ public static class Sfx
         public const float Parry = -6f, Kick = -9f, Flesh = -7f, Groan = -7f, Shriek = -9f;
         public const float Action = -5f;   // pump, bolt
         public const float Reload = -10f;  // magazine, shells
-        public const float Swish = -12f, DryFire = -4f, Impact = -4f, Ui = -7f;
+        public const float Swish = -12f, GuardUp = -15f, DryFire = -4f, Impact = -4f, Ui = -7f;
         // Movement: steps are scaled further by gait in RE4Footsteps (crouch quiet, sprint full).
         // Fights: zombie swings/lunges, falls and gore are 3D at the zombie; blows, bites and grunts are yours.
-        public const float ZombieSwing = -6f, BodyFall = -7f, LimbOff = -2f, BodyBlow = -4f, Bite = -5f, Pain = -8f;
+        public const float ZombieSwing = -6f, ZombieTell = -5f, BodyFall = -7f, LimbOff = -2f, BodyBlow = -4f, Bite = -5f, Pain = -8f;
         // measured: swing -17, lunge -15, body fall -18, limb off -18 (at 1.5 m), blow -16, bite -14, grunt -20
         public const float Holster = -16f, Equip = -14f; // weapon switching
         public const float PoleSway = -13f, LampHum = -24f; // lamp posts: landing on one, the lamp buzzing nearby
         public const float Pickup = -10f; // ammo / health / bolts picked up (2D)
-        public const float Step = -13f, Land = -6f, Scuff = -16f, ZombieDrag = -17f, CrawlSlap = -15f;
+        public const float Step = -13f, Land = -6f, Scuff = -16f, SlideStart = -9f, SlideLoop = -13f, ZombieDrag = -17f, CrawlSlap = -15f;
         public const float GrappleFire = -6f, GrappleBite = -4f, GrappleTaut = -10f, GrappleReel = -16f, GrappleRelease = -11f;
         // Ambience beds sit well under everything; distant events are faint.
         public const float Wind = -24f, Crickets = -26f, WindRush = -8f, Distant = -24f;
@@ -848,6 +848,16 @@ public static class Sfx
         return Finish("Kick" + v, d, Level.Kick, 1.8f);
     });
 
+    /// <summary>Knife snapped up into guard: cloth, and the edge singing for an instant.</summary>
+    public static Bank GuardUp() => new Bank(3, v =>
+    {
+        var r = new System.Random(1450 + v);
+        var d = New(0.3f);
+        Sweep(d, r, 0f, 0.09f, 700f, 2400f, 1.3f, 0.6f);
+        Metal(d, r, 0.03f, Range(r, 2300f, 2700f), 26f, 0.22f, 3);
+        return Finish("GuardUp" + v, d, Level.GuardUp);
+    });
+
     public static Bank Parry(bool perfect) => new Bank(2, v =>
     {
         var r = new System.Random((perfect ? 1300 : 1400) + v);
@@ -1110,6 +1120,48 @@ public static class Sfx
         Sweep(d, r, 0.01f, Range(r, 0.15f, 0.22f), 700f, 1900f, 1f, 0.3f);
         return Finish("Scuff" + v, d, Level.Scuff);
     });
+
+    /// <summary>Dropping into a slide: hip and heel hit the ground, cloth drags, grit skitters off.</summary>
+    public static Bank SlideStart() => new Bank(3, v =>
+    {
+        var r = new System.Random(3450 + v);
+        var d = New(0.45f);
+        Thump(d, 0f, 120f, 60f, 40f, 22f, 0.55f);
+        Noise(d, r, 0.005f, 14f, 0.6f, 300f, 4200f, 0.01f);
+        Sweep(d, r, 0.02f, Range(r, 0.24f, 0.34f), 2400f, 700f, 0.9f, 0.5f);
+        for (int i = 0; i < 9; i++) Click(d, r, Range(r, 0.05f, 0.34f), Range(r, 1800f, 5200f), Range(r, 0.05f, 0.16f));
+        return Finish("SlideStart" + v, d, Level.SlideStart, 1.4f);
+    });
+
+    /// <summary>
+    /// Sliding along (loop): grit under cloth and boot soles, over the note of what's underneath. RE4SlideFx sets volume
+    /// and pitch from the speed.
+    /// </summary>
+    public static AudioClip SlideLoop(Surface s)
+    {
+        var r = new System.Random(3470 + (int)s);
+        const float len = 1.6f;
+        var d = New(len + 0.2f);
+        bool metal = s == Surface.Metal, wood = s == Surface.Wood, gravel = s == Surface.Gravel;
+        Noise(d, r, 0f, 0f, 0.55f, metal ? 900f : 350f, metal ? 7500f : wood ? 2600f : 4200f, 0.0001f);
+        Noise(d, r, 0f, 0f, 0.45f, 60f, wood ? 420f : 220f, 0.0001f);          // the weight on it
+        var rough = Drift(r, 9f, 28f);
+        for (int i = 0; i < d.Length; i++) d[i] *= 0.6f + 0.4f * rough(i / (float)Rate);
+        if (metal)
+        {   // a long thin sheet, singing
+            var a = Biquad.BandPass(310f, 9f); var b = Biquad.BandPass(735f, 14f); var c = Biquad.BandPass(1480f, 16f);
+            for (int i = 0; i < d.Length; i++)
+            {
+                float x = Rnd(r);
+                d[i] = d[i] * 0.55f + (a.Process(x) * 1.5f + b.Process(x) * 1.1f + c.Process(x) * 0.7f) * (0.7f + 0.3f * rough(i / (float)Rate + 0.37f));
+            }
+        }
+        int grit = gravel ? 210 : metal ? 26 : wood ? 34 : 60;
+        for (int i = 0; i < grit; i++)
+            Click(d, r, Range(r, 0f, len + 0.15f), gravel ? Range(r, 900f, 3800f) : wood ? Range(r, 260f, 700f) : Range(r, 2200f, 6000f),
+                  Range(r, 0.05f, gravel ? 0.45f : wood ? 0.35f : 0.18f));
+        return Finish("SlideLoop" + s, Loop(d, len, 0.2f), Level.SlideLoop, 1.3f);
+    }
 
     // ------------------------------------------------------------------ grappling hook
 
@@ -1462,6 +1514,29 @@ public static class Sfx
         return Finish("ZombieSwing" + v, d, Level.ZombieSwing, 1.3f);
     });
 
+    /// <summary>
+    /// The rasp a zombie draws in just before the blow comes: your cue. A swing is short, dry and rising;
+    /// a grab is a low, wet double gurgle, so you can tell them apart without looking.
+    /// </summary>
+    public static Bank ZombieTell(bool grab) => new Bank(3, v =>
+    {
+        var r = new System.Random((grab ? 5150 : 5140) + v);
+        var d = New(0.4f);
+        if (grab)
+        {
+            Snarl(d, r, 0f, 0.13f, Range(r, 62f, 74f), 1f, 380f, 820f);
+            Snarl(d, r, 0.12f, 0.17f, Range(r, 78f, 90f), 0.9f, 430f, 900f);
+            Noise(d, r, 0.02f, 30f, 0.18f, 250f, 1400f, 0.01f);        // spit
+        }
+        else
+        {
+            Snarl(d, r, 0f, 0.15f, Range(r, 190f, 230f), 0.8f, Range(r, 900f, 1050f), Range(r, 1900f, 2200f));
+            Sweep(d, r, 0f, 0.16f, 900f, 3000f, 1.6f, 0.7f);            // sucked in through the teeth
+        }
+        Reverb(d, 0.4f, 0.06f, 5000f);
+        return Finish("ZombieTell" + (grab ? "Grab" : "Swing") + v, d, Level.ZombieTell, 1.3f);
+    });
+
     /// <summary>Zombie lunging to grab: a hungry, rising growl and clothes rushing forward.</summary>
     public static Bank ZombieLunge() => new Bank(3, v =>
     {
@@ -1651,13 +1726,13 @@ public static class Sfx
 
     // ------------------------------------------------------------------ pickups
 
-    public enum Pickup { Rounds, Shells, Rifle, Bolts, Rocket, Medkit, OneBolt, Grenade, Boards }
+    public enum Pickup { Rounds, Shells, Rifle, Bolts, Rocket, Medkit, OneBolt, Grenade, Money, Boards }
 
     /// <summary>
     /// Picking something up off the ground, by what it is: a box of handgun rounds rattling as it's stuffed in
     /// a pouch, shotgun shells (duller plastic), a few heavy rifle cartridges, a bundle of bolts knocking
     /// together, a rocket swung onto the back with its strap buckle, a first-aid kit (case latches, a wrapper
-    /// torn open), or a single bolt slid back into the quiver.
+    /// torn open), a handful of coins, or a single bolt slid back into the quiver.
     /// </summary>
     public static Bank PickupSound(Pickup kind) => new Bank(2, v =>
     {
@@ -1717,6 +1792,12 @@ public static class Sfx
                 Sweep(d, r, 0.2f, 0.2f, 600f, 1300f, 1f, 0.3f);                   // hoisted onto the back
                 for (int i = 0; i < 6; i++) Metal(d, r, Range(r, 0.22f, 0.42f), Range(r, 3600f, 5200f), 45f, 0.05f, 2); // a pocketful of nails
                 Thock(d, r, 0.42f, 230f, 0.4f);
+                break;
+            case Pickup.Money:
+                for (int i = 0; i < 9; i++)                                        // coins landing on coins
+                    Metal(d, r, Range(r, 0f, 0.2f), Range(r, 3000f, 5200f), Range(r, 16f, 30f), Range(r, 0.08f, 0.2f), 3);
+                Sweep(d, r, 0.2f, 0.12f, 900f, 1800f, 1f, 0.2f);                  // into the purse
+                Metal(d, r, 0.3f, Range(r, 2600f, 3000f), 26f, 0.1f, 3);
                 break;
             default: // one bolt back in the quiver
                 Sweep(d, r, 0f, 0.14f, 2200f, 4000f, 2.5f, 0.35f);

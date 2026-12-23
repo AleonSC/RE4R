@@ -5,10 +5,11 @@ using UnityEngine;
 /// <summary>
 /// RE4 Remake–style knife + melee. Put on the player camera next to the RE4Gun(s).
 /// - Equip it like a gun (key 4 / mouse wheel, via RE4WeaponSwitcher).
-/// - LMB while equipped: slash. Chain up to 3 (right slash, left slash, stab).
+/// - LMB while equipped: slash. Chain up to 3 (forehand down, backhand up, stab); each cut flows into the next.
 /// - Hold V: guard (works with any weapon equipped, like RE4R). Getting hit while guarding = parry (costs durability).
 ///   Pressing guard within <see cref="perfectWindow"/> of the hit = PERFECT parry:
 ///   brief slow-mo, cheap on durability, enemy is left wide open.
+///   The edge gleams for exactly that long after you press; then the other hand comes up to brace the blade.
 /// - F: melee kick on an open enemy (after a headshot or perfect parry). Knocks down everyone in front.
 /// - Knife breaks at 0 durability (auto-repairs after a while in this demo).
 /// </summary>
@@ -41,6 +42,8 @@ public class RE4Knife : MonoBehaviour
     public bool IsBroken => Durability <= 0f;
     /// <summary>Drawn: the gun hand is busy with it.</summary>
     public bool InHand => knife && knife.gameObject.activeSelf;
+    /// <summary>Guard is up and freshly enough raised that a hit now would be a perfect parry.</summary>
+    public bool IsPerfectNow => IsGuarding && Time.time - guardStart <= perfectWindow;
     /// <summary>How far along the melee kick is (0-1), or -1; <see cref="RE4ClimbBody"/> moves the leg.</summary>
     public float Kick => kicking ? Mathf.Clamp01((Time.time - kickStart) / kickTime) : -1f;
 
@@ -58,42 +61,82 @@ public class RE4Knife : MonoBehaviour
     }
     bool equipped = true;
 
-    // Camera-space poses
-    static readonly Vector3 HiddenPos = new Vector3(-0.25f, -0.6f, 0.3f);
-    static readonly Quaternion HiddenRot = Quaternion.Euler(60f, 0f, 0f);
-    static readonly Vector3 GuardPos = new Vector3(-0.06f, -0.1f, 0.33f);
-    static readonly Quaternion GuardRot = Quaternion.Euler(-10f, 75f, 0f);
-    static readonly Vector3 ReadyPos = new Vector3(0.2f, -0.2f, 0.36f);
-    static readonly Quaternion ReadyRot = Quaternion.Euler(-15f, -12f, -20f);
+    // ---- Camera-space poses
 
-    struct SlashPose { public Vector3 p0, p1; public Quaternion r0, r1; }
-    static readonly SlashPose[] Slashes =
+    /// <summary>Where the hand is, how the knife is turned, and which way the elbow points (all seen from the camera).</summary>
+    struct Pose
     {
-        new SlashPose { p0 = new Vector3(0.28f, 0.08f, 0.38f), r0 = Quaternion.Euler(-10f, -40f, -60f),
-                        p1 = new Vector3(-0.3f, -0.15f, 0.45f), r1 = Quaternion.Euler(10f, 40f, -60f) },
-        new SlashPose { p0 = new Vector3(-0.28f, 0.05f, 0.38f), r0 = Quaternion.Euler(-10f, 40f, 60f),
-                        p1 = new Vector3(0.3f, -0.12f, 0.45f), r1 = Quaternion.Euler(10f, -40f, 60f) },
-        new SlashPose { p0 = new Vector3(0f, -0.15f, 0.2f), r0 = Quaternion.Euler(0f, 0f, 90f),
-                        p1 = new Vector3(0.02f, -0.05f, 0.6f), r1 = Quaternion.Euler(0f, 0f, 90f) },
+        public Vector3 pos, elbow;
+        public Quaternion rot;
+
+        /// <param name="blade">Where the blade points.</param>
+        /// <param name="edge">Where its edge faces.</param>
+        public static Pose Of(Vector3 pos, Vector3 blade, Vector3 edge, Vector3 elbow) =>
+            new Pose { pos = pos, rot = Quaternion.LookRotation(blade, -edge), elbow = elbow };
+
+        public static Pose Mix(in Pose a, in Pose b, float t) => new Pose
+        {
+            pos = Vector3.LerpUnclamped(a.pos, b.pos, t),
+            rot = Quaternion.SlerpUnclamped(a.rot, b.rot, t),
+            elbow = Vector3.LerpUnclamped(a.elbow, b.elbow, t),
+        };
+    }
+
+    static readonly Quaternion ReadyRot = Quaternion.Euler(-15f, -12f, -20f);
+    static readonly Pose Ready = new Pose { pos = new Vector3(0.2f, -0.2f, 0.36f), rot = ReadyRot, elbow = ReadyRot * new Vector3(0.10f, -0.26f, -0.34f) };
+    static readonly Pose Hidden = new Pose { pos = new Vector3(0.26f, -0.55f, 0.28f), rot = Quaternion.Euler(35f, -30f, -20f), elbow = Ready.elbow };
+
+    // Guard: the hand stays low on the right and the blade lies across in front, so nothing hides the enemy.
+    // It's snapped up one-handed; once the perfect window is over it sinks into a two-handed brace.
+    static readonly Pose GuardSnap = Pose.Of(new Vector3(0.17f, -0.12f, 0.43f), new Vector3(-0.86f, 0.42f, 0.28f), new Vector3(0.25f, 0.5f, 0.8f), new Vector3(0.45f, -0.6f, -0.1f));
+    static readonly Pose GuardBrace = Pose.Of(new Vector3(0.16f, -0.195f, 0.40f), new Vector3(-0.96f, 0.13f, 0.24f), new Vector3(0.1f, 0.55f, 0.8f), new Vector3(0.45f, -0.6f, -0.1f));
+
+    /// <summary>A cut: drawn back, through the middle of it, and where it ends.</summary>
+    struct Slash { public Pose from, mid, to; public float kick; }
+    static readonly Slash[] Slashes =
+    {
+        new Slash // forehand: high right, down across to low left
+        {
+            from = Pose.Of(new Vector3(0.30f, 0.07f, 0.36f), new Vector3(0.35f, 0.90f, 0.15f), new Vector3(-0.6f, 0.1f, 0.8f), new Vector3(0.6f, -0.5f, -0.1f)),
+            mid = Pose.Of(new Vector3(0.09f, -0.02f, 0.50f), new Vector3(0.05f, 0.42f, 0.90f), new Vector3(-0.8f, -0.55f, 0.2f), new Vector3(0.5f, -0.6f, -0.1f)),
+            to = Pose.Of(new Vector3(-0.17f, -0.20f, 0.44f), new Vector3(-0.90f, -0.22f, 0.40f), new Vector3(-0.35f, -0.6f, -0.7f), new Vector3(0.3f, -0.8f, -0.1f)),
+            kick = -1f,
+        },
+        new Slash // backhand: low left, up across to high right
+        {
+            from = Pose.Of(new Vector3(-0.16f, -0.21f, 0.36f), new Vector3(-0.88f, 0.05f, 0.35f), new Vector3(0.3f, 0.4f, 0.8f), new Vector3(0.35f, -0.8f, -0.1f)),
+            mid = Pose.Of(new Vector3(0.06f, -0.10f, 0.50f), new Vector3(-0.05f, 0.30f, 0.95f), new Vector3(0.8f, 0.55f, 0.1f), new Vector3(0.45f, -0.7f, -0.1f)),
+            to = Pose.Of(new Vector3(0.28f, 0.02f, 0.44f), new Vector3(0.62f, 0.72f, 0.35f), new Vector3(0.6f, -0.1f, -0.8f), new Vector3(0.6f, -0.5f, -0.1f)),
+            kick = 1f,
+        },
+        new Slash // stab: drawn back to the hip, straight in, blade a little up so you see it go
+        {
+            from = Pose.Of(new Vector3(0.25f, -0.19f, 0.24f), new Vector3(-0.28f, 0.30f, 0.95f), new Vector3(-0.8f, -0.6f, 0f), new Vector3(0.5f, -0.4f, -0.5f)),
+            mid = Pose.Of(new Vector3(0.16f, -0.16f, 0.43f), new Vector3(-0.34f, 0.38f, 0.86f), new Vector3(-0.8f, -0.6f, 0f), new Vector3(0.5f, -0.6f, -0.3f)),
+            to = Pose.Of(new Vector3(0.10f, -0.13f, 0.58f), new Vector3(-0.34f, 0.40f, 0.85f), new Vector3(-0.8f, -0.6f, 0f), new Vector3(0.45f, -0.7f, -0.2f)),
+            kick = 0f,
+        },
     };
+    // A slash's beats, as parts of slashTime. The hit is at HitAt, in the middle of the cut.
+    const float CutFrom = 0.24f, HitAt = 0.4f, CutTo = 0.52f, HoldTo = 0.64f;
 
     const int IgnoreRaycastMask = ~(1 << 2);
 
     RE4Player player;
     Transform knife;
-    float guardStart = -10f, guardBlend, equipBlend;
+    float guardStart = -10f, equipBlend;
     float slashStart = -10f;
     int comboStep;
     bool slashing, slashHitDone, queuedSlash;
     float kickStart = -10f;
     bool kicking, kickHitDone;
-    float brokenSince, parryFx;
+    float brokenSince;
     string popup;
     float popupUntil;
     Color popupColor;
     RE4Target meleeTarget;
     AudioSource audioSrc;
-    Sfx.Bank swishSfx, clangSfx, tingSfx, kickSfx, fleshSfx;
+    Sfx.Bank swishSfx, clangSfx, tingSfx, kickSfx, fleshSfx, guardSfx;
     GUIStyle popupStyle, promptStyle;
 
     void Awake()
@@ -111,6 +154,7 @@ public class RE4Knife : MonoBehaviour
         tingSfx = Sfx.Parry(true);
         kickSfx = Sfx.Kick();
         fleshSfx = Sfx.Flesh();
+        guardSfx = Sfx.GuardUp();
     }
 
     void BuildModels()
@@ -118,22 +162,81 @@ public class RE4Knife : MonoBehaviour
         knife = new GameObject("KnifeModel").transform;
         knife.SetParent(transform, false);
         var handle = RE4WeaponLook.Polymer(0.05f, 0.05f, 0.05f);
-        var steel = RE4WeaponLook.Metal(0.46f, 0.47f, 0.49f);
-        foreach (var go in new[]
+        steel = RE4WeaponLook.Metal(0.46f, 0.47f, 0.49f);
+        blade = Group("Blade");
+        stub = Group("Stub");
+        GameObject Cube(Transform parent, Vector3 pos, Vector3 size, Material mat, float pitch = 0f)
         {
-            Prims.Make(PrimitiveType.Cube, knife, new Vector3(0f, 0f, 0f), new Vector3(0.025f, 0.03f, 0.11f), handle, false),
-            Prims.Make(PrimitiveType.Cube, knife, new Vector3(0f, 0f, 0.06f), new Vector3(0.05f, 0.012f, 0.012f), handle, false),
-            Prims.Make(PrimitiveType.Cube, knife, new Vector3(0f, 0.004f, 0.15f), new Vector3(0.005f, 0.03f, 0.17f), steel, false),
-            Prims.Make(PrimitiveType.Cube, knife, new Vector3(0f, 0.008f, 0.24f), new Vector3(0.005f, 0.018f, 0.03f), steel, false,
-                       Quaternion.Euler(-30f, 0f, 0f)),
-            Prims.Make(PrimitiveType.Cube, knife, new Vector3(0f, -0.003f, 0.13f), new Vector3(0.0062f, 0.004f, 0.11f), handle, false),   // fuller
-            Prims.Make(PrimitiveType.Cube, knife, new Vector3(0f, 0f, -0.06f), new Vector3(0.028f, 0.034f, 0.014f), steel, false),         // pommel
-        })
+            var go = Prims.Make(PrimitiveType.Cube, parent, pos, size, mat, false, Quaternion.Euler(pitch, 0f, 0f));
             RE4WeaponLook.Dress(go);
+            return go;
+        }
+        Cube(knife, new Vector3(0f, 0f, 0f), new Vector3(0.025f, 0.03f, 0.11f), handle);
+        Cube(knife, new Vector3(0f, 0f, 0.06f), new Vector3(0.05f, 0.012f, 0.012f), handle);
+        Cube(knife, new Vector3(0f, 0f, -0.06f), new Vector3(0.028f, 0.034f, 0.014f), steel);         // pommel
+        Cube(blade, new Vector3(0f, 0.004f, 0.15f), new Vector3(0.005f, 0.03f, 0.17f), steel);
+        Cube(blade, new Vector3(0f, 0.008f, 0.24f), new Vector3(0.005f, 0.018f, 0.03f), steel, -30f);
+        Cube(blade, new Vector3(0f, -0.003f, 0.13f), new Vector3(0.0062f, 0.004f, 0.11f), handle);    // fuller
+        Cube(stub, new Vector3(0f, 0.004f, 0.083f), new Vector3(0.005f, 0.03f, 0.036f), steel);       // snapped off short, at a slant
+        Cube(stub, new Vector3(0f, 0.009f, 0.103f), new Vector3(0.0048f, 0.018f, 0.022f), steel, 38f);
+        stub.gameObject.SetActive(false);
+
+        // The edge catching the light: up for the perfect-parry window, and when the knife is whole again
+        glintMat = Prims.Unlit(Color.clear);
+        glint = Prims.Make(PrimitiveType.Cube, blade, new Vector3(0f, -0.0105f, 0.152f), new Vector3(0.0066f, 0.0055f, 0.176f), glintMat, false);
+        glint.SetActive(false);
+
         // Fingers round the handle, thumb along its back; the handle lies across the palm, so the blade leans forward
-        RE4Grip.Handle(knife, new Vector3(0f, 0f, 0.004f), Quaternion.Euler(90f, 0f, 0f), new Vector2(0.0125f, 0.015f), false, new Vector3(0.10f, -0.26f, -0.34f), null, 14f, 24f).rank = 1;
+        rightGrip = RE4Grip.Handle(knife, new Vector3(0f, 0f, 0.004f), Quaternion.Euler(90f, 0f, 0f), new Vector2(0.0125f, 0.015f), false, Vector3.zero, null, 14f, 24f);
+        rightGrip.rank = 1;
+        rightGrip.reach = 0.06f; // it's drawn in a snap: the hand must be on it before the blow lands
+        // The other hand braces the back of the blade in a long guard (fingers up, as seen from the camera)
+        var toKnife = Quaternion.Inverse(GuardBrace.rot);
+        leftPalm = RE4Grip.Pressed(knife, new Vector3(0f, 0.019f, 0.185f), Vector3.down, toKnife * new Vector3(-0.6f, 1f, 0.3f), true, Vector3.zero);
+        leftPalm.rank = 1;
+        leftPalm.reach = 0.13f;
+        leftPalm.gameObject.SetActive(false);
         knife.gameObject.SetActive(false);
+
+        // The streak a cut leaves behind: a ribbon in front of the camera
+        var tr = new GameObject("SlashTrail") { layer = 2 };
+        tr.transform.SetParent(transform, false);
+        trailMesh = new Mesh { name = "SlashTrail" };
+        trailMesh.MarkDynamic();
+        var tris = new int[(TrailSteps - 1) * 6];
+        for (int i = 0, n = 0; i < TrailSteps - 1; i++)
+        {
+            int v = i * 2;
+            tris[n++] = v; tris[n++] = v + 1; tris[n++] = v + 2; tris[n++] = v + 2; tris[n++] = v + 1; tris[n++] = v + 3;
+        }
+        trailMesh.vertices = trailVerts;
+        trailMesh.colors = trailCols;
+        trailMesh.triangles = tris;
+        trailMesh.bounds = new Bounds(Vector3.zero, Vector3.one * 10f);
+        tr.AddComponent<MeshFilter>().sharedMesh = trailMesh;
+        trail = tr.AddComponent<MeshRenderer>();
+        trail.sharedMaterial = Prims.Unlit(Color.white);
+        trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        trail.receiveShadows = false;
+        trail.enabled = false;
+
+        Transform Group(string name)
+        {
+            var t = new GameObject(name).transform;
+            t.SetParent(knife, false);
+            return t;
+        }
     }
+
+    Transform blade, stub;
+    GameObject glint;
+    Material glintMat, steel;
+    RE4Grip rightGrip, leftPalm;
+    const int TrailSteps = 16;
+    readonly Vector3[] trailVerts = new Vector3[TrailSteps * 2];
+    readonly Color[] trailCols = new Color[TrailSteps * 2];
+    Mesh trailMesh;
+    MeshRenderer trail;
 
     // ------------------------------------------------------------------ update
 
@@ -142,7 +245,12 @@ public class RE4Knife : MonoBehaviour
         float now = Time.time, dt = Time.deltaTime;
         bool input = player.InputLocked;
 
-        if (IsBroken && now - brokenSince > brokenRepairTime) Durability = maxDurability;
+        if (IsBroken && now - brokenSince > brokenRepairTime)
+        {
+            Durability = maxDurability;
+            gleamUntil = now + 0.5f;
+            Popup("KNIFE READY", new Color(0.8f, 0.92f, 1f));
+        }
 
         // ---- Melee kick ----
         if (!kicking) meleeTarget = FindMeleeTarget();
@@ -166,8 +274,15 @@ public class RE4Knife : MonoBehaviour
         // ---- Guard ----
         bool parkourBusy = player.Parkour && player.Parkour.BlocksAim;
         bool wantGuard = input && GameInput.Guard && !player.BuildMode && !IsBroken && !kicking && !slashing && !player.IsQuickTurning && !parkourBusy;
-        if (wantGuard && !IsGuarding) guardStart = now;
+        if (wantGuard && !IsGuarding)
+        {
+            guardStart = now;
+            audioSrc.PlayOneShot(guardSfx.Next());
+        }
         IsGuarding = wantGuard;
+        bool guardKey = input && GameInput.Guard && !player.BuildMode;
+        if (guardKey && !guardHeld && IsBroken) Popup("KNIFE BROKEN", new Color(1f, 0.3f, 0.3f)); // say why nothing happens
+        guardHeld = guardKey;
 
         // ---- Slash ----
         bool slashPressed = input && Equipped && GameInput.FirePressed && !player.IsAiming
@@ -184,7 +299,7 @@ public class RE4Knife : MonoBehaviour
         if (slashing)
         {
             float p = (now - slashStart) / slashTime;
-            if (!slashHitDone && p >= 0.4f) DoSlashHit();
+            if (!slashHitDone && p >= HitAt) DoSlashHit();
             if (p >= 1f)
             {
                 slashing = false;
@@ -211,59 +326,161 @@ public class RE4Knife : MonoBehaviour
         slashing = true;
         slashHitDone = false;
         slashStart = now;
+        BlendFromHere(slashTime * CutFrom);
         audioSrc.PlayOneShot(swishSfx.Next());
     }
 
+    // ------------------------------------------------------------------ animation
+
+    Pose shown = Hidden, blendFrom;          // on screen now; where the current move set off from
+    float blendAt = -10f, blendTime = 0.1f, parryAge = 10f, gleamUntil, side, over;
+    bool wasGuarding, wasSlashing, guardHeld, parryPerfect;
+    int snapFrame = -10;
+    Vector3 swayPos;
+    float bob;
+
+    /// <summary>The next pose is reached from wherever the knife is now, however the last move ended: nothing pops.</summary>
+    void BlendFromHere(float time)
+    {
+        blendFrom = shown;
+        blendAt = Time.time;
+        blendTime = Mathf.Max(time, 0.01f);
+    }
+
+    static float Smooth(float x) => Mathf.SmoothStep(0f, 1f, x);
+
     void UpdateKnifeModel(float now, float dt)
     {
-        guardBlend = Mathf.MoveTowards(guardBlend, IsGuarding ? 1f : 0f, dt / 0.08f);
         equipBlend = Mathf.MoveTowards(equipBlend, Equipped && !kicking ? 1f : 0f, dt / 0.2f);
-        float e = Mathf.SmoothStep(0f, 1f, equipBlend);
-        Vector3 restPos = Vector3.Lerp(HiddenPos, ReadyPos, e);
-        Quaternion restRot = Quaternion.Slerp(HiddenRot, ReadyRot, e);
-        Vector3 pos;
-        Quaternion rot;
+        if (IsGuarding != wasGuarding && !slashing)
+        {
+            if (IsGuarding && !InHand) shown = Pose.Mix(Hidden, Ready, 0.8f);       // straight into the hand that drops the gun
+            BlendFromHere(IsGuarding ? 0.07f : 0.2f);
+        }
+        wasGuarding = IsGuarding;
+        if (wasSlashing && !slashing && kicking) BlendFromHere(0.12f);
+        wasSlashing = slashing;
 
+        // ---- the pose the current move asks for
+        Pose rest = Pose.Mix(Hidden, Ready, Smooth(equipBlend)), pose = rest;
+        float p = slashing ? Mathf.Clamp01((now - slashStart) / slashTime) : 0f;
         if (slashing)
-        {
-            var s = Slashes[comboStep];
-            float p = Mathf.Clamp01((now - slashStart) / slashTime);
-            if (p < 0.25f)
-            {
-                float k = Mathf.SmoothStep(0f, 1f, p / 0.25f);
-                pos = Vector3.Lerp(restPos, s.p0, k);
-                rot = Quaternion.Slerp(restRot, s.r0, k);
-            }
-            else if (p < 0.55f)
-            {
-                float k = Mathf.SmoothStep(0f, 1f, (p - 0.25f) / 0.3f);
-                pos = Vector3.Lerp(s.p0, s.p1, k);
-                rot = Quaternion.Slerp(s.r0, s.r1, k);
-            }
-            else
-            {
-                float k = Mathf.SmoothStep(0f, 1f, (p - 0.55f) / 0.45f);
-                pos = Vector3.Lerp(s.p1, restPos, k);
-                rot = Quaternion.Slerp(s.r1, restRot, k);
-            }
-        }
-        else
-        {
-            float k = Mathf.SmoothStep(0f, 1f, guardBlend);
-            pos = Vector3.Lerp(restPos, GuardPos, k);
-            rot = Quaternion.Slerp(restRot, GuardRot, k);
-        }
+            pose = p < HoldTo ? Cut(Slashes[comboStep], p)
+                              : Pose.Mix(Cut(Slashes[comboStep], HoldTo), queuedSlash ? Slashes[(comboStep + 1) % Slashes.Length].from : rest, Smooth((p - HoldTo) / (1f - HoldTo)));
+        else if (IsGuarding) pose = Guard(now, dt);
 
-        // Parry impact shake
-        parryFx = Mathf.MoveTowards(parryFx, 0f, Time.unscaledDeltaTime * 4f);
-        if (parryFx > 0f)
-        {
-            pos += Random.insideUnitSphere * (0.012f * parryFx) + new Vector3(0f, 0.04f, -0.04f) * parryFx;
-            rot *= Quaternion.Euler(-25f * parryFx, 0f, 0f);
-        }
+        float u = (now - blendAt) / blendTime;
+        if (u < 1f) pose = Pose.Mix(blendFrom, pose, IsGuarding ? 1f - (1f - u) * (1f - u) : Smooth(u)); // guard snaps up; the rest eases
+        shown = pose;
 
-        Viewmodel.Apply(knife, pos, rot, player.Cam);
-        knife.gameObject.SetActive(slashing || equipBlend > 0.01f || guardBlend > 0.01f || parryFx > 0.01f);
+        // ---- on top: weight, breathing, steps, and the shock of a parry (partly in real time, so slow motion doesn't stall it)
+        Vector2 look = player.LookDelta;
+        Vector3 sway = Vector3.ClampMagnitude(new Vector3(-look.x, -look.y, 0f) * 0.0025f, 0.035f);
+        swayPos = Vector3.Lerp(swayPos, sway, 1f - Mathf.Exp(-10f * dt));
+        bob = Mathf.Lerp(bob, Mathf.Clamp01(player.MoveFactor), 1f - Mathf.Exp(-8f * dt));
+        float calm = slashing ? 0.3f : IsGuarding ? 0.5f : 1f, step = player.StridePhase;
+        pose.pos += swayPos + new Vector3(Mathf.Cos(step) * 0.006f * bob, (Mathf.Abs(Mathf.Sin(step)) * -0.008f) * bob + Mathf.Sin(now * 1.7f) * 0.0022f, 0f) * calm;
+        pose.rot = Quaternion.Euler(swayPos.y * -120f, swayPos.x * 160f, Mathf.Cos(step) * 1.5f * bob * calm) * pose.rot;
+        parryAge += Time.timeScale == 0f ? 0f : Mathf.Lerp(dt, Time.unscaledDeltaTime, 0.6f);
+        if (parryAge < ParryAnim) pose = Recoil(pose);
+
+        Transform cam = player.Cam.transform;
+        Viewmodel.Apply(knife, pose.pos, pose.rot, player.Cam);
+        bool show = slashing || IsGuarding || equipBlend > 0.01f || u < 1f || parryAge < ParryAnim;
+        if (knife.gameObject.activeSelf != show) knife.gameObject.SetActive(show);
+
+        // ---- hands: elbows are placed as seen from the camera, whichever way the blade points
+        rightGrip.elbow = ElbowIn(pose.elbow);
+        rightGrip.snap = Time.frameCount <= snapFrame;
+        bool brace = IsGuarding && now - guardStart > perfectWindow && !(parryPerfect && parryAge < ParryAnim);
+        if (leftPalm.gameObject.activeSelf != brace) leftPalm.gameObject.SetActive(brace);
+        leftPalm.elbow = ElbowIn(new Vector3(-0.5f, -0.6f, -0.1f));
+        Vector3 ElbowIn(Vector3 view) => knife.InverseTransformVector(cam.TransformVector(view));
+
+        // ---- the knife itself
+        if (blade.gameObject.activeSelf == IsBroken) { blade.gameObject.SetActive(!IsBroken); stub.gameObject.SetActive(IsBroken); }
+        float shine = 0f;
+        if (IsGuarding && now - guardStart <= perfectWindow) shine = 1f;
+        else if (parryPerfect && parryAge < 0.3f) shine = 1f - parryAge / 0.3f;
+        else if (now < gleamUntil) shine = Mathf.Sin((gleamUntil - now) / 0.5f * Mathf.PI);
+        bool lit = shine > 0.01f && !IsBroken;
+        if (glint.activeSelf != lit) glint.SetActive(lit);
+        if (lit) glintMat.color = new Color(1f, 0.98f, 0.9f, shine);
+
+        DrawTrail(p);
+    }
+
+    /// <summary>Up into the snap, then sinking into the brace; leans to meet the arm that's swinging.</summary>
+    Pose Guard(float now, float dt)
+    {
+        float braced = Smooth((now - guardStart - perfectWindow) / 0.18f);
+        Pose g = Pose.Mix(GuardSnap, GuardBrace, braced);
+        RE4Target threat = null;
+        foreach (var t in RE4Target.All)
+            if (t.Threatens && !t.IsGrabAttack && (!threat || t.WindupLeft < threat.WindupLeft)) threat = t;
+        float k = 1f - Mathf.Exp(-14f * dt);
+        side = Mathf.Lerp(side, threat ? -threat.SwingSide : 0f, k);            // it faces you: its right arm comes from your left
+        over = Mathf.Lerp(over, threat && threat.SwingSide == 0 ? 1f : 0f, k);
+        g.pos += new Vector3(0.035f * side, (0.035f - 0.015f * braced) * over, 0f);
+        g.rot = Quaternion.AngleAxis(-(13f - 9f * braced) * side, Vector3.forward) * g.rot;
+        return g;
+    }
+
+    const float ParryAnim = 0.5f;
+
+    /// <summary>
+    /// What a parry does to the knife. Perfect: it swats the blow aside, out towards the side it came from, and hangs
+    /// there while the enemy reels. Plain: the blow drives it back at you and it shudders.
+    /// </summary>
+    Pose Recoil(Pose g)
+    {
+        if (parryPerfect)
+        {
+            float w = Smooth(parryAge / 0.09f) * (1f - Smooth((parryAge - 0.27f) / (ParryAnim - 0.27f)));
+            float s = parrySide == 0f ? 1f : parrySide;
+            var swat = s < 0f
+                ? Pose.Of(new Vector3(0.04f, -0.165f, 0.47f), new Vector3(-0.80f, 0.55f, 0.35f), new Vector3(-0.55f, -0.6f, 0.6f), new Vector3(0.45f, -0.7f, -0.1f))
+                : Pose.Of(new Vector3(0.27f, -0.02f, 0.44f), new Vector3(0.45f, 0.86f, 0.25f), new Vector3(0.75f, -0.3f, 0.6f), new Vector3(0.6f, -0.5f, -0.1f));
+            return Pose.Mix(g, swat, w);
+        }
+        float back = Smooth(parryAge / 0.05f) * (1f - Smooth((parryAge - 0.08f) / 0.32f));
+        float shiver = Mathf.Sin(parryAge * 95f) * Mathf.Exp(-parryAge * 11f);
+        g.pos += new Vector3(-0.035f * parrySide, 0.028f, -0.085f) * back + new Vector3(0f, 0.007f, 0.004f) * shiver;
+        g.rot = Quaternion.Euler(-13f * back + 3f * shiver, 0f, (-15f * parrySide + 6f) * back + 3.5f * shiver) * g.rot;
+        return g;
+    }
+    float parrySide;
+
+    /// <summary>The cut itself at slash time p (up to HoldTo): held drawn back, whipped through, carried on a little.</summary>
+    static Pose Cut(in Slash s, float p)
+    {
+        float k = Smooth((p - CutFrom) / (CutTo - CutFrom)) + 0.07f * Smooth((p - CutTo) / (HoldTo - CutTo));
+        // a curve through all three poses
+        return Pose.Mix(Pose.Mix(s.from, s.mid, k * 2f), Pose.Mix(s.mid, s.to, k * 2f - 1f), k);
+    }
+
+    /// <summary>The last stretch of the blade's path, brightest at the blade and gone at the tail.</summary>
+    void DrawTrail(float p)
+    {
+        const float length = 0.2f;
+        bool on = slashing && p > CutFrom && p < CutTo + length && !IsBroken;
+        if (trail.enabled != on) trail.enabled = on;
+        if (!on) return;
+        float k = Viewmodel.FovScale(player.Cam), head = Mathf.Min(p, CutTo + 0.04f), fade = 1f - Smooth((p - CutTo) / length);
+        bool stab = comboStep == 2;
+        for (int i = 0; i < TrailSteps; i++)
+        {
+            float a = i / (TrailSteps - 1f), at = Mathf.Lerp(head, Mathf.Max(CutFrom, p - length), a);
+            Pose q = Cut(Slashes[comboStep], at);
+            Vector3 hand = new Vector3(q.pos.x * k, q.pos.y * k, q.pos.z);
+            trailVerts[i * 2] = hand + q.rot * new Vector3(stab ? 0.012f : 0f, 0f, stab ? 0.20f : 0.12f) * k;
+            trailVerts[i * 2 + 1] = hand + q.rot * new Vector3(stab ? -0.012f : 0f, 0f, 0.255f) * k;
+            float glow = (1f - a) * (1f - a) * fade;
+            trailCols[i * 2] = new Color(0.75f, 0.85f, 1f, 0f);
+            trailCols[i * 2 + 1] = new Color(0.94f, 0.97f, 1f, 0.8f * glow);
+        }
+        trailMesh.vertices = trailVerts;
+        trailMesh.colors = trailCols;
     }
 
     // ------------------------------------------------------------------ hits
@@ -295,6 +512,8 @@ public class RE4Knife : MonoBehaviour
             Durability = Mathf.Max(0f, Durability - slashDurabilityCost);
             CheckBroken();
             audioSrc.PlayOneShot(fleshSfx.Next());
+            float kick = Slashes[comboStep].kick;                                  // felt in the wrist: the view drags after the cut
+            player.AddRecoil(kick == 0f ? 0.9f : 0.5f * kick, kick * 0.9f, 0f);
         }
     }
 
@@ -345,24 +564,35 @@ public class RE4Knife : MonoBehaviour
         to.y = 0f;
         if (Vector3.Angle(player.transform.forward, to) > parryAngle) return false;
 
-        bool perfect = Time.time - guardStart <= perfectWindow;
+        bool perfect = IsPerfectNow;
+        parryPerfect = perfect;
+        parrySide = -attacker.SwingSide;
         attacker.OnParried(perfect, to.normalized);
         Durability = Mathf.Max(0f, Durability - (perfect ? perfectParryCost : parryCost));
-        parryFx = 1f;
         audioSrc.PlayOneShot(perfect ? tingSfx.Next() : clangSfx.Next());
 
+        // However late the press, knife and hand are up to meet the blow
+        blendAt = -10f;
+        snapFrame = Time.frameCount + 1;
+        parryAge = 0f;
+        UpdateKnifeModel(Time.time, 0f);
+        Transform cam = player.Cam.transform;
+        Vector3 aside = cam.right * (parrySide * 0.8f) + cam.up * (parrySide == 0f ? 0.8f : 0.3f) + cam.forward * 0.5f;
+        RE4ParryFx.Burst(blade.TransformPoint(new Vector3(0f, -0.012f, 0.15f)) + cam.forward * 0.03f, aside, perfect, cam);
+
+        StopAllCoroutines();
         if (perfect)
         {
             Popup("PERFECT PARRY", new Color(1f, 0.85f, 0.3f));
-            player.AddRecoil(1f, 0f, 0f);
-            StopAllCoroutines();
-            StartCoroutine(SlowMo());
+            player.AddRecoil(1f, parrySide * 1.6f, 0f);           // the view goes with the swat
+            StartCoroutine(SlowMo(0.06f, 0.25f, 0.3f));
         }
         else
         {
             Popup("PARRY", Color.white);
-            player.AddRecoil(3f, Random.Range(-2f, 2f), 0f);
+            player.AddRecoil(3f, parrySide == 0f ? Random.Range(-1f, 1f) : -2f * parrySide, 0f); // and here with the blow
             player.Push(-to.normalized * 3f);
+            StartCoroutine(SlowMo(0.045f, 1f, 0f));
         }
         CheckBroken();
         return true;
@@ -373,13 +603,37 @@ public class RE4Knife : MonoBehaviour
         if (!IsBroken) return;
         brokenSince = Time.time;
         IsGuarding = false;
+        SnapOff();
         Popup("KNIFE BROKEN", new Color(1f, 0.3f, 0.3f));
     }
 
-    IEnumerator SlowMo()
+    /// <summary>The blade breaks off and spins away.</summary>
+    void SnapOff()
     {
-        Time.timeScale = 0.25f;
-        yield return new WaitForSecondsRealtime(0.3f);
+        if (!knife.gameObject.activeInHierarchy) return;
+        var shard = Prims.Make(PrimitiveType.Cube, null, blade.TransformPoint(new Vector3(0f, 0.004f, 0.18f)), new Vector3(0.005f, 0.028f, 0.12f),
+                               steel, false, blade.rotation);
+        shard.name = "KnifeShard";
+        shard.layer = 2;
+        var rb = shard.AddComponent<Rigidbody>();                                 // (no collider: it's gone before it matters)
+        Transform cam = player.Cam.transform;
+        Vector3 fling = cam.right * Random.Range(-1.6f, -0.6f) + cam.up * 2.2f + cam.forward * 0.8f;
+#if UNITY_6000_0_OR_NEWER
+        rb.linearVelocity = fling;
+#else
+        rb.velocity = fling;
+#endif
+        rb.angularVelocity = Random.onUnitSphere * 22f;
+        Destroy(shard, 1.2f);
+    }
+
+    /// <summary>A few hundredths of a second dead still as steel meets the blow, then slow motion for a while (real seconds).</summary>
+    IEnumerator SlowMo(float stop, float scale, float slow)
+    {
+        Time.timeScale = 0.02f;
+        yield return new WaitForSecondsRealtime(stop);
+        Time.timeScale = scale;
+        if (slow > 0f) yield return new WaitForSecondsRealtime(slow);
         Time.timeScale = 1f;
     }
 

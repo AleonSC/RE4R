@@ -171,7 +171,9 @@ public class RE4Player : MonoBehaviour
         Parkour = GetComponent<RE4Parkour>();
         if (Parkour && !GetComponent<RE4ClimbBody>()) gameObject.AddComponent<RE4ClimbBody>();
         if (!GetComponent<RE4PauseMenu>()) gameObject.AddComponent<RE4PauseMenu>();
+        if (!GetComponent<RE4AttackCues>()) gameObject.AddComponent<RE4AttackCues>();
         if (!GetComponent<RE4Footsteps>()) gameObject.AddComponent<RE4Footsteps>();
+        if (!GetComponent<RE4SlideFx>()) gameObject.AddComponent<RE4SlideFx>();
         if (!GetComponent<RE4MapEditor>()) gameObject.AddComponent<RE4MapEditor>();
         if (!GetComponent<RE4BarricadeKit>()) gameObject.AddComponent<RE4BarricadeKit>();
         LockCursor(true);
@@ -220,7 +222,7 @@ public class RE4Player : MonoBehaviour
         if (canCrouch && GameInput.CrouchPressed)
         {
             if (Parkour && !IsGrounded) Parkour.BufferRoll();                          // safety roll on landing
-            else if (Parkour && IsSprinting && Parkour.TryStartSlide(planarVel)) { }   // slide
+            else if (Parkour && (Parkour.BlocksAim || Parkour.TryStartSlide(planarVel, IsSprinting))) { }   // slide (or already in one)
             else
             {
                 dodgeUntil = Time.time + dodgeTime;
@@ -228,7 +230,8 @@ public class RE4Player : MonoBehaviour
             }
         }
         bool parkourBusy = Parkour && Parkour.BlocksAim;
-        IsCrouching = (canCrouch && GameInput.Crouch && !parkourBusy) || IsDodging || (Parkour && Parkour.LowStance);
+        IsCrouching = (canCrouch && GameInput.Crouch && !parkourBusy) || IsDodging || (Parkour && Parkour.LowStance)
+                      || (IsCrouching && IsGrounded && Parkour && !parkourBusy && Parkour.NoHeadroom); // under a duct: stay down
 
         // Dash: quick burst in the input direction (backwards with no input).
         if (InputLocked && !ActionLocked && qtLeft <= 0f && !IsDashing && Time.time >= dashStart + dashTime + dashCooldown
@@ -326,12 +329,13 @@ public class RE4Player : MonoBehaviour
         }
 
         // ---- Move ----
-        float speed = IsAiming ? aimMoveSpeed : (IsSprinting ? runSpeed : walkSpeed);
+        bool tucked = IsCrouching && !IsGrounded && !IsDodging; // crouching in mid-air (to land sliding) costs no speed
+        float speed = IsAiming ? aimMoveSpeed : (IsSprinting || tucked && GameInput.Sprint && move.y > 0.1f ? runSpeed : walkSpeed);
         if (!IsAiming && !IsSprinting && (move.y < -0.1f || Mathf.Abs(move.y) < 0.1f && move.x != 0f))
             speed *= backpedalMultiplier;
         speed *= MoveMultiplier;
         if (IsAiming) speed *= AimMoveMultiplier;
-        if (IsCrouching) speed *= IsDodging ? 0.3f : crouchSpeedMultiplier;
+        if (IsCrouching && !tucked) speed *= IsDodging ? 0.3f : crouchSpeedMultiplier;
 
         Vector3 wish = (transform.right * move.x + transform.forward * move.y) * speed;
         float accel = Parkour && !IsGrounded ? acceleration * Parkour.airControl : acceleration;
@@ -374,7 +378,8 @@ public class RE4Player : MonoBehaviour
         Vector3 bob = new Vector3(Mathf.Cos(bobT) * amp * 0.6f, sinT * sinT * amp, 0f);
         Cam.transform.localPosition = Vector3.Lerp(Cam.transform.localPosition, camBase + bob, 1f - Mathf.Exp(-15f * dt));
 
-        float targetFov = IsAiming ? (AimFovOverride > 0f ? AimFovOverride : aimFov) : (IsSprinting || IsDashing ? sprintFov : hipFov);
+        bool rushing = Parkour && (Parkour.State == RE4Parkour.Move.Sliding || !IsGrounded && hs > runSpeed); // crouching at speed keeps the wide view
+        float targetFov = IsAiming ? (AimFovOverride > 0f ? AimFovOverride : aimFov) : (IsSprinting || IsDashing || rushing ? sprintFov : hipFov);
         if (Parkour && !IsAiming) targetFov += Parkour.FovKick;
         Cam.fieldOfView = Mathf.Lerp(Cam.fieldOfView, targetFov, 1f - Mathf.Exp(-fovSharpness * dt));
     }
@@ -514,6 +519,7 @@ public class RE4Player : MonoBehaviour
 
         foreach (var t in RE4Target.All)
         {
+            if (RE4AttackCues.On) break; // the marker on the attacker says it
             if (!t.DodgePromptActive || (t.transform.position - transform.position).sqrMagnitude > 3.5f * 3.5f) continue;
             GUI.color = new Color(1f, 0.25f, 0.2f);
             GUI.Label(new Rect(cx - 150f, cy + 95f, 300f, 40f), $"[{KeyBindings.Label(GameAction.Crouch)}]  DODGE", promptStyle);

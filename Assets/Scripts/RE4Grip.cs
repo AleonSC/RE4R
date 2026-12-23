@@ -20,6 +20,12 @@ public class RE4Grip : MonoBehaviour
     public HandPose squeezed;
     /// <summary>Where the elbow goes, from the hand, in the weapon's space.</summary>
     public Vector3 elbow;
+    /// <summary>Seconds the hand takes to get here from wherever it was.</summary>
+    public float reach = 0.16f;
+    /// <summary>This hand comes to the weapon by itself; it isn't brought up with it.</summary>
+    public bool joins;
+    /// <summary>No time for that: the hand is on it now.</summary>
+    [NonSerialized] public bool snap;
     /// <summary>0-1: how far the trigger is pulled just now.</summary>
     [NonSerialized] public float pull;
     /// <summary>Where the hand goes instead (reloading): offset in the weapon's space, and how open it is.</summary>
@@ -30,7 +36,7 @@ public class RE4Grip : MonoBehaviour
     static int count;
 
     void OnEnable() => Active.Add(this);
-    void OnDisable() { Active.Remove(this); pull = open = 0f; away = Vector3.zero; }
+    void OnDisable() { Active.Remove(this); pull = open = 0f; away = Vector3.zero; snap = false; }
 
     public static RE4Grip Find(bool left)
     {
@@ -123,6 +129,23 @@ public class RE4Grip : MonoBehaviour
         pose.Touch(0, inv * (new Vector3(half.x + 0.0095f, half.y * 0.5f, 0.045f) - at), InHand);
         pose.Close(InHand);
         return Make(weapon, pos, Quaternion.identity, left, at, q, pose, null, elbow);
+    }
+
+    /// <summary>
+    /// An open hand pressed against something at <paramref name="at"/> (weapon space): the palm faces along
+    /// <paramref name="press"/>, the fingers point along <paramref name="fingers"/>.
+    /// </summary>
+    public static RE4Grip Pressed(Transform weapon, Vector3 at, Vector3 press, Vector3 fingers, bool left, Vector3 elbow)
+    {
+        var q = Quaternion.LookRotation(Vector3.ProjectOnPlane(fingers, press), -press);
+        // the middle of the palm, not the wrist, goes on the spot
+        Vector3 wrist = at - q * new Vector3(0f, -0.0125f, 0.066f);
+        var pose = HandPose.Flat.Copy();
+        pose.Mix(pose, HandPose.Relaxed, 0.35f);
+        var g = Make(weapon, Vector3.zero, Quaternion.identity, false, wrist, q, pose, null, elbow);
+        g.left = left; g.joins = true;                                            // (placed as it is: nothing to mirror)
+        g.name = left ? "LeftPalm" : "RightPalm";
+        return g;
     }
 
     /// <summary>Moves a hand in towards the thing until its palm rests on it.</summary>
