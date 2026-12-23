@@ -428,7 +428,7 @@ public class RE4ClimbBody : MonoBehaviour
             {
                 // Slap, slap, slap: each hand stays where it hit while the body goes up past it
                 const float beat = 0.15f;
-                int n = Mathf.FloorToInt(StateTime / beat), mine = s > 0f ? 0 : 1;
+                int n = Mathf.FloorToInt(parkour.WallClimbTime / beat), mine = s > 0f ? 0 : 1;
                 int hit = n % 2 == mine ? n : n - 1;
                 Vector3 wall = parkour.WallNormal;
                 if (hit >= 0 && (last != state || a.plants != hit + 1))
@@ -614,7 +614,7 @@ public class RE4ClimbBody : MonoBehaviour
                 case RE4Parkour.Move.WallClimbing:
                 {
                     const float beat = 0.15f;
-                    int n = Mathf.FloorToInt(StateTime / beat), mine = s > 0f ? 1 : 0, hit = n % 2 == mine ? n : n - 1;
+                    int n = Mathf.FloorToInt(parkour.WallClimbTime / beat), mine = s > 0f ? 1 : 0, hit = n % 2 == mine ? n : n - 1;
                     if (last != state || l.plants != hit + 1)
                     {
                         l.plants = hit + 1;
