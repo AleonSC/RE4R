@@ -567,7 +567,7 @@ public static partial class RE4CityBlock
     // ------------------------------------------------------------------ Boundary walls
 
     /// <summary>Quarantine wall: how much of the 50 m barrier you can see.</summary>
-    const float WallSeen = 15f;
+    public const float WallSeen = 15f;
 
     /// <summary>
     /// The way out is blocked behind the outer ring's service alley: a concrete quarantine wall, 15 m tall to look at.

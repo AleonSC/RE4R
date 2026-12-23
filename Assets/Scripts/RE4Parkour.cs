@@ -16,6 +16,8 @@ using UnityEngine;
 ///   that way (back eject). Crouch lets go.
 /// - Wall run: hold Shift + forward and jump at a wall (anything short of head-on). Space = wall jump off it
 ///   (which chains into another wall run while Shift is still held).
+/// - Wall slide: falling, push against a smooth wall (nothing on it to grab) and you slow to a crawl down it.
+///   Any direction will do, back to the wall included. Stop pushing or hold crouch to drop.
 /// - Vault over zombies: run at a standing zombie and press Space to spring off its shoulders over its head,
 ///   knocking it down behind you.
 /// - Drop kick: F while sprinting. Leap feet-first; zombies you hit fly off as ragdolls (and get back up
@@ -135,6 +137,14 @@ public class RE4Parkour : MonoBehaviour
     public float wallRunGrace = 0.12f;
     [Tooltip("Wall-jump onto another wall within this long to chain runs; each link adds wallChainBonus speed.")]
     public float wallChainWindow = 1.2f, wallChainBonus = 0.6f, wallChainMaxSpeed = 11f;
+
+    [Header("Wall Slide")]
+    [Tooltip("Falling and pushing against a smooth wall, you slide down it this fast (m/s)...")]
+    public float wallSlideSpeed = 2f;
+    [Tooltip("...and a faster fall is braked to it this hard (m/s²).")]
+    public float wallSlideBrake = 25f;
+    [Tooltip("Speed along the wall rubs off at this rate (1/s).")]
+    public float wallSlideDrag = 6f;
 
     [Header("Drop Kick")]
     public float dropKickSpeed = 11f;
@@ -281,7 +291,7 @@ public class RE4Parkour : MonoBehaviour
     /// <summary>Seconds the current hop lasts.</summary>
     public float HopTime => hopDur;
     /// <summary>The wall being run along or up: out of it, which side it's on (1 right, -1 left) and the way along it.</summary>
-    public Vector3 WallNormal => State == Move.WallClimbing ? vrNormal : wallNormal;
+    public Vector3 WallNormal => WallSliding ? wallSlideNormal : State == Move.WallClimbing ? vrNormal : wallNormal;
     public float WallSide => wallSide;
     public Vector3 WallRunDir => runDir;
     /// <summary>The zipline trolley's handle bar: its middle, z along the ride.</summary>
@@ -299,6 +309,12 @@ public class RE4Parkour : MonoBehaviour
     /// <summary>Speed of the slide in progress (m/s), and how hard it's turning (deg/s, + is right).</summary>
     public float SlideSpeed => State == Move.Sliding ? slideSpd : 0f;
     public float SlideTurn => State == Move.Sliding ? slideTurn : 0f;
+    /// <summary>
+    /// Pushing against a smooth wall on the way down (see <see cref="TryWallSlide"/>), and how fast you're going (m/s).
+    /// Not a <see cref="Move"/>: your hands stay free to shoot, and every other move can start from it.
+    /// </summary>
+    public bool WallSliding { get; private set; }
+    public float WallSlideFall { get; private set; }
     /// <summary>On your back after a drop kick.</summary>
     public bool KickLanded => State == Move.DropKicking && dkLandedAt > 0f;
     /// <summary>Shifts the view (world space): hanging from a bar, your head goes with the swing.</summary>
@@ -343,6 +359,10 @@ public class RE4Parkour : MonoBehaviour
     bool jumpedThisAir;
     Vector3 lastWallNormal;
     int wallChain;
+
+    // Wall slide
+    Vector3 wallSlideNormal;
+    float wallSlideTouch = -10f;
 
     // Vertical wall run
     Vector3 vrNormal;
@@ -497,6 +517,7 @@ public class RE4Parkour : MonoBehaviour
         bool grounded = cc.enabled && cc.isGrounded;
         float airTime = now - lastGrounded;
         moveInput = move;
+        WallSliding = false;
 
         if (grounded) { lastGrounded = now; lastGroundY = transform.position.y; wallClimbUsed = false; jumpedThisAir = false; wallChain = 0; }
         if (grounded && prevGrounded) softLanding = false;
@@ -648,6 +669,9 @@ public class RE4Parkour : MonoBehaviour
             if (now < autoGrabUntil && vy < 0f && TryGrabHold(-vrNormal, float.MinValue)) return Control.Override;
 
             if (wantClimb && TryStartWallClimb(ref vy)) return Control.NoGravity;
+
+            // Nothing to grab and nowhere to run: slide down it.
+            if (TryWallSlide(move, ref planarVel, ref vy, dt)) return Control.NoGravity;
         }
         return Control.Normal;
     }
@@ -1540,6 +1564,53 @@ public class RE4Parkour : MonoBehaviour
         planarVel = runVel - wallNormal * stick;
         return Control.NoGravity;
     }
+
+    // ------------------------------------------------------------------ wall slide
+
+    /// <summary>Falling and pushing against a smooth wall: friction holds you to a slow slide. Called every frame it lasts.</summary>
+    bool TryWallSlide(Vector2 move, ref Vector3 planarVel, ref float vy, float dt)
+    {
+        if (vy >= 0f || GameInput.Crouch || Time.time - lastGrounded < 0.1f) return false; // (not on the way down a kerb or stairs)
+        Vector3 push = Flat(transform.right * move.x + transform.forward * move.y);
+        if (push == Vector3.zero) return false;
+
+        if (FindSmoothWall(push, out Vector3 n)) { wallSlideNormal = n; wallSlideTouch = Time.time; }
+        else if (Time.time - wallSlideTouch > wallRunGrace) return false; // (a seam or a bit of trim doesn't end it)
+        if (Vector3.Dot(push, -wallSlideNormal) < 0.5f) return false;     // brushing past it, not leaning on it
+
+        vy = vy < -wallSlideSpeed ? Mathf.MoveTowards(vy, -wallSlideSpeed, wallSlideBrake * dt)
+                                  : Mathf.Max(vy + player.gravity * dt, -wallSlideSpeed);
+        Vector3 along = Vector3.ProjectOnPlane(planarVel, wallSlideNormal);
+        along.y = 0f;
+        planarVel = along * Mathf.Exp(-wallSlideDrag * dt) - wallSlideNormal * 1.5f; // just enough to stay against it
+        trauma = Mathf.Max(trauma, Mathf.InverseLerp(wallSlideSpeed, 14f, -vy) * 0.4f); // braking hard
+        WallSliding = true;
+        WallSlideFall = -vy;
+        return true;
+    }
+
+    /// <summary>A wall we're up against that way, solid and flat from shin to head and as wide as we are.</summary>
+    bool FindSmoothWall(Vector3 push, out Vector3 normal)
+    {
+        normal = Vector3.zero;
+        float reach = cc.radius + cc.skinWidth + 0.12f;
+        if (!Physics.Raycast(transform.position + Vector3.up, push, out var h, reach * 2f, Mask, QueryTriggerInteraction.Ignore)
+            || !Slidable(h)) return false;
+        Vector3 n = Flat(h.normal), side = Vector3.Cross(Vector3.up, n) * 0.18f;
+        for (int i = 0; i < 4; i++)
+        {
+            Vector3 from = transform.position + Vector3.up * (i < 2 ? 0.35f : 1.5f) + (i % 2 == 0 ? side : -side);
+            if (!Physics.Raycast(from, -n, out h, reach, Mask, QueryTriggerInteraction.Ignore)
+                || !Slidable(h) || Vector3.Dot(h.normal, n) < 0.95f) return false;
+        }
+        normal = n;
+        return true;
+    }
+
+    /// <summary>Upright and fixed in place. The boundary walls count too, as far up as there's a wall to see.</summary>
+    static bool Slidable(RaycastHit h) =>
+        Mathf.Abs(h.normal.y) < 0.2f && !IsEnemy(h.collider) && (!h.rigidbody || h.rigidbody.isKinematic)
+        && (h.point.y < RE4CityBlock.WallSeen || !h.collider.GetComponent<NoGrapple>());
 
     // ------------------------------------------------------------------ vertical wall run
 
@@ -2940,6 +3011,7 @@ public class RE4Parkour : MonoBehaviour
         lastTickDt = 0f;
         prevGrounded = true;
         State = Move.None;
+        WallSliding = false;
         hopping = false;
         launching = false;
         hookAttached = false;
