@@ -71,6 +71,7 @@ public static partial class RE4CityBlock
     public static void Build()
     {
         RE4Opening.Clear();
+        RE4Pipe.Clear();
         RE4Streets.CreateMaterials();
         road = RE4Streets.Asphalt;
         pavement = RE4Streets.Paving;
@@ -840,6 +841,7 @@ public static partial class RE4CityBlock
             Box(cx - r * 0.75f, cs + (k * 2 - 1) * r * 0.62f - 0.06f, r * 1.5f, 0.12f, 0.14f, steel, y - 0.14f, false);
             Box(cx - 0.22f + k * 0.4f, s - 0.02f, 0.04f, 0.04f, h + legs, steel, y - legs, false);                 // ladder
         }
+        RE4Pipe.AddLadder(P(cx, s, y - legs), P(cx, s, y + h), 0.4f, Vector3.forward);
         for (float yy = y - legs + 0.3f; yy < y + h; yy += 0.32f) Box(cx - 0.22f, s - 0.01f, 0.44f, 0.025f, 0.025f, steel, yy, false);
         Box(cx + r * 0.3f, cs - 0.06f, 0.12f, 0.12f, legs, dark, y - legs, false);
     }

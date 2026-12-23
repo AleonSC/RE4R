@@ -145,7 +145,7 @@ public static partial class RE4CityBlock
         Vector3 T(float k) => c + side * (k * width * 0.43f);
         foreach (float k in new[] { -1f, 1f })
         {
-            RE4Kit.Tube(T(k), F(k), 0.045f, steel, 8);
+            Bar(T(k), F(k), 0.045f, steel, 8);
             RE4Kit.Box(F(k) + Vector3.up * 0.015f, new Vector3(0.24f, 0.03f, 0.24f), Quaternion.LookRotation(side, Vector3.up), steel, 1f);
         }
         if (h < 1f) return;

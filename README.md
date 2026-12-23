@@ -21,7 +21,7 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 | LMB (knife equipped) | Knife slash (tap up to 3× for a combo) |
 | RMB (hold, knife equipped) | Knife guard / parry |
 | V (hold) | Knife guard / parry with any weapon |
-| Space | Jump / climb / vault (parkour) |
+| Space | Jump / climb / vault (parkour); hold it to grab ledges, poles and bars |
 | E (hold) | Grappling hook |
 | F | Stab a stunned (yellow) enemy in the head: instant kill / drop kick while sprinting |
 | C / Ctrl | Crouch (hold) / dodge (tap) |
@@ -235,6 +235,12 @@ Use the city's roofs, alleys, fire escapes and containers.
 - **Vault over zombies:** run at a standing zombie and press **Space** to spring off its shoulders over its head; it's knocked down behind you and you land just past it. (Space again mid-vault for a vault launch.)
 - **Slide tackle:** slide into zombies to sweep their legs: they topple over as ragdolls and get back up.
 - **Ziplines:** cables from the clock tower to the market hall, from B3 to the hall, from the warehouse to shop E4, and four on the outer ring. The posts stand to one side, so run straight at the cable. Jump at the cable to grab it; you ride it the way you're looking (faster downhill). **Space** jumps off with your speed, **C** drops.
+- **Poles and bars** (`RE4Pipe`, `RE4ParkourPipes`): scaffold poles, level bars, braces, handrails, trestle legs, billboard and gantry legs, lamp posts, floodlight masts, the crane mast and the water tank ladder can all be climbed. Jump at one holding **Space** to grab it (a prompt shows when one's in front of you).
+  - *Poles:* **W/S** climb, with **Shift** faster up and sliding down, **A/D** go round. If a deck is in the way you swing round to a clear side. At the top, or with **Space** beside a deck, you climb onto it; at the top of a swing bar's pole you go out onto the bar, and on a lamp post up onto the lamp.
+  - *Level bars:* you hang from them. **A/D** shimmy (round corners too), **W** pulls up onto what's behind, else to the next bar up, else onto a pole; **S** goes down.
+  - **Space** leaps the way you look (with A/D, to a pole on that side); **Crouch** lets go.
+  - Jumping off a wall at the blue marker, a quick press takes you to it past any poles; keep **Space** held to grab one on the way.
+  - They have no colliders, so they don't block walking, bullets or zombies. To make another tube climbable, add `RE4Pipe.Add(a, b, radius)` where it's built (`Strip.Bar` draws and registers in one go).
 - **Swing bars:** scaffold bars over the tenement gaps from shop E3 up to the market hall roof, over seven of the outer ring's side streets and on the north street's gantry. Jump at a bar to grab it, **W** pumps the swing, **Space** lets go and flings you forward and up, **C** drops.
 - **Feel:** the view widens at high speed and kicks on launches; hits, hard landings and drop kicks shake the camera.
 - **Drop kick:** **F while sprinting**. You leap feet-first; zombies you hit fly off as ragdolls and get back up where they land (unless it killed them). A flying body **bowls over the zombies it hits**: they ragdoll and fly on into the next ones, until the speed is gone (no damage, just knocked flying). Corpses and loose props get booted too. You land on your back and spring up.

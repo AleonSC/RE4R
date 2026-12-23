@@ -7,6 +7,7 @@ using UnityEngine;
 /// a site cabin, a skip, materials, cones, floodlights and a mesh fence.
 /// The original gameplay colliders (container stairs, crane mast and jib, fence) are kept as they were and
 /// only their renderers are swapped for the detailed versions, so climbing and grapple point G4 are unchanged.
+/// The mast's lattice, the scaffold and the floodlight masts can be climbed (<see cref="RE4Pipe"/>).
 /// Coordinates are the city block's plan coordinates (x east, s south of the NW corner, y up).
 /// </summary>
 public static class RE4ConstructionSite
@@ -207,7 +208,15 @@ public static class RE4ConstructionSite
         float[] cxs = { mx + t / 2, mx + mw - t / 2 }, css = { ms + t / 2, ms + mw - t / 2 };
         foreach (float cx in cxs)
             foreach (float cs in css)
+            {
                 Strut(P(cx, cs, 0.4f), P(cx, cs, mh), t, craneYellow);
+                RE4Pipe.Add(P(cx, cs, 0.4f), P(cx, cs, mh), t * 0.5f);
+            }
+        void Rung(Vector3 a, Vector3 b)
+        {
+            Strut(a, b, 0.06f, craneYellow);
+            RE4Pipe.Add(a, b, 0.03f);
+        }
         int sections = 12;
         float sh = (mh - 0.4f) / sections;
         for (int k = 0; k < sections; k++)
@@ -217,12 +226,12 @@ public static class RE4ConstructionSite
             // North and south faces (vary in x), west and east faces (vary in s)
             foreach (float cs in css)
             {
-                Strut(P(cxs[0], cs, y1), P(cxs[1], cs, y1), 0.06f, craneYellow);
+                Rung(P(cxs[0], cs, y1), P(cxs[1], cs, y1));
                 Strut(P(cxs[flip ? 0 : 1], cs, y0), P(cxs[flip ? 1 : 0], cs, y1), 0.05f, craneYellow);
             }
             foreach (float cx in cxs)
             {
-                Strut(P(cx, css[0], y1), P(cx, css[1], y1), 0.06f, craneYellow);
+                Rung(P(cx, css[0], y1), P(cx, css[1], y1));
                 Strut(P(cx, css[flip ? 0 : 1], y0), P(cx, css[flip ? 1 : 0], y1), 0.05f, craneYellow);
             }
         }
@@ -235,7 +244,7 @@ public static class RE4ConstructionSite
 
         // Slewing ring and cab
         D(mx - 0.1f, ms - 0.1f, mw + 0.2f, mw + 0.2f, 0.3f, dark, mh - 0.3f);
-        D(101.8f, 72.05f, 1.5f, 1.5f, 1.7f, craneYellow, 18.2f);
+        S(101.8f, 72.05f, 1.5f, 1.5f, 1.7f, craneYellow, 18.2f);
         D(103.29f, 72.2f, 0.02f, 1.2f, 1f, glass, 18.75f);                 // front window
         D(102f, 72.03f, 1.1f, 0.02f, 0.8f, glass, 18.9f);                  // side windows
         D(102f, 73.55f, 1.1f, 0.02f, 0.8f, glass, 18.9f);
@@ -371,7 +380,7 @@ public static class RE4ConstructionSite
 
     // ------------------------------------------------------------------ Scaffold
 
-    /// <summary>Scaffold along the frame's south face (decor): standards, ledgers, braces and boards at two lifts.</summary>
+    /// <summary>Scaffold along the frame's south face: standards, ledgers and braces to climb, boards to stand on at two lifts.</summary>
     static void Scaffold()
     {
         const float x0 = 86f, x1 = 93.8f, sIn = 78.65f, sOut = 79.4f;
@@ -381,9 +390,11 @@ public static class RE4ConstructionSite
             D(x, sOut, 0.05f, 0.05f, 5.2f, steel, 0.15f);
             D(x - 0.1f, sIn - 0.1f, 0.25f, 0.25f, 0.03f, steel, 0.15f);
             D(x - 0.1f, sOut - 0.1f, 0.25f, 0.25f, 0.03f, steel, 0.15f);
+            foreach (float s in new[] { sIn, sOut }) RE4Pipe.Add(P(x + 0.025f, s + 0.025f, 0.15f), P(x + 0.025f, s + 0.025f, 5.35f), 0.025f);
         }
         foreach (float y in new[] { 1.95f, 3.9f, 5.0f })
         {
+            foreach (float s in new[] { sIn, sOut }) RE4Pipe.Add(P(x0, s + 0.025f, y + 0.025f), P(x1 + 0.05f, s + 0.025f, y + 0.025f), 0.025f);
             D(x0, sIn, x1 - x0 + 0.05f, 0.05f, 0.05f, steel, y);
             D(x0, sOut, x1 - x0 + 0.05f, 0.05f, 0.05f, steel, y);
         }
@@ -391,6 +402,7 @@ public static class RE4ConstructionSite
         {
             for (float s = sIn + 0.05f; s < sOut - 0.1f; s += 0.24f) D(x0, s, x1 - x0, 0.22f, 0.05f, ply, y);
             D(x0, sOut + 0.05f, x1 - x0, 0.03f, 0.15f, ply, y + 0.05f);    // toe board
+            RE4Kit.Solid(x0, sIn + 0.05f, x1 - x0, sOut - sIn - 0.05f, 0.22f, y - 0.17f, ply);
         }
         for (float x = x0; x < x1 - 1f; x += 3.9f)
             Strut(P(x, sOut + 0.08f, 0.2f), P(x + 3.9f, sOut + 0.08f, 3.9f), 0.05f, steel);
@@ -521,6 +533,7 @@ public static class RE4ConstructionSite
     {
         S(x - 0.5f, s - 0.4f, 1f, 0.8f, 1f, skipMat, 0.15f);
         D(x - 0.05f, s - 0.05f, 0.1f, 0.1f, 6f, steel, 1.15f);
+        RE4Pipe.Add(P(x, s, 1.15f), P(x, s, 6.9f), 0.05f);
         Vector3 head = P(x, s, 7.1f);
         Vector3 dir = aim.normalized;
         Vector3 across = Vector3.Cross(Vector3.up, new Vector3(dir.x, 0f, dir.z).normalized);

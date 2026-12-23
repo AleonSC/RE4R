@@ -93,7 +93,17 @@ public static partial class RE4CityBlock
             alongX ? RE4Kit.Solid(x0 + u, s0 + v, lu, lv, h, y, m) : RE4Kit.Solid(x0 + v, s0 + u, lv, lu, h, y, m);
         public void Tube(float u0, float v0, float y0, float u1, float v1, float y1, float r, Material m, int sides = 6, bool caps = true) =>
             RE4Kit.Tube(At(u0, v0, y0), At(u1, v1, y1), r, m, sides, caps);
+        /// <summary>A tube to climb.</summary>
+        public void Bar(float u0, float v0, float y0, float u1, float v1, float y1, float r, Material m, int sides = 6) =>
+            RE4CityBlock.Bar(At(u0, v0, y0), At(u1, v1, y1), r, m, sides);
         public Vector3 Dir(float u, float v) => At(u, v, 0f) - At(0f, 0f, 0f);
+    }
+
+    /// <summary>A pipe or pole you can climb or hang from (<see cref="RE4Pipe"/>).</summary>
+    static void Bar(Vector3 a, Vector3 b, float r, Material m, int sides = 6)
+    {
+        RE4Kit.Tube(a, b, r, m, sides);
+        RE4Pipe.Add(a, b, r);
     }
 
     /// <summary>
@@ -126,7 +136,7 @@ public static partial class RE4CityBlock
         foreach (float u in new[] { 0.08f, len - 0.08f })
             foreach (float v in new[] { 0.05f, wide - 0.05f })
             {
-                f.Tube(u, v, foot, u, v, y - 0.06f, 0.026f, tube);
+                f.Bar(u, v, foot, u, v, y - 0.06f, 0.026f, tube);
                 f.Box(u - 0.09f, v - 0.09f, 0.18f, 0.18f, 0.015f, tube, foot);
             }
         int lifts = Mathf.Max(1, Mathf.RoundToInt((y - foot) / 2.1f));
@@ -134,11 +144,11 @@ public static partial class RE4CityBlock
         for (int k = 1; k <= lifts; k++)
         {
             float yy = foot + lift * k;
-            foreach (float v in new[] { 0.05f, wide - 0.05f }) f.Tube(-0.1f, v, yy, len + 0.1f, v, yy, 0.024f, tube);
-            foreach (float u in new[] { 0.08f, len - 0.08f }) f.Tube(u, -0.1f, yy + 0.05f, u, wide + 0.1f, yy + 0.05f, 0.024f, tube);
+            foreach (float v in new[] { 0.05f, wide - 0.05f }) f.Bar(-0.1f, v, yy, len + 0.1f, v, yy, 0.024f, tube);
+            foreach (float u in new[] { 0.08f, len - 0.08f }) f.Bar(u, -0.1f, yy + 0.05f, u, wide + 0.1f, yy + 0.05f, 0.024f, tube);
             bool flip = k % 2 == 0;
             float vv = k % 2 == 0 ? 0.05f : wide - 0.05f;
-            if (k > 1 || foot > 1f) f.Tube(flip ? 0.08f : len - 0.08f, vv, yy - lift, flip ? len - 0.08f : 0.08f, vv, yy, 0.022f, tube, 5);
+            if (k > 1 || foot > 1f) f.Bar(flip ? 0.08f : len - 0.08f, vv, yy - lift, flip ? len - 0.08f : 0.08f, vv, yy, 0.022f, tube, 5);
         }
         if (net && y - foot > 5f)
             RE4Kit.Box(f.At(len * 0.5f, wide + 0.03f, y - 1.7f), alongX ? new Vector3(len, 3f, 0.012f) : new Vector3(0.012f, 3f, len), Quaternion.identity, netting, 1f);
@@ -158,7 +168,8 @@ public static partial class RE4CityBlock
             RE4Kit.Beam(a + o - up * 0.11f, b + o - up * 0.11f, 0.06f, 0.24f, steel);
             if (!rails) continue;
             Vector3 r = side * (k * (width * 0.5f - 0.02f));
-            foreach (float h in new[] { 0.5f, 1f }) RE4Kit.Tube(a + r + Vector3.up * h, b + r + Vector3.up * h, 0.02f, tube, 6);
+            RE4Kit.Tube(a + r + Vector3.up * 0.5f, b + r + Vector3.up * 0.5f, 0.02f, tube, 6);
+            Bar(a + r + Vector3.up, b + r + Vector3.up, 0.02f, tube);
             int posts = Mathf.CeilToInt(len / 1.6f);
             for (int i = 0; i <= posts; i++) { Vector3 p = Vector3.Lerp(a, b, i / (float)posts) + r; RE4Kit.Tube(p, p + Vector3.up, 0.02f, tube, 6, false); }
         }
@@ -192,7 +203,8 @@ public static partial class RE4CityBlock
             Landing(fwd, y1);
             // Handrail on the open side of the ramp
             float rv = fwd ? v + 0.02f : v + wide - 0.02f;
-            foreach (float h in new[] { 0.5f, 1f }) f.Tube(fwd ? u0 : u1, rv, y0 + h, fwd ? u1 : u0, rv, y1 + h, 0.022f, tube);
+            f.Tube(fwd ? u0 : u1, rv, y0 + 0.5f, fwd ? u1 : u0, rv, y1 + 0.5f, 0.022f, tube);
+            f.Bar(fwd ? u0 : u1, rv, y0 + 1f, fwd ? u1 : u0, rv, y1 + 1f, 0.022f, tube);
         }
         // Standards, ledgers and braces
         float top = yTo + 1.05f;
@@ -200,17 +212,17 @@ public static partial class RE4CityBlock
             foreach (float vv in new[] { v - 0.04f, v + wide + 0.04f })
             {
                 bool outer = u < u0 - 1f || u > u1 + 1f;
-                f.Tube(u, vv, 0.02f, u, vv, outer ? yTo - 0.1f : Mathf.Min(top, yTo + (vv > v + 1f ? -0.1f : 1.05f)), 0.026f, tube);
+                f.Bar(u, vv, 0.02f, u, vv, outer ? yTo - 0.1f : Mathf.Min(top, yTo + (vv > v + 1f ? -0.1f : 1.05f)), 0.026f, tube);
                 f.Box(u - 0.1f, vv - 0.1f, 0.2f, 0.2f, 0.016f, tube, 0.02f);
             }
         for (float y = 2.2f; y < yTo - 0.3f; y += 2f)
         {
-            foreach (float vv in new[] { v - 0.04f, v + wide + 0.04f }) f.Tube(u0 - land - 0.1f, vv, y, u1 + land + 0.1f, vv, y, 0.023f, tube);
-            foreach (float u in new[] { u0 - land + 0.05f, u1 + land - 0.05f }) f.Tube(u, v - 0.14f, y + 0.05f, u, v + wide + 0.14f, y + 0.05f, 0.023f, tube);
+            foreach (float vv in new[] { v - 0.04f, v + wide + 0.04f }) f.Bar(u0 - land - 0.1f, vv, y, u1 + land + 0.1f, vv, y, 0.023f, tube);
+            foreach (float u in new[] { u0 - land + 0.05f, u1 + land - 0.05f }) f.Bar(u, v - 0.14f, y + 0.05f, u, v + wide + 0.14f, y + 0.05f, 0.023f, tube);
             if (y > 4f)
             {
-                f.Tube(u0 - land + 0.05f, v + wide + 0.06f, y - 2f, u0, v + wide + 0.06f, y, 0.02f, tube, 5);
-                f.Tube(u1, v + wide + 0.06f, y, u1 + land - 0.05f, v + wide + 0.06f, y - 2f, 0.02f, tube, 5);
+                f.Bar(u0 - land + 0.05f, v + wide + 0.06f, y - 2f, u0, v + wide + 0.06f, y, 0.02f, tube, 5);
+                f.Bar(u1, v + wide + 0.06f, y, u1 + land - 0.05f, v + wide + 0.06f, y - 2f, 0.02f, tube, 5);
             }
         }
     }
@@ -384,7 +396,7 @@ public static partial class RE4CityBlock
         foreach (float a in new[] { u - 0.03f, u + len - 0.05f }) f.Box(a, v - 0.01f, 0.08f, 0.18f, h, galv, y);
         foreach (float a in new[] { u + len * 0.2f, u + len * 0.8f })
         {
-            f.Tube(a, v + 0.08f, legsTo, a, v + 0.08f, y, 0.07f, galv, 8);
+            f.Bar(a, v + 0.08f, legsTo, a, v + 0.08f, y, 0.07f, galv, 8);
             if (y - legsTo > 3f) f.Tube(a, v + 0.08f, y - 2.4f, a + (a < u + len * 0.5f ? 1f : -1f) * len * 0.3f, v + 0.08f, y, 0.04f, galv, 6);
         }
         for (float a = u + 0.8f; a < u + len; a += (len - 1.6f) / 2f)                       // lamps over the top
@@ -734,6 +746,7 @@ public static partial class RE4CityBlock
             {
                 Vector3 p = P(xa, side, ya - 0.1f), q = P(xb, side, yb - 0.1f), up = Vector3.up * 1.15f;
                 RE4Kit.Beam(p + up, q + up, 0.09f, 0.09f, rust);
+                RE4Pipe.Add(p + up, q + up, 0.045f);
                 int n = Mathf.RoundToInt((xb - xa) / 1.1f);
                 for (int k = 0; k <= n; k++)
                 {
@@ -752,11 +765,11 @@ public static partial class RE4CityBlock
         foreach (float x in new[] { -5.4f, 6.2f })       // trestles, clear of the lanes
             foreach (float side in new[] { s + 0.1f, s + wide - 0.1f })
             {
-                RE4Kit.Tube(P(x, side + (side < s + 1f ? -0.35f : 0.35f), 0.02f), P(x, side, 5.1f), 0.08f, rust, 8);
+                Bar(P(x, side + (side < s + 1f ? -0.35f : 0.35f), 0.02f), P(x, side, 5.1f), 0.08f, rust, 8);
                 RE4Kit.Box(x - 0.25f, side + (side < s + 1f ? -0.6f : 0.1f), 0.5f, 0.5f, 0.35f, RE4Buildings.Stone, 0f, 1.5f, true, true, RE4Kit.Side.None, 0.03f);
             }
         foreach (float x in new[] { -5.4f, 6.2f })
-            for (int k = 0; k < 2; k++) RE4Kit.Tube(P(x, s - 0.1f + k * 2.1f, 1f), P(x, s + wide + 0.1f - k * 2.1f, 4.6f), 0.03f, rust, 5);
+            for (int k = 0; k < 2; k++) Bar(P(x, s - 0.1f + k * 2.1f, 1f), P(x, s + wide + 0.1f - k * 2.1f, 4.6f), 0.03f, rust, 5);
     }
 
     /// <summary>North street: a signal gantry between N2's roof and B1's. Swing onto its catwalk, run along it, swing off.</summary>
@@ -772,17 +785,18 @@ public static partial class RE4CityBlock
             foreach (float s in new[] { -3.2f, 3.2f })
             {
                 RE4Kit.Tube(P(x, s, 0f), P(x, s, 14.4f), 0.075f, tube, 8);
+                RE4Pipe.Add(P(x, s, 0.4f), P(x, s, 14.4f), 0.1f);
                 RE4Kit.Box(P(x, s, 0.2f), new Vector3(0.6f, 0.4f, 0.6f), Quaternion.identity, RE4Buildings.Stone, 1.5f, true, RE4Kit.Side.None, 0.04f);
                 RE4Kit.Solid(P(x, s, 5.5f), new Vector3(0.2f, 11f, 0.2f), Quaternion.identity, tube);
             }
             // Lattice down each side, tied to the bars' poles at both ends
-            RE4Kit.Tube(P(x, -7f, 12.7f), P(x, 7f, 13.7f), 0.045f, tube, 6);
-            RE4Kit.Tube(P(x, -3.2f, y - 0.2f), P(x, 3.2f, y - 0.2f), 0.045f, tube, 6);
+            Bar(P(x, -7f, 12.7f), P(x, 7f, 13.7f), 0.045f, tube);
+            Bar(P(x, -3.2f, y - 0.2f), P(x, 3.2f, y - 0.2f), 0.045f, tube);
             for (int k = 0; k < 4; k++) RE4Kit.Tube(P(x, -3.2f + k * 1.6f, k % 2 == 0 ? y - 0.2f : 13.2f), P(x, -1.6f + k * 1.6f, k % 2 == 0 ? 13.2f : y - 0.2f), 0.025f, tube, 5);
-            RE4Kit.Tube(P(x, -3.2f, 1f), P(x, 3.2f, 6f), 0.03f, tube, 5);
-            RE4Kit.Tube(P(x, 3.2f, 6f), P(x, -3.2f, y - 0.4f), 0.03f, tube, 5);
+            Bar(P(x, -3.2f, 1f), P(x, 3.2f, 6f), 0.03f, tube, 5);
+            Bar(P(x, 3.2f, 6f), P(x, -3.2f, y - 0.4f), 0.03f, tube, 5);
         }
-        foreach (float s in new[] { -3.2f, 0f, 3.2f }) RE4Kit.Tube(P(x0 - 0.15f, s, y - 0.2f), P(x1 + 0.15f, s, y - 0.2f), 0.06f, tube, 8);
+        foreach (float s in new[] { -3.2f, 0f, 3.2f }) Bar(P(x0 - 0.15f, s, y - 0.2f), P(x1 + 0.15f, s, y - 0.2f), 0.06f, tube, 8);
         // Dead traffic lights under it
         foreach (float x in new[] { x0 + 0.6f, x1 - 0.6f })
         {
@@ -809,14 +823,14 @@ public static partial class RE4CityBlock
             foreach (float ds in new[] { 0.1f, wide - 0.1f })
             {
                 float lean = ds < 1f ? -0.5f : 0.5f;
-                RE4Kit.Tube(P(x, s + ds + lean, 0f), P(x, s + ds, Y(x) - 0.3f), 0.09f, rust, 8);
+                Bar(P(x, s + ds + lean, 0f), P(x, s + ds, Y(x) - 0.3f), 0.09f, rust, 8);
                 RE4Kit.Box(x - 0.3f, s + ds + lean - 0.3f, 0.6f, 0.6f, 0.4f, RE4Buildings.Stone, 0f, 1.5f, true, true, RE4Kit.Side.None, 0.04f);
             }
             for (int k = 0; k < 3; k++)
             {
                 float y0 = 0.8f + k * 2.4f, w0 = 0.5f - 0.13f * k, w1 = 0.5f - 0.13f * (k + 1);
-                RE4Kit.Tube(P(x, s - w0, y0), P(x, s + wide + w1, y0 + 2.3f), 0.03f, rust, 5);
-                RE4Kit.Tube(P(x, s + wide + w0, y0), P(x, s - w1, y0 + 2.3f), 0.03f, rust, 5);
+                Bar(P(x, s - w0, y0), P(x, s + wide + w1, y0 + 2.3f), 0.03f, rust, 5);
+                Bar(P(x, s + wide + w0, y0), P(x, s - w1, y0 + 2.3f), 0.03f, rust, 5);
             }
         }
         // Valve chest across the walkway: vault it
