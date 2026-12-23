@@ -13,8 +13,8 @@ using PhysMatCombine = UnityEngine.PhysicMaterialCombine;
 /// <see cref="RE4Explosion"/> blast: smaller than a rocket, bigger than a mine bolt.
 ///
 /// Flash variant (<see cref="RE4Gun.Kind.FlashGrenade"/>): no damage. Every zombie within
-/// <see cref="FlashRadius"/> with a clear line to the flash is stunned for a few seconds and left open for a
-/// kick (fliers drop out of the sky). If you're looking at it, your screen whites out too.
+/// <see cref="FlashRadius"/> with a clear line to the flash is stunned for a few seconds and left wide
+/// open (fliers drop out of the sky). If you're looking at it, your screen whites out too.
 ///
 /// Incendiary variant (<see cref="RE4Gun.Kind.IncendiaryGrenade"/>): bursts on its first solid impact (or when
 /// the fuse runs out) and leaves a pool of fire (<see cref="RE4Fire"/>).

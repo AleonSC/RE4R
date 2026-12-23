@@ -663,22 +663,8 @@ public class RE4ClimbBody : MonoBehaviour
                     break;
                 }
                 default:
-                {
-                    // Melee kick: knee up, boot out, back down
-                    float k = s > 0f && player.Knife ? player.Knife.Kick : -1f;
-                    on = k >= 0f;
-                    if (!on) break;
-                    fwd = transform.forward;
-                    float raise = Mathf.SmoothStep(0f, 1f, k / 0.16f) - Mathf.SmoothStep(0f, 1f, (k - 0.62f) / 0.38f);
-                    float kick = Mathf.SmoothStep(0f, 1f, (k - 0.10f) / 0.20f) - Mathf.SmoothStep(0f, 1f, (k - 0.44f) / 0.26f);
-                    hip = eye - up * 0.62f + right * 0.09f + fwd * 0.05f * kick;
-                    Vector3 rest = hip - up * 0.86f, chamber = hip + fwd * 0.42f - up * 0.10f, hit = hip + fwd * 0.88f + up * 0.24f;
-                    g.pos = Vector3.Lerp(Vector3.Lerp(rest, chamber, raise), hit, kick);
-                    g.pole = up + fwd * 0.4f + right * 0.15f;
-                    g.rot = Quaternion.Slerp(Quaternion.LookRotation(fwd, up), Quaternion.LookRotation(up - fwd * 0.12f, -fwd), Mathf.Max(raise * 0.6f, kick));
-                    g.time = 0.08f;
+                    on = false;
                     break;
-                }
             }
             if (!on) { l.rig.Shown = false; continue; }
             if (!l.rig.Shown) { l.glide.pos = hip - up * 0.82f + fwd * 0.05f - moved; l.glide.rot = g.rot; }

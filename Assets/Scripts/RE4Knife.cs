@@ -10,7 +10,8 @@ using UnityEngine;
 ///   Pressing guard within <see cref="perfectWindow"/> of the hit = PERFECT parry:
 ///   brief slow-mo, cheap on durability, enemy is left wide open.
 ///   The edge gleams for exactly that long after you press; then the other hand comes up to brace the blade.
-/// - F: melee kick on an open enemy (after a headshot or perfect parry). Knocks down everyone in front.
+/// - F: on a stunned enemy (glowing yellow: after a headshot, a perfect parry...), step in and drive the knife into its head.
+///   Kills outright. Works with any weapon equipped, but not with a broken knife.
 /// - Knife breaks at 0 durability (auto-repairs after a while in this demo).
 /// </summary>
 public class RE4Knife : MonoBehaviour
@@ -32,10 +33,9 @@ public class RE4Knife : MonoBehaviour
     public float guardMoveMultiplier = 0.45f;
     public float brokenRepairTime = 10f;
 
-    [Header("Melee Kick")]
-    public int kickDamage = 4;
-    public float kickRange = 2.6f;
-    public float kickTime = 0.7f;
+    [Header("Head Stab")]
+    public float stabRange = 2.6f;
+    public float stabTime = 0.85f;
 
     public float Durability { get; private set; }
     public bool IsGuarding { get; private set; }
@@ -44,8 +44,6 @@ public class RE4Knife : MonoBehaviour
     public bool InHand => knife && knife.gameObject.activeSelf;
     /// <summary>Guard is up and freshly enough raised that a hit now would be a perfect parry.</summary>
     public bool IsPerfectNow => IsGuarding && Time.time - guardStart <= perfectWindow;
-    /// <summary>How far along the melee kick is (0-1), or -1; <see cref="RE4ClimbBody"/> moves the leg.</summary>
-    public float Kick => kicking ? Mathf.Clamp01((Time.time - kickStart) / kickTime) : -1f;
 
     /// <summary>True when the knife is the selected weapon (set by RE4WeaponSwitcher).
     /// Without a switcher it stays equipped so slashing still works.</summary>
@@ -120,6 +118,15 @@ public class RE4Knife : MonoBehaviour
     // A slash's beats, as parts of slashTime. The hit is at HitAt, in the middle of the cut.
     const float CutFrom = 0.24f, HitAt = 0.4f, CutTo = 0.52f, HoldTo = 0.64f;
 
+    // Head stab: raised by your ear, then in from the right and above. Its beats, as parts of stabTime:
+    // drawn back until ThrustAt, in at StabHitAt, twisted, coming out from PullAt, clear at ClearAt.
+    const float ThrustAt = 0.26f, StabHitAt = 0.36f, PullAt = 0.60f, ClearAt = 0.72f;
+    static readonly Pose StabRaise = Pose.Of(new Vector3(0.27f, 0.09f, 0.33f), new Vector3(-0.42f, 0.12f, 0.90f), new Vector3(-0.5f, -0.8f, 0f), new Vector3(0.6f, -0.5f, -0.1f));
+    static readonly Vector3 StabInto = new Vector3(-0.62f, -0.30f, 0.72f).normalized;
+    static readonly Pose StabIn = Pose.Of(Vector3.zero, StabInto, new Vector3(-0.5f, -0.8f, -0.35f), new Vector3(0.55f, -0.55f, -0.25f)); // (goes where the head is)
+    /// <summary>From the hand to the tip; how far past the middle of the head the tip goes; how far away you do it from.</summary>
+    const float Tip = 0.255f, StabDepth = 0.03f, StabFrom = 0.7f;
+
     const int IgnoreRaycastMask = ~(1 << 2);
 
     RE4Player player;
@@ -128,15 +135,16 @@ public class RE4Knife : MonoBehaviour
     float slashStart = -10f;
     int comboStep;
     bool slashing, slashHitDone, queuedSlash;
-    float kickStart = -10f;
-    bool kicking, kickHitDone;
+    float stabStart = -10f;
+    bool stabbing, stabSwung, stabHitDone, stabOut;
+    Vector3 stabHead; // the head being stabbed, as seen from the camera
     float brokenSince;
     string popup;
     float popupUntil;
     Color popupColor;
-    RE4Target meleeTarget;
+    RE4Target stabTarget;
     AudioSource audioSrc;
-    Sfx.Bank swishSfx, clangSfx, tingSfx, kickSfx, fleshSfx, guardSfx;
+    Sfx.Bank swishSfx, clangSfx, tingSfx, fleshSfx, thudSfx, guardSfx;
     GUIStyle popupStyle, promptStyle;
 
     void Awake()
@@ -152,8 +160,8 @@ public class RE4Knife : MonoBehaviour
         swishSfx = Sfx.Swish();
         clangSfx = Sfx.Parry(false);
         tingSfx = Sfx.Parry(true);
-        kickSfx = Sfx.Kick();
         fleshSfx = Sfx.Flesh();
+        thudSfx = Sfx.BulletFlesh();
         guardSfx = Sfx.GuardUp();
     }
 
@@ -252,28 +260,21 @@ public class RE4Knife : MonoBehaviour
             Popup("KNIFE READY", new Color(0.8f, 0.92f, 1f));
         }
 
-        // ---- Melee kick ----
-        if (!kicking) meleeTarget = FindMeleeTarget();
+        // ---- Head stab ----
+        bool parkourBusy = player.Parkour && player.Parkour.BlocksAim;
+        if (!stabbing) stabTarget = parkourBusy ? null : FindStabTarget();
         // (F while sprinting is the parkour drop kick instead)
         bool dropKick = player.Parkour && (player.Parkour.State == RE4Parkour.Move.DropKicking
                                            || GameInput.Sprint && GameInput.Move.y > 0.1f);
-        if (input && !kicking && meleeTarget && GameInput.MeleePressed && !dropKick)
+        if (input && !stabbing && stabTarget && GameInput.MeleePressed && !dropKick)
         {
-            kicking = true;
-            kickHitDone = false;
-            kickStart = now;
-            slashing = queuedSlash = false;
+            if (IsBroken) Popup("KNIFE BROKEN", new Color(1f, 0.3f, 0.3f));
+            else StartStab(now);
         }
-        if (kicking)
-        {
-            float p = (now - kickStart) / kickTime;
-            if (!kickHitDone && p >= 0.3f) DoKickHit();
-            if (p >= 1f) kicking = false;
-        }
+        if (stabbing) TickStab(now, dt);
 
         // ---- Guard ----
-        bool parkourBusy = player.Parkour && player.Parkour.BlocksAim;
-        bool wantGuard = input && GameInput.Guard && !player.BuildMode && !IsBroken && !kicking && !slashing && !player.IsQuickTurning && !parkourBusy;
+        bool wantGuard = input && GameInput.Guard && !player.BuildMode && !IsBroken && !stabbing && !slashing && !player.IsQuickTurning && !parkourBusy;
         if (wantGuard && !IsGuarding)
         {
             guardStart = now;
@@ -286,7 +287,7 @@ public class RE4Knife : MonoBehaviour
 
         // ---- Slash ----
         bool slashPressed = input && Equipped && GameInput.FirePressed && !player.IsAiming
-                            && !player.JustLockedCursor && !kicking && !IsGuarding && !IsBroken && !parkourBusy;
+                            && !player.JustLockedCursor && !stabbing && !IsGuarding && !IsBroken && !parkourBusy;
         if (slashPressed)
         {
             if (!slashing)
@@ -313,8 +314,8 @@ public class RE4Knife : MonoBehaviour
         }
 
         // ---- Tell the player controller what we're doing ----
-        player.AimBlocked = IsGuarding || slashing || kicking;
-        player.ActionLocked = kicking;
+        player.AimBlocked = IsGuarding || slashing || stabbing;
+        player.ActionLocked = stabbing;
         player.MoveMultiplier = IsGuarding ? guardMoveMultiplier : (slashing ? 0.6f : 1f);
         player.NoAimWeapon = Equipped && !AnyGunEquipped();
 
@@ -334,7 +335,7 @@ public class RE4Knife : MonoBehaviour
 
     Pose shown = Hidden, blendFrom;          // on screen now; where the current move set off from
     float blendAt = -10f, blendTime = 0.1f, parryAge = 10f, gleamUntil, side, over;
-    bool wasGuarding, wasSlashing, guardHeld, parryPerfect;
+    bool wasGuarding, guardHeld, parryPerfect;
     int snapFrame = -10;
     Vector3 swayPos;
     float bob;
@@ -351,20 +352,19 @@ public class RE4Knife : MonoBehaviour
 
     void UpdateKnifeModel(float now, float dt)
     {
-        equipBlend = Mathf.MoveTowards(equipBlend, Equipped && !kicking ? 1f : 0f, dt / 0.2f);
-        if (IsGuarding != wasGuarding && !slashing)
+        equipBlend = Mathf.MoveTowards(equipBlend, Equipped ? 1f : 0f, dt / 0.2f);
+        if (IsGuarding != wasGuarding && !slashing && !stabbing)
         {
             if (IsGuarding && !InHand) shown = Pose.Mix(Hidden, Ready, 0.8f);       // straight into the hand that drops the gun
             BlendFromHere(IsGuarding ? 0.07f : 0.2f);
         }
         wasGuarding = IsGuarding;
-        if (wasSlashing && !slashing && kicking) BlendFromHere(0.12f);
-        wasSlashing = slashing;
 
         // ---- the pose the current move asks for
         Pose rest = Pose.Mix(Hidden, Ready, Smooth(equipBlend)), pose = rest;
         float p = slashing ? Mathf.Clamp01((now - slashStart) / slashTime) : 0f;
-        if (slashing)
+        if (stabbing) pose = Stab((now - stabStart) / stabTime, rest);
+        else if (slashing)
             pose = p < HoldTo ? Cut(Slashes[comboStep], p)
                               : Pose.Mix(Cut(Slashes[comboStep], HoldTo), queuedSlash ? Slashes[(comboStep + 1) % Slashes.Length].from : rest, Smooth((p - HoldTo) / (1f - HoldTo)));
         else if (IsGuarding) pose = Guard(now, dt);
@@ -378,15 +378,15 @@ public class RE4Knife : MonoBehaviour
         Vector3 sway = Vector3.ClampMagnitude(new Vector3(-look.x, -look.y, 0f) * 0.0025f, 0.035f);
         swayPos = Vector3.Lerp(swayPos, sway, 1f - Mathf.Exp(-10f * dt));
         bob = Mathf.Lerp(bob, Mathf.Clamp01(player.MoveFactor), 1f - Mathf.Exp(-8f * dt));
-        float calm = slashing ? 0.3f : IsGuarding ? 0.5f : 1f, step = player.StridePhase;
-        pose.pos += swayPos + new Vector3(Mathf.Cos(step) * 0.006f * bob, (Mathf.Abs(Mathf.Sin(step)) * -0.008f) * bob + Mathf.Sin(now * 1.7f) * 0.0022f, 0f) * calm;
+        float calm = stabbing ? 0.15f : slashing ? 0.3f : IsGuarding ? 0.5f : 1f, step = player.StridePhase;
+        pose.pos += swayPos * (stabbing ? 0.15f : 1f) + new Vector3(Mathf.Cos(step) * 0.006f * bob, (Mathf.Abs(Mathf.Sin(step)) * -0.008f) * bob + Mathf.Sin(now * 1.7f) * 0.0022f, 0f) * calm;
         pose.rot = Quaternion.Euler(swayPos.y * -120f, swayPos.x * 160f, Mathf.Cos(step) * 1.5f * bob * calm) * pose.rot;
         parryAge += Time.timeScale == 0f ? 0f : Mathf.Lerp(dt, Time.unscaledDeltaTime, 0.6f);
         if (parryAge < ParryAnim) pose = Recoil(pose);
 
         Transform cam = player.Cam.transform;
         Viewmodel.Apply(knife, pose.pos, pose.rot, player.Cam);
-        bool show = slashing || IsGuarding || equipBlend > 0.01f || u < 1f || parryAge < ParryAnim;
+        bool show = stabbing || slashing || IsGuarding || equipBlend > 0.01f || u < 1f || parryAge < ParryAnim;
         if (knife.gameObject.activeSelf != show) knife.gameObject.SetActive(show);
 
         // ---- hands: elbows are placed as seen from the camera, whichever way the blade points
@@ -459,6 +459,32 @@ public class RE4Knife : MonoBehaviour
         return Pose.Mix(Pose.Mix(s.from, s.mid, k * 2f), Pose.Mix(s.mid, s.to, k * 2f - 1f), k);
     }
 
+    /// <summary>The head stab at time p: up, in, twisted, out again and back to <paramref name="rest"/>.</summary>
+    Pose Stab(float p, in Pose rest)
+    {
+        float k = Viewmodel.FovScale(player.Cam);
+        if (p < StabHitAt)
+        {
+            Pose raised = StabRaise;
+            raised.pos += new Vector3(0.015f, 0.025f, -0.05f) * Smooth(p / ThrustAt);   // drawn back
+            float u = Mathf.Clamp01((p - ThrustAt) / (StabHitAt - ThrustAt));
+            return Pose.Mix(raised, In(StabDepth), u * u);                              // still speeding up as it lands
+        }
+        float since = (p - StabHitAt) * stabTime, shudder = Mathf.Sin(since * 90f) * Mathf.Exp(-since * 26f) * 0.012f;
+        Pose at = In(Mathf.Lerp(StabDepth + shudder, -0.16f, Smooth((p - PullAt) / (ClearAt - PullAt))));
+        at.rot *= Quaternion.AngleAxis(38f * Smooth((p - 0.44f) / 0.12f), Vector3.forward);
+        return Pose.Mix(at, rest, Smooth((p - ClearAt) / (1f - ClearAt)));
+
+        // The tip this far past the middle of the head (no further off than an arm reaches)
+        Pose In(float depth)
+        {
+            Pose q = StabIn;
+            Vector3 hand = Vector3.ClampMagnitude(stabHead, 0.9f) + StabInto * (depth - Tip * k);
+            q.pos = new Vector3(hand.x / k, hand.y / k, hand.z);                        // (Viewmodel.Apply scales it back)
+            return q;
+        }
+    }
+
     /// <summary>The last stretch of the blade's path, brightest at the blade and gone at the tail.</summary>
     void DrawTrail(float p)
     {
@@ -518,41 +544,95 @@ public class RE4Knife : MonoBehaviour
     }
 
     readonly HashSet<RE4Target> slashDone = new HashSet<RE4Target>();
-    readonly List<RE4Target> kickTargets = new List<RE4Target>();
 
-    RE4Target FindMeleeTarget()
+    // ------------------------------------------------------------------ head stab
+
+    RE4Target FindStabTarget()
     {
         RE4Target best = null;
-        float bestD = kickRange;
+        float bestD = stabRange;
         foreach (var t in RE4Target.All)
         {
-            if (!t.CanBeMeleed) continue;
+            if (!t.CanBeStabbed) continue;
             Vector3 to = t.transform.position - player.transform.position;
             to.y = 0f;
             float d = to.magnitude;
-            if (d > bestD || Vector3.Angle(player.transform.forward, to) > 70f) continue;
+            if (d > bestD || Vector3.Angle(player.transform.forward, to) > 70f || !t.WithinReach || !FloorTo(to)) continue;
             best = t;
             bestD = d;
         }
         return best;
     }
 
-    void DoKickHit()
+    /// <summary>There is floor all the way over to it: you step in, and it could be on the next roof.</summary>
+    bool FloorTo(Vector3 to)
     {
-        kickHitDone = true;
-        Vector3 fwd = player.transform.forward;
-        kickTargets.Clear();
-        kickTargets.AddRange(RE4Target.All); // copy: a kill can change All while we iterate
-        foreach (var t in kickTargets)
-        {
-            if (!t.IsAlive) continue;
-            Vector3 to = t.transform.position - player.transform.position;
-            to.y = 0f;
-            if (to.magnitude > kickRange + 0.4f || Vector3.Angle(fwd, to) > 80f) continue;
-            t.Knockdown(to.normalized, t == meleeTarget ? kickDamage : 1);
+        float d = to.magnitude - StabFrom;
+        for (float s = 0.4f; s < d + 0.4f; s += 0.4f)
+            if (!Physics.Raycast(player.transform.position + to.normalized * Mathf.Min(s, d) + Vector3.up * 0.9f, Vector3.down, 1.9f,
+                                 IgnoreRaycastMask, QueryTriggerInteraction.Ignore)) return false;
+        return true;
+    }
+
+    void StartStab(float now)
+    {
+        if (parryAge < ParryAnim) { shown = Recoil(shown); parryAge = ParryAnim; }       // straight on from the parry
+        if (!InHand) shown = Pose.Mix(Hidden, StabRaise, 0.5f);                          // straight into the hand that drops the gun
+        stabbing = true;
+        stabSwung = stabHitDone = stabOut = false;
+        stabStart = now;
+        slashing = queuedSlash = false;
+        stabTarget.HoldOpen(stabTime * StabHitAt + 0.15f);
+        BlendFromHere(stabTime * ThrustAt * 0.7f);
+    }
+
+    /// <summary>Steps in, turns to the head and bends down to it if it's low; then the blade is in it until it's pulled out.</summary>
+    void TickStab(float now, float dt)
+    {
+        float p = (now - stabStart) / stabTime;
+        Vector3 head = stabTarget ? stabTarget.HeadPoint : Vector3.zero, to = head - player.transform.position;
+        float low = player.eyeHeight - to.y - 0.4f;
+        to.y = 0f;
+        float d = to.magnitude;
+        bool there = stabTarget && d < stabRange + 0.8f;
+        if (!stabHitDone && (!there || !stabTarget.IsAlive))
+        {   // something else got it, or it's been blown clear
+            stabbing = false;
+            player.Stoop = 0f;
+            BlendFromHere(0.2f);
+            return;
         }
-        player.AddRecoil(-3f, 0f, 0f);
-        audioSrc.PlayOneShot(kickSfx.Next());
+
+        if (!stabHitDone)
+        {
+            player.Stoop = Mathf.Clamp(low, 0f, 0.9f);
+            player.LookToward(head, 1f - Mathf.Exp(-18f * dt));
+            if (d > StabFrom + 0.02f) player.StepAt(to / d * Mathf.Min((d - StabFrom) / Mathf.Max(stabTime * (StabHitAt - p), 0.05f), 6f));
+        }
+        else if (there && p < PullAt) player.LookToward(head, 1f - Mathf.Exp(-5f * dt)); // going down with it
+        if (there && p < PullAt) stabHead = player.Cam.transform.InverseTransformPoint(head);
+
+        if (!stabSwung && p >= ThrustAt) { stabSwung = true; audioSrc.PlayOneShot(swishSfx.Next()); }
+        if (!stabHitDone && p >= StabHitAt)
+        {
+            stabHitDone = true;
+            stabTarget.StabHead(player.Cam.transform.TransformDirection(StabInto));
+            audioSrc.PlayOneShot(thudSfx.Next());
+            audioSrc.PlayOneShot(fleshSfx.Next());
+            player.AddRecoil(-2.5f, -1.5f, 0f);
+            StopAllCoroutines();
+            StartCoroutine(SlowMo(0.05f, 1f, 0f));
+        }
+        if (!stabOut && p >= PullAt)
+        {
+            stabOut = true;
+            player.Stoop = 0f;
+            audioSrc.PlayOneShot(fleshSfx.Next(), 0.5f);
+            Vector3 into = player.Cam.transform.TransformDirection(StabInto), wound = player.Cam.transform.TransformPoint(stabHead) - into * 0.09f;
+            for (int i = 0; i < 9; i++)
+                BloodDrop.Spawn(wound, Random.Range(0.010f, 0.024f), -into * Random.Range(0.5f, 2.2f) + Random.insideUnitSphere * 0.7f);
+        }
+        if (p >= 1f) stabbing = false;
     }
 
     /// <summary>Called by RE4Player when an enemy swing lands. Returns true if parried.</summary>
@@ -644,6 +724,7 @@ public class RE4Knife : MonoBehaviour
         {
             player.AimBlocked = player.ActionLocked = player.NoAimWeapon = false;
             player.MoveMultiplier = 1f;
+            player.Stoop = 0f;
         }
     }
 
@@ -682,10 +763,10 @@ public class RE4Knife : MonoBehaviour
 
         float cx = Screen.width * 0.5f, cy = Screen.height * 0.5f;
 
-        if (meleeTarget && !kicking && !player.BuildMode)
+        if (stabTarget && !stabbing && !player.BuildMode)
         {
-            GUI.color = new Color(1f, 0.9f, 0.3f);
-            GUI.Label(new Rect(cx - 150f, cy + 60f, 300f, 40f), $"[{KeyBindings.Label(GameAction.Melee)}]  KICK", promptStyle);
+            GUI.color = IsBroken ? new Color(0.65f, 0.65f, 0.65f) : new Color(1f, 0.9f, 0.3f);
+            GUI.Label(new Rect(cx - 150f, cy + 60f, 300f, 40f), IsBroken ? "KNIFE BROKEN" : $"[{KeyBindings.Label(GameAction.Melee)}]  STAB", promptStyle);
         }
 
         float remain = popupUntil - Time.unscaledTime;
