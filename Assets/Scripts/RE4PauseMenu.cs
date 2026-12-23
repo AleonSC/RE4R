@@ -28,7 +28,7 @@ public class RE4PauseMenu : MonoBehaviour
     {
         "Move forward", "Move back", "Move left", "Move right",
         "Sprint / open glider (in air)", "Jump / climb / vault", "Crouch / dodge / slide", "Dash (double-tap = quick turn)",
-        "Aim", "Fire / knife slash (knife equipped)", "Reload", "Knife guard / parry", "Melee kick", "Grappling hook",
+        "Aim / parry (knife equipped)", "Fire / knife slash (knife equipped)", "Reload", "Knife guard / parry (any weapon)", "Melee kick", "Grappling hook",
         "Pistol", "Shotgun", "Sniper rifle", "Knife", "TMP", "Bolt thrower", "Rocket launcher", "Grenade", "Flash grenade", "Incendiary grenade", "Magnum", "Semi-auto rifle",
         "Flashlight", "Open case (inventory)", "Interact / take weapon / trade", "Barricade a door or window",
     };

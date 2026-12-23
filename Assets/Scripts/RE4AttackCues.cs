@@ -79,7 +79,7 @@ public class RE4AttackCues : MonoBehaviour
 
         if (reach && (grab || knife))
         {
-            string key = KeyBindings.Label(grab ? GameAction.Crouch : GameAction.Guard);
+            string key = KeyBindings.Label(grab ? GameAction.Crouch : player.Knife.GuardAction);
             float w = 120f * s, size = key.Length <= 1 ? 25f : key.Length <= 3 ? 17f : 12f;
             Color ink = now ? new Color(0.08f, 0.05f, 0.03f, show) : new Color(1f, 1f, 1f, show);
             if (now) Label(new Rect(at.x - w * 0.5f, at.y - w * 0.5f, w, w), key, size, ink);

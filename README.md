@@ -19,7 +19,8 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 | R | Reload (bolt thrower, loaded: swap bolt / mine bolt) |
 | 1 / 2 / 3 / 5 / 6 / 7 / 8 / 9 / 0 / - / = / 4 / mouse wheel | Switch pistol / shotgun / sniper / TMP / bolt thrower / rocket launcher / grenade / flash grenade / incendiary grenade / magnum / semi-auto rifle / knife (wheel zooms while scoped) |
 | LMB (knife equipped) | Knife slash (tap up to 3× for a combo) |
-| V (hold) | Knife guard / parry (works with any weapon) |
+| RMB (hold, knife equipped) | Knife guard / parry |
+| V (hold) | Knife guard / parry with any weapon |
 | Space | Jump / climb / vault (parkour) |
 | E (hold) | Grappling hook |
 | F | Melee kick (when prompted) |
@@ -182,7 +183,7 @@ Defaults listed; every key except Esc can be rebound.
 `RE4ZombieSpawner` keeps zombies coming forever. They appear on open street-level ground 18–32 m away (behind or beside you when possible) and head straight for you.
 - Starts at 6 alive, one spawn every 3 s. Every 30 s is a new wave: +1 max alive (up to 24) and spawns 10% faster (down to one every 0.8 s).
 - **Sprinters** join from wave 2 (10% of spawns, +5% a wave, up to 35%). Gaunt, red eyes, a shriek when they spot you, then a full sprint at ~5 m/s, just under your own sprint. Only 5 HP and a quicker swing (0.6 s windup), so drop them before they close or parry the swing. Spawn one yourself with `RE4Target.CreateZombie(pos, yaw, variant, sprinter: true)`.
-- **Fliers** join from wave 3 (8% of spawns, +4% a wave, up to 25%); two also perch on the clock tower. Bat-winged, they take off with a shriek and circle ~6 m above you. When one hovers and glows **orange** it's about to dive-bomb (25 dmg). **Parry** it (V) to knock it out of the air, or **dodge/dash** late so it misses and slams into the ground, stunned and open for a kick. Any stagger in the air (headshot, shotgun) drops it too. 6 HP. Spawn one with `RE4Target.CreateZombie(pos, yaw, variant, flier: true)`.
+- **Fliers** join from wave 3 (8% of spawns, +4% a wave, up to 25%); two also perch on the clock tower. Bat-winged, they take off with a shriek and circle ~6 m above you. When one hovers and glows **orange** it's about to dive-bomb (25 dmg). **Parry** it (RMB with the knife, or V) to knock it out of the air, or **dodge/dash** late so it misses and slams into the ground, stunned and open for a kick. Any stagger in the air (headshot, shotgun) drops it too. 6 HP. Spawn one with `RE4Target.CreateZombie(pos, yaw, variant, flier: true)`.
 - Spawned bodies disappear 6 s after death and are pooled for reuse; corpses count toward the max, so the scene never holds more bodies than the slider allows. The hand-placed zombies still respawn where they started.
 - Top-right shows wave, zombies alive / max, and kills. All numbers are tunable on the spawner.
 - **Ammo drops**: any enemy has a 40% chance to drop an ammo box for a random gun you carry (colour-coded: brass pistol, red shotgun, green sniper, blue TMP, grey bolts, olive rocket — rockets are 5× rarer than the rest). Walk over it to pick it up; it blinks then vanishes after 60 s. Code: `RE4AmmoBox` (hooks `RE4Target.AnyDied`).
@@ -243,8 +244,8 @@ Use the city's roofs, alleys, fire escapes and containers.
 
 ## Knife & parry
 - **Reading a swing:** a growl and an **orange** glow as the arm goes up, a shaking hold, then a **white flash** as the arm comes at you. White = press now.
-- Hold **V** when the swing lands = **parry** (pushes you back, costs knife durability).
-- Press V during the white flash (the last **0.2 s**) = **perfect parry**: slow-mo, little durability lost, and the enemy is left wide open. The knife's edge gleams while a perfect parry would count.
+- Hold **RMB** (knife equipped) or **V** (any weapon) when the swing lands = **parry** (pushes you back, costs knife durability).
+- Press it during the white flash (the last **0.2 s**) = **perfect parry**: slow-mo, little durability lost, and the enemy is left wide open. The knife's edge gleams while a perfect parry would count.
 - **Attack markers** (`RE4AttackCues`): an orange circle over each attacker with a ring closing on it, white when it's time; a red diamond for a grab. Attackers off screen get one at the edge with an arrow; grey means the knife is broken. Turn them off in the pause menu (Controls → GAME).
 - Body shots won't interrupt a windup.
 - Open enemies (after a perfect parry or a headshot) glow yellow and show **[F] KICK**. The kick knocks down everyone in front of you.

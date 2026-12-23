@@ -6,7 +6,7 @@ using UnityEngine;
 /// RE4 Remake–style knife + melee. Put on the player camera next to the RE4Gun(s).
 /// - Equip it like a gun (key 4 / mouse wheel, via RE4WeaponSwitcher).
 /// - LMB while equipped: slash. Chain up to 3 (forehand down, backhand up, stab); each cut flows into the next.
-/// - Hold V: guard (works with any weapon equipped, like RE4R). Getting hit while guarding = parry (costs durability).
+/// - Hold RMB with the knife equipped, or V with any weapon: guard. Getting hit while guarding = parry (costs durability).
 ///   Pressing guard within <see cref="perfectWindow"/> of the hit = PERFECT parry:
 ///   brief slow-mo, cheap on durability, enemy is left wide open.
 ///   The edge gleams for exactly that long after you press; then the other hand comes up to brace the blade.
@@ -44,6 +44,10 @@ public class RE4Knife : MonoBehaviour
     public bool InHand => knife && knife.gameObject.activeSelf;
     /// <summary>Guard is up and freshly enough raised that a hit now would be a perfect parry.</summary>
     public bool IsPerfectNow => IsGuarding && Time.time - guardStart <= perfectWindow;
+    /// <summary>The knife is the weapon in use, so there is nothing to aim: the aim button guards instead.</summary>
+    bool KnifeOnly => Equipped && !AnyGunEquipped();
+    /// <summary>What to press to guard right now, for prompts.</summary>
+    public GameAction GuardAction => KnifeOnly ? GameAction.Aim : GameAction.Guard;
     /// <summary>How far along the melee kick is (0-1), or -1; <see cref="RE4ClimbBody"/> moves the leg.</summary>
     public float Kick => kicking ? Mathf.Clamp01((Time.time - kickStart) / kickTime) : -1f;
 
@@ -273,14 +277,14 @@ public class RE4Knife : MonoBehaviour
 
         // ---- Guard ----
         bool parkourBusy = player.Parkour && player.Parkour.BlocksAim;
-        bool wantGuard = input && GameInput.Guard && !player.BuildMode && !IsBroken && !kicking && !slashing && !player.IsQuickTurning && !parkourBusy;
+        bool guardKey = input && (GameInput.Guard || KnifeOnly && GameInput.Aim) && !player.BuildMode;
+        bool wantGuard = guardKey && !IsBroken && !kicking && !slashing && !player.IsQuickTurning && !parkourBusy;
         if (wantGuard && !IsGuarding)
         {
             guardStart = now;
             audioSrc.PlayOneShot(guardSfx.Next());
         }
         IsGuarding = wantGuard;
-        bool guardKey = input && GameInput.Guard && !player.BuildMode;
         if (guardKey && !guardHeld && IsBroken) Popup("KNIFE BROKEN", new Color(1f, 0.3f, 0.3f)); // say why nothing happens
         guardHeld = guardKey;
 
@@ -316,7 +320,7 @@ public class RE4Knife : MonoBehaviour
         player.AimBlocked = IsGuarding || slashing || kicking;
         player.ActionLocked = kicking;
         player.MoveMultiplier = IsGuarding ? guardMoveMultiplier : (slashing ? 0.6f : 1f);
-        player.NoAimWeapon = Equipped && !AnyGunEquipped();
+        player.NoAimWeapon = KnifeOnly;
 
         UpdateKnifeModel(now, dt);
     }
@@ -674,7 +678,7 @@ public class RE4Knife : MonoBehaviour
         }
 
         // Weapon HUD + controls help (the guns draw these when one of them is equipped)
-        if (Equipped && !AnyGunEquipped())
+        if (KnifeOnly)
         {
             RE4Hud.Weapon("Combat Knife", Mathf.CeilToInt(Durability).ToString(), "%", IsBroken);
             RE4Hud.Controls(player.InputLocked);
