@@ -86,6 +86,7 @@ public static class RE4Streets
                             new Vector3(w, h, d), m, collide);
         go.name = "Street";
         if (tile > 0f) WorldUV(go, tile);
+        if (!collide) RE4Buildings.AddDecor(go);
         return go;
     }
 
@@ -169,8 +170,9 @@ public static class RE4Streets
     public static GameObject Sidewalk(float x, float s, float w, float d, Edge gutters, Material surface = null,
                                       float tile = 2.4f)
     {
-        var go = Box(x, s, w, d, 0.15f, surface ?? Paving, 0f, true, tile);
+        var go = RE4Kit.Solid(x, s, w, d, 0.15f, 0f, surface ?? Paving);
         go.name = "Sidewalk";
+        RE4CityBlock.Floor(x, s, w, d, 0.15f, surface ?? Paving, tile);
 
         // Kerbstones: N/S run the full width, W/E fit between them so the tops never overlap.
         const float o = 0.02f;

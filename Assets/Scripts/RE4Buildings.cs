@@ -2,12 +2,8 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// Facade detail for the city block's buildings: procedural brick and plaster textures, framed windows
-/// (sills, lintels, curtains/blinds, the odd AC unit or flower box), floor bands, plinths, cornices, doors,
-/// drainpipes, roofing, shop signs and striped awnings.
-/// Mostly decor without colliders. Ledges you could grip (sills, lintels, AC units, flower boxes, floor bands,
-/// cornices) are solid from 1.8 m up, so they work as free-climb handholds (see RE4Parkour) without
-/// changing ground-level paths.
+/// The city block's buildings. This half has their materials and procedural textures (brick, render, windows, doors,
+/// signs, painted adverts); RE4Facades.cs has the geometry.
 /// Coordinates are the city block's plan coordinates (x east, s south of the NW corner).
 /// <para>
 /// Facade pieces are placed relative to a face: <c>alongX</c> faces run east–west (a north or south face at
@@ -15,11 +11,11 @@ using UnityEngine;
 /// measured along s). <c>outNeg</c> means the face looks toward −s (north) or −x (west).
 /// </para>
 /// </summary>
-public static class RE4Buildings
+public static partial class RE4Buildings
 {
     public static Texture Brick, Plaster;
-    static Material stone, plinth, roof, pipe, door, acUnit, planter, leaves, stripes;
-    static Material[] glass, litGlass, signs;
+    static Material stone, plinth, roof, pipe, door, acUnit, planter, leaves, stripes, iron, timber, flashing, infill, voussoir, voussoir2;
+    static Material[] glass, litGlass, signs, frames, blooms, shopGlass, shopLit, adverts;
     static readonly List<GameObject> decor = new List<GameObject>();
     static System.Random rng = new System.Random(42);
 
@@ -29,6 +25,9 @@ public static class RE4Buildings
 
     public static void CreateMaterials()
     {
+        finished = false;
+        faces.Clear();
+        decor.Clear();
         Brick = MakeBrick();
         Plaster = MakePlaster();
         stone = RE4Streets.Textured(RE4Streets.Concrete.mainTexture, new Color(0.98f, 0.95f, 0.88f), 0.1f);
@@ -41,6 +40,38 @@ public static class RE4Buildings
         planter = Prims.Lit(new Color(0.45f, 0.26f, 0.16f));
         leaves = Prims.Lit(new Color(0.22f, 0.4f, 0.16f));
         stripes = RE4Streets.Textured(MakeStripes(), Color.white, 0.1f);
+        iron = Prims.Lit(new Color(0.09f, 0.095f, 0.1f));
+        RE4Streets.SetGloss(iron, 0.45f);
+        timber = RE4Streets.Textured(RE4Surfaces.Planks(), new Color(0.46f, 0.36f, 0.25f), 0.3f);
+        flashing = Prims.Lit(new Color(0.42f, 0.43f, 0.43f));
+        RE4Streets.SetGloss(flashing, 0.5f);
+        infill = RE4Streets.Textured(Brick, new Color(0.62f, 0.55f, 0.48f), 0.08f);
+        voussoir = RE4Streets.Textured(RE4Streets.Concrete.mainTexture, new Color(0.62f, 0.4f, 0.31f), 0.08f);
+        voussoir2 = RE4Streets.Textured(RE4Streets.Concrete.mainTexture, new Color(0.52f, 0.32f, 0.25f), 0.08f);
+        Sfx.SetSurface(Sfx.Surface.Metal, pipe, iron, acUnit, flashing);
+        Sfx.SetSurface(Sfx.Surface.Wood, timber);
+
+        Color[] paint = { new Color(0.72f, 0.70f, 0.64f), new Color(0.12f, 0.19f, 0.16f), new Color(0.27f, 0.17f, 0.11f), new Color(0.36f, 0.41f, 0.43f), new Color(0.34f, 0.10f, 0.09f) };
+        frames = new Material[paint.Length];
+        for (int i = 0; i < paint.Length; i++) { frames[i] = Prims.Lit(paint[i]); RE4Streets.SetGloss(frames[i], 0.35f); }
+        blooms = new[] { Prims.Lit(new Color(0.6f, 0.1f, 0.12f)), Prims.Lit(new Color(0.7f, 0.5f, 0.12f)), Prims.Lit(new Color(0.6f, 0.55f, 0.6f)) };
+
+        shopGlass = new Material[2];
+        shopLit = new Material[2];
+        for (int i = 0; i < 2; i++)
+        {
+            shopGlass[i] = RE4Streets.Textured(MakeShopWindow(i, out var glow), Color.white, 0.92f);
+            shopLit[i] = new Material(shopGlass[i]);
+            shopLit[i].EnableKeyword("_EMISSION");
+            shopLit[i].SetTexture("_EmissionMap", glow);
+            RE4Surfaces.Timed(shopLit[i], "_EmissionColor", new Color(1f, 0.7f, 0.38f) * 0.9f, new Color(0.1f, 0.08f, 0.05f));
+        }
+        adverts = new[]
+        {
+            RE4Streets.Cutout(MakeAdvert(new Color(0.16f, 0.24f, 0.33f), "KESSLER", "HAULAGE", 0), Color.white),
+            RE4Streets.Cutout(MakeAdvert(new Color(0.42f, 0.12f, 0.09f), "ROSA", "BREAD DAILY", 1), Color.white),
+            RE4Streets.Cutout(MakeAdvert(new Color(0.18f, 0.28f, 0.18f), "VALE", "TONIC WATER", 2), Color.white),
+        };
 
         glass = new Material[3];
         litGlass = new Material[3];
@@ -54,23 +85,41 @@ public static class RE4Buildings
             RE4Surfaces.Timed(litGlass[i], "_EmissionColor", new Color(1f, 0.72f, 0.38f) * (i == 2 ? 0.8f : 1.15f), new Color(0.12f, 0.09f, 0.05f));
         }
 
+        // The four shops by the plaza, then the ones across the streets
+        string[] trades = { RE4Plaques.NameOf("E1"), RE4Plaques.NameOf("E2"), RE4Plaques.NameOf("E3"), RE4Plaques.NameOf("E4"),
+                            "TAILOR", "BARBER", "GROCER", "PAWNBROKER", "CAFE CORVO", "LAUNDRY" };
         Color[] signCols =
         {
             new Color(0.12f, 0.25f, 0.18f), new Color(0.45f, 0.08f, 0.08f),
             new Color(0.1f, 0.14f, 0.3f), new Color(0.12f, 0.12f, 0.12f),
+            new Color(0.2f, 0.12f, 0.22f), new Color(0.1f, 0.2f, 0.28f), new Color(0.16f, 0.24f, 0.1f),
+            new Color(0.3f, 0.2f, 0.07f), new Color(0.26f, 0.09f, 0.06f), new Color(0.12f, 0.26f, 0.27f),
         };
         signs = new Material[signCols.Length];
         for (int i = 0; i < signs.Length; i++)
         {
-            signs[i] = RE4Streets.Textured(MakeSign(signCols[i], RE4Plaques.NameOf("E" + (i + 1)), i, out var letters), Color.white, 0.4f);
+            signs[i] = RE4Streets.Textured(MakeSign(signCols[i], trades[i], i, out var letters), Color.white, 0.4f);
             signs[i].EnableKeyword("_EMISSION");
             signs[i].SetTexture("_EmissionMap", letters);
             RE4Surfaces.Timed(signs[i], "_EmissionColor", i == 3 ? new Color(0.3f, 1.2f, 0.65f) : new Color(1f, 0.75f, 0.42f) * 0.55f, Color.black);
         }
     }
 
-    /// <summary>Register a decor object for static batching in <see cref="Finish"/>.</summary>
-    internal static void AddDecor(GameObject go) => decor.Add(go);
+    internal static Material Stone => stone;
+    internal static Material RoofMat => roof;
+    internal static Material Iron => iron;
+    internal static Material Timber => timber;
+    internal static Material PipeMat => pipe;
+    internal static Material Stripes => stripes;
+    internal static Material Leaves => leaves;
+
+    /// <summary>Register an object that never moves, to be folded into the scenery in <see cref="Finish"/>.</summary>
+    internal static void AddDecor(GameObject go)
+    {
+        if (!finished) decor.Add(go);
+    }
+
+    static bool finished;
 
     /// <summary>One of the window textures (0 plain, 1 curtains, 2 blinds).</summary>
     internal static Texture WindowTexture(int i) => glass[i % glass.Length].mainTexture;
@@ -78,174 +127,23 @@ public static class RE4Buildings
     /// <summary>A wall material: the given texture tinted with the building's palette colour.</summary>
     public static Material Wall(Texture tex, Color c) => RE4Streets.Textured(tex, c, 0.08f);
 
-    /// <summary>Static-batch all facade decor (thousands of small, never-moving boxes) once the block is built.</summary>
+    /// <summary>Once the block is built: raise the walls round their openings and fold all the small fixed pieces together.</summary>
     public static void Finish()
     {
-        // Pieces too small, or lying too flat on a wall, for anyone to miss their shadow: every caster is drawn again
-        // for each light and cascade, so thousands of sills and trims would cost more than the rest of the frame.
+        RaiseWalls();
         foreach (var go in decor)
         {
             var r = go ? go.GetComponent<Renderer>() : null;
             if (!r) continue;
+            // Pieces too small, or lying too flat on a wall, for anyone to miss their shadow
             Vector3 s = r.bounds.size;
             float min = Mathf.Min(s.x, Mathf.Min(s.y, s.z)), max = Mathf.Max(s.x, Mathf.Max(s.y, s.z)), mid = s.x + s.y + s.z - min - max;
-            if (max < 0.5f || mid < 0.045f || go.name == "Facade" && min < 0.13f)
-                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            if (max < 0.5f || mid < 0.045f) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            RE4Kit.Absorb(go);
         }
-        if (decor.Count > 0) StaticBatchingUtility.Combine(decor.ToArray(), new GameObject("FacadeBatchRoot"));
         decor.Clear();
-    }
-
-    // ------------------------------------------------------------------ Placement helpers
-
-    const float HoldMinY = 1.8f;
-
-    /// <summary>Decor box on a face: along [a, a + aw], from o0 to o1 metres out from the face, height [y, y + h].</summary>
-    static GameObject F(bool alongX, float face, bool outNeg, float a, float aw, float o0, float o1,
-                        float y, float h, Material m, float tile = 0f, bool hold = false)
-    {
-        // Handholds get a collider, but only above head height so zombie pathing at street level is unchanged.
-        bool collide = hold && y >= HoldMinY;
-        GameObject go;
-        if (alongX) go = RE4Streets.Box(a, outNeg ? face - o1 : face + o0, aw, o1 - o0, h, m, y, collide, tile);
-        else go = RE4Streets.Box(outNeg ? face - o1 : face + o0, a, o1 - o0, aw, h, m, y, collide, tile);
-        go.name = "Facade";
-        decor.Add(go);
-        return go;
-    }
-
-
-    // ------------------------------------------------------------------ Facade pieces
-
-    /// <summary>Window opening: glass with frame, stone sill and lintel; now and then an AC unit or a flower box.</summary>
-    public static void Window(bool alongX, float face, bool outNeg, float a, float y, float aw = 1.4f, float h = 1.6f)
-    {
-        double r = rng.NextDouble();
-        // One window in nine is lit (picked by position, so the ledges below stay exactly as they were)
-        bool lit = Hash(Mathf.RoundToInt(a * 10f + face * 7f), Mathf.RoundToInt(y * 10f) + (outNeg ? 500 : 0) + (alongX ? 1000 : 0), 141) > 0.89f;
-        RE4Streets.Upright(F(alongX, face, outNeg, a, aw, 0f, 0.05f, y, h, (lit ? litGlass : glass)[r < 0.55 ? 0 : r < 0.8 ? 1 : 2]));
-        F(alongX, face, outNeg, a - 0.12f, aw + 0.24f, 0f, 0.16f, y - 0.1f, 0.1f, stone, 0f, true);   // sill
-        F(alongX, face, outNeg, a - 0.1f, aw + 0.2f, 0f, 0.08f, y + h, 0.12f, stone, 0f, true);       // lintel
-
-        double extra = rng.NextDouble();
-        if (extra < 0.1)                                                                     // AC unit
-            F(alongX, face, outNeg, a + aw - 0.72f, 0.62f, 0.05f, 0.5f, y + 0.05f, 0.42f, acUnit, 0f, true);
-        else if (extra < 0.18 && y > 2f)                                                     // flower box
-        {
-            F(alongX, face, outNeg, a + 0.05f, aw - 0.1f, 0.16f, 0.36f, y - 0.05f, 0.2f, planter, 0f, true);
-            F(alongX, face, outNeg, a + 0.08f, aw - 0.16f, 0.18f, 0.34f, y + 0.15f, 0.14f, leaves);
-        }
-    }
-
-    /// <summary>Row of windows across a face, one row per floor (floor f sits at 3f m), skipping [skip0, skip1].</summary>
-    public static void WindowRows(bool alongX, float face, bool outNeg, float start, float len, int floors,
-                                  int firstFloor = 0, float skip0 = 0f, float skip1 = 0f)
-    {
-        for (int f = firstFloor; f < floors; f++)
-            for (float a = start + 2f; a + 1.4f < start + len - 1f; a += 3.5f)
-            {
-                if (f == 0 && a + 1.4f > skip0 && a < skip1) continue;
-                Window(alongX, face, outNeg, a, 1f + f * 3f);
-            }
-    }
-
-    public enum Cornice { None, Thin, Full }
-
-    /// <summary>
-    /// Plinth at the foot, a stone band between floors and a cornice at the roofline, on all four faces.
-    /// N/S pieces run past the corners by their own depth so they meet the E/W ones without overlapping.
-    /// </summary>
-    public static void Trim(float x, float s, float w, float d, float h, bool hasPlinth, bool bands, Cornice cornice)
-    {
-        for (int i = 0; i < 4; i++)
-        {
-            bool alongX = i < 2, outNeg = i % 2 == 0;
-            float face = alongX ? (outNeg ? s : s + d) : (outNeg ? x : x + w);
-            float a = alongX ? x : s, len = alongX ? w : d;
-
-            if (hasPlinth) Band(alongX, face, outNeg, a, len, 0.05f, 0f, 0.7f, plinth);
-            if (bands)
-                for (int f = 1; 3f * f + 1f < h - 0.6f; f++)
-                    Band(alongX, face, outNeg, a, len, 0.06f, 3f * f + 0.25f, 0.15f, stone);
-            if (cornice == Cornice.Full)
-            {
-                Band(alongX, face, outNeg, a, len, 0.25f, h - 0.5f, 0.3f, stone);
-                Band(alongX, face, outNeg, a, len, 0.12f, h - 0.2f, 0.2f, stone);
-            }
-            else if (cornice == Cornice.Thin) Band(alongX, face, outNeg, a, len, 0.1f, h - 0.25f, 0.25f, stone);
-        }
-    }
-
-    /// <summary>Horizontal band o deep across a whole face (N/S faces overhang the corners by o).</summary>
-    static void Band(bool alongX, float face, bool outNeg, float a, float len, float o, float y, float h, Material m) =>
-        F(alongX, face, outNeg, alongX ? a - o : a, alongX ? len + 2f * o : len, 0f, o, y, h, m, 1f, true);
-
-    /// <summary>Tar-and-gravel roofing on a flat roof at height h.</summary>
-    public static void Roof(float x, float s, float w, float d, float h)
-    {
-        var go = RE4Streets.Box(x, s, w, d, 0.006f, roof, h, false, 4f);
-        go.name = "Facade";
-        decor.Add(go);
-    }
-
-    /// <summary>Panelled door with a stone surround and step, its left edge at a.</summary>
-    public static void Door(bool alongX, float face, bool outNeg, float a, float y0 = 0.15f)
-    {
-        F(alongX, face, outNeg, a - 0.15f, 1.5f, 0f, 0.08f, y0, 2.45f, stone);
-        RE4Streets.Upright(F(alongX, face, outNeg, a, 1.2f, 0f, 0.1f, y0, 2.3f, door));
-        F(alongX, face, outNeg, a - 0.2f, 1.6f, 0f, 0.4f, y0, 0.12f, stone);
-    }
-
-    /// <summary>Drainpipe from the roof's hopper head down to the pavement.</summary>
-    public static void Drainpipe(bool alongX, float face, bool outNeg, float a, float h)
-    {
-        F(alongX, face, outNeg, a, 0.12f, 0.02f, 0.14f, 0.15f, h - 0.6f, pipe);
-        F(alongX, face, outNeg, a - 0.06f, 0.24f, 0f, 0.22f, h - 0.75f, 0.28f, pipe);
-    }
-
-    /// <summary>Painted shop sign on a face.</summary>
-    public static void Sign(bool alongX, float face, bool outNeg, float a, float len, float y, int variant)
-    {
-        RE4Streets.Upright(F(alongX, face, outNeg, a, len, 0f, 0.3f, y, 0.5f, signs[variant % signs.Length]));
-    }
-
-    /// <summary>Striped shop awning (north face at s = face), with a hanging valance.</summary>
-    public static void Awning(float x, float face, float w, float depth, float y)
-    {
-        F(true, face, true, x, w, 0f, depth, y, 0.12f, stripes, 1.6f);
-        F(true, face - depth, true, x, w, 0f, 0.04f, y - 0.28f, 0.3f, stripes, 1.6f);
-    }
-
-    /// <summary>Striped stall cloth stretched over (x, s, w, d) at height y, with a scalloped edge.</summary>
-    public static void Cloth(float x, float s, float w, float d, float y)
-    {
-        void Piece(float px, float ps, float pw, float pd, float ph, float py)
-        {
-            var go = RE4Streets.Box(px, ps, pw, pd, ph, stripes, py, false, 1.6f);
-            go.name = "Facade";
-            decor.Add(go);
-        }
-        Piece(x, s, w, d, 0.03f, y);
-        for (int side = 0; side < 4; side++)
-        {
-            bool alongX = side < 2;
-            float len = alongX ? w : d;
-            int n = Mathf.Max(1, Mathf.RoundToInt(len / 0.4f));
-            for (int k = 0; k < n; k++)
-            {
-                float a = k * len / n, drop = k % 2 == 0 ? 0.26f : 0.19f;
-                if (alongX) Piece(x + a, side == 0 ? s : s + d - 0.02f, len / n, 0.02f, drop, y - drop);
-                else Piece(side == 2 ? x : x + w - 0.02f, s + a, 0.02f, len / n, drop, y - drop);
-            }
-        }
-    }
-
-    /// <summary>Corrugated roller door on a face.</summary>
-    public static void RollerDoor(bool alongX, float face, bool outNeg, float a, float len, float y, float h)
-    {
-        F(alongX, face, outNeg, a - 0.2f, len + 0.4f, 0f, 0.06f, y, h + 0.25f, pipe);
-        for (float yy = y + 0.1f; yy < y + h; yy += 0.22f)
-            F(alongX, face, outNeg, a, len, 0f, 0.09f, yy, 0.16f, acUnit);
+        finished = true;
+        RE4Kit.Finish();
     }
 
     // ------------------------------------------------------------------ Procedural textures
@@ -443,6 +341,93 @@ public static class RE4Buildings
         tex.wrapMode = TextureWrapMode.Clamp;
         letters = RE4Streets.Finish(lit, w, h);
         letters.wrapMode = TextureWrapMode.Clamp;
+        return tex;
+    }
+
+    /// <summary>
+    /// What's behind a shop window: a dim room, shelves of whatever they sold, a counter. Tiles across, so each pane can
+    /// show a different stretch. <paramref name="glow"/> is the same with a light left on.
+    /// </summary>
+    static Texture2D MakeShopWindow(int variant, out Texture2D glow)
+    {
+        const int w = 512, h = 256;
+        var px = new Color[w * h];
+        var lit = new Color[w * h];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                float u = x / (float)w, v = y / (float)h;
+                Color back = Color.Lerp(new Color(0.03f, 0.032f, 0.035f), new Color(0.085f, 0.09f, 0.095f), v);
+                float light = 0.35f + 0.55f * Mathf.Exp(-(v - 0.85f) * (v - 0.85f) * 9f);
+                Color g = back;
+                // Two shelves of boxes, jars and bottles, and a counter along the bottom
+                for (int row = 0; row < 3; row++)
+                {
+                    int y0 = row == 0 ? 0 : 58 + (row - 1) * 74;
+                    if (y >= y0 && y < y0 + 6) { g = new Color(0.10f, 0.075f, 0.05f); light *= 0.55f; }
+                    int slot = x / 16, room = 14 + (int)(34f * Hash(slot, row, 181 + variant)), wide = 9 + (int)(6f * Hash(slot, row, 182));
+                    if (y >= y0 + 6 && y < y0 + 6 + room && x % 16 < wide && Hash(slot, row, 183 + variant) > 0.22f)
+                    {
+                        float t = Hash(slot, row, 184 + variant);
+                        Color c = t < 0.3f ? new Color(0.16f, 0.08f, 0.06f) : t < 0.55f ? new Color(0.07f, 0.11f, 0.09f) : t < 0.8f ? new Color(0.17f, 0.14f, 0.09f) : new Color(0.10f, 0.11f, 0.14f);
+                        float round = 1f - Mathf.Abs((x % 16) - wide * 0.5f) / wide;
+                        bool label = y > y0 + 6 + room / 3 && y < y0 + 6 + room * 2 / 3;
+                        g = c * (0.7f + 0.6f * round) * (label ? 1.5f : 1f);
+                        light *= label ? 0.8f : 0.45f;
+                    }
+                }
+                float dirt = Fbm(u, v, 6, 5, 186 + variant);
+                float diag = Mathf.Repeat(x * 0.5f + y * 0.35f, 128f);
+                if (diag < 18f) g += new Color(0.03f, 0.034f, 0.038f) * (1f - diag / 18f);
+                g = Color.Lerp(g, new Color(0.17f, 0.165f, 0.15f), Mathf.Clamp01((dirt - 0.45f) * 1.6f) * 0.55f + Mathf.Clamp01(0.1f - v) * 2f);
+                g.a = 0.95f - 0.4f * dirt;
+                px[y * w + x] = g;
+                lit[y * w + x] = Color.white * (light * (1f - 0.5f * dirt));
+                lit[y * w + x].a = 1f;
+            }
+        var tex = RE4Streets.Finish(px, w, h, true);
+        RE4Surfaces.GlossFromAlpha(tex);
+        glow = RE4Streets.Finish(lit, w, h);
+        return tex;
+    }
+
+    /// <summary>A sign-painter's advert, half gone: alpha is where paint is left on the bricks.</summary>
+    static Texture2D MakeAdvert(Color bg, string title, string line, int seed)
+    {
+        const int w = 512, h = 320;
+        var ink = new float[w * h];
+        RE4Plaques.DrawText(title, 10, 44, w, h, (x, y) => ink[y * w + x] = 1f);
+        RE4Plaques.DrawText(line, 6, 196, w, h, (x, y) => ink[y * w + x] = 1f);
+        // Round the letters off: blur, then cut back at half
+        for (int pass = 0; pass < 2; pass++)
+        {
+            var b = new float[w * h];
+            for (int y = 3; y < h - 3; y++)
+                for (int x = 3; x < w - 3; x++)
+                {
+                    float t = 0f;
+                    for (int k = -3; k <= 3; k++) t += ink[y * w + x + k] + ink[(y + k) * w + x];
+                    b[y * w + x] = t / 14f;
+                }
+            ink = b;
+        }
+        var cream = new Color(0.80f, 0.74f, 0.60f);
+        var px = new Color[w * h];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                float u = x / (float)w, v = y / (float)h;
+                int e = Mathf.Min(Mathf.Min(x, w - 1 - x), Mathf.Min(y, h - 1 - y));
+                bool line2 = y > h * 0.44f && y < h * 0.455f && x > 60 && x < w - 60;
+                Color c = Color.Lerp(bg, cream, e > 9 && e < 17 || line2 ? 0.9f : Mathf.Clamp01((ink[y * w + x] - 0.42f) * 9f) * 0.92f);
+                c *= 0.72f + 0.36f * Fbm(u, v, 6, 5, 191 + seed);
+                float gone = 0.62f * Fbm(u, v, 5, 5, 193 + seed) + 0.38f * NoiseXY(u, v, 60, 7, 195 + seed);
+                float brick = (y % 10 < 1 || (x + (y / 10 % 2) * 20) % 40 < 1) ? 0.12f : 0f;      // paint goes first from the joints
+                c.a = Mathf.Clamp01(0.5f + (0.56f - gone - brick) * 6f);
+                px[y * w + x] = c;
+            }
+        var tex = RE4Streets.Finish(px, w, h, true);
+        tex.wrapMode = TextureWrapMode.Clamp;
         return tex;
     }
 

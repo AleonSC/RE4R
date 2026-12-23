@@ -109,28 +109,17 @@ public static class RE4ConstructionSite
     // ------------------------------------------------------------------ Helpers
 
     /// <summary>Decor box (no collider): NW corner at (x, s), w east, d south, h up from y.</summary>
-    static GameObject D(float x, float s, float w, float d, float h, Material m, float y, float tile = 0f)
-    {
-        var go = RE4Streets.Box(x, s, w, d, h, m, y, false, tile);
-        go.name = "SiteDecor";
-        RE4Buildings.AddDecor(go);
-        return go;
-    }
+    static void D(float x, float s, float w, float d, float h, Material m, float y, float tile = 0f) =>
+        RE4Kit.Box(x, s, w, d, h, m, y, tile > 0f ? tile : 1.5f, false, Mathf.Max(w, Mathf.Max(d, h)) >= 0.5f);
 
     /// <summary>Solid, visible box.</summary>
-    static GameObject S(float x, float s, float w, float d, float h, Material m, float y, float tile = 0f)
-    {
-        var go = RE4Streets.Box(x, s, w, d, h, m, y, true, tile);
-        go.name = "Site";
-        return go;
-    }
+    static void S(float x, float s, float w, float d, float h, Material m, float y, float tile = 0f) =>
+        RE4Kit.Box(x, s, w, d, h, m, y, tile > 0f ? tile : 1.5f, true);
 
     /// <summary>Invisible collider standing in for a cluster of decor.</summary>
     static void Block(float x, float s, float w, float d, float h, float y)
     {
-        var go = RE4Streets.Box(x, s, w, d, h, dark, y, true);
-        go.name = "Site";
-        go.GetComponent<Renderer>().enabled = false;
+        RE4Kit.Solid(x, s, w, d, h, y, dark).name = "Site";
     }
 
     static Vector3 P(float x, float s, float y) => RE4CityBlock.P(x, s, y);
@@ -140,26 +129,19 @@ public static class RE4ConstructionSite
     {
         Vector3 d = b - a;
         Vector3 up = Mathf.Abs(d.normalized.y) > 0.95f ? Vector3.right : Vector3.up;
-        var go = Prims.Make(PrimitiveType.Cube, null, (a + b) * 0.5f, new Vector3(t, t, d.magnitude), m, false,
-                            Quaternion.LookRotation(d, up));
-        go.name = "SiteDecor";
-        RE4Buildings.AddDecor(go);
+        RE4Kit.Box((a + b) * 0.5f, new Vector3(t, t, d.magnitude), Quaternion.LookRotation(d, up), m);
     }
 
     /// <summary>Cylinder (decor) centred at a world point, axis along <paramref name="axis"/>.</summary>
     static void Cyl(Vector3 c, float dia, float len, Vector3 axis, Material m)
     {
-        var rot = Quaternion.FromToRotation(Vector3.up, axis);
-        var go = Prims.Make(PrimitiveType.Cylinder, null, c, new Vector3(dia, len * 0.5f, dia), m, false, rot);
-        go.name = "SiteDecor";
-        RE4Buildings.AddDecor(go);
+        axis.Normalize();
+        RE4Kit.Tube(c - axis * (len * 0.5f), c + axis * (len * 0.5f), dia * 0.5f, m, dia > 0.5f ? 16 : dia > 0.12f ? 10 : 6);
     }
 
     static void Blob(Vector3 c, Vector3 size, Material m)
     {
-        var go = Prims.Make(PrimitiveType.Sphere, null, c, size, m, false);
-        go.name = "SiteDecor";
-        RE4Buildings.AddDecor(go);
+        RE4Kit.Blob(c, size, m, size.magnitude > 1.2f ? 16 : 10);
     }
 
     // ------------------------------------------------------------------ Containers

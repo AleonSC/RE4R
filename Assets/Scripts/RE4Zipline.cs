@@ -30,7 +30,10 @@ public class RE4Zipline : MonoBehaviour
 
     static Material postMat, cableMat;
 
-    /// <summary>Posts stand on the roofs at a and b (feet of the posts); the cable runs between their tops.</summary>
+    /// <summary>
+    /// The cable runs between points <paramref name="postHeight"/> above a and b on the roofs. The posts stand half a metre to one
+    /// side with an arm out to it, so you can run straight at the cable and off the far end.
+    /// </summary>
     public static RE4Zipline Create(Vector3 a, Vector3 b, float postHeight = 3.4f)
     {
         if (!postMat) { postMat = Prims.Lit(new Color(0.28f, 0.3f, 0.32f)); cableMat = Prims.Lit(new Color(0.12f, 0.12f, 0.13f)); }
@@ -39,8 +42,14 @@ public class RE4Zipline : MonoBehaviour
         z.A = a + Vector3.up * postHeight;
         z.B = b + Vector3.up * postHeight;
 
-        foreach (var foot in new[] { a, b })
+        Vector3 aside = Vector3.Cross(Vector3.up, new Vector3(b.x - a.x, 0f, b.z - a.z).normalized) * 0.55f;
+        foreach (var end in new[] { a, b })
         {
+            Vector3 foot = end + aside, top = foot + Vector3.up * postHeight;
+            Prims.Make(PrimitiveType.Cube, root.transform, top - aside * 0.45f, new Vector3(0.09f, 0.09f, aside.magnitude * 1.2f), postMat, false,
+                       Quaternion.LookRotation(aside));
+            Prims.Make(PrimitiveType.Cylinder, root.transform, foot - aside * 0.4f + Vector3.up * (postHeight - 0.24f), new Vector3(0.05f, 0.31f, 0.05f), postMat, false,
+                       Quaternion.LookRotation(aside) * Quaternion.Euler(48f, 0f, 0f));
             var post = Prims.Make(PrimitiveType.Cylinder, root.transform, foot + Vector3.up * (postHeight * 0.5f + 0.15f),
                                   new Vector3(0.14f, postHeight * 0.5f + 0.15f, 0.14f), postMat);
             post.name = "ZiplinePost";

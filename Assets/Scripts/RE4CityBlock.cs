@@ -9,7 +9,7 @@ using UnityEngine;
 ///
 /// Coordinates follow the plan: x = metres east of the block's NW corner, s = metres south of it.
 /// </summary>
-public static class RE4CityBlock
+public static partial class RE4CityBlock
 {
     /// <summary>World position of the block's north-west corner (block is centred on the world origin).</summary>
     public static readonly Vector3 Origin = new Vector3(-62.5f, 0f, 45f);
@@ -40,19 +40,32 @@ public static class RE4CityBlock
 
     static Material road, pavement, low, mid, mid2, high, tower, glass, dark, steel, crate, awning, window, water, unit, frameWood, tank;
 
-    /// <summary>Solid box: north-west corner at (x, s), w wide (east), d deep (south), h tall, starting at height y.</summary>
+    /// <summary>Box to look at, solid unless <paramref name="collide"/> is false: north-west corner at (x, s), w wide (east), d deep (south), h tall, starting at height y.</summary>
     static GameObject Box(float x, float s, float w, float d, float h, Material m, float y = 0f, bool collide = true)
     {
-        var go = Prims.Make(PrimitiveType.Cube, null, P(x + w * 0.5f, s + d * 0.5f, y + h * 0.5f),
-                            new Vector3(w, h, d), m, collide);
+        RE4Kit.Box(x, s, w, d, h, m, y, Tile(m));
+        return collide ? Solid(x, s, w, d, h, m, y) : null;
+    }
+
+    /// <summary>The same box to bump into only, for things drawn in more detail than they collide.</summary>
+    static GameObject Solid(float x, float s, float w, float d, float h, Material m, float y = 0f)
+    {
+        var go = RE4Kit.Solid(x, s, w, d, h, y, m);
         go.name = "CityBlock";
-        if (m == road) RE4Streets.WorldUV(go, 6f);          // textures at real-world scale
-        else if (m == pavement) RE4Streets.WorldUV(go, 2.4f);
-        else if (m == low || m == mid) RE4Streets.WorldUV(go, RE4Buildings.PlasterTile);
-        else if (m == mid2 || m == high || m == tower) RE4Streets.WorldUV(go, RE4Buildings.BrickTile);
-        else if (m == crate) RE4Streets.WorldUV(go, 1.2f);
-        if (!collide) RE4Buildings.AddDecor(go);            // never moves: drawn with the rest of the static decor
         return go;
+    }
+
+    /// <summary>Metres per texture repeat.</summary>
+    static float Tile(Material m) => m == road ? 6f : m == pavement ? 2.4f : m == low || m == mid ? RE4Buildings.PlasterTile
+        : m == mid2 || m == high || m == tower ? RE4Buildings.BrickTile : m == crate ? 1.2f : 1.5f;
+
+    /// <summary>A big flat floor laid in 15 m squares, so each part is lit by the street lamps nearest to it.</summary>
+    internal static void Floor(float x, float s, float w, float d, float y, Material m, float tile)
+    {
+        int nx = Mathf.CeilToInt(w / 15f), ns = Mathf.CeilToInt(d / 15f);
+        for (int i = 0; i < nx; i++)
+            for (int j = 0; j < ns; j++)
+                RE4Kit.Box(x + w * i / nx, s + d * j / ns, w / nx, d / ns, 0.02f, m, y - 0.02f, tile, false, false, ~RE4Kit.Side.Top);
     }
 
     public static void Build()
@@ -78,9 +91,12 @@ public static class RE4CityBlock
         awning = Prims.Lit(new Color(0.76f, 0.25f, 0.05f));
         window = Prims.Lit(new Color(0.18f, 0.22f, 0.27f));
         water = Prims.Lit(new Color(0.55f, 0.7f, 0.8f));
+        RoofMaterials();
+        PropMaterials();
 
         // ---- Ground: road out to the walls, raised pavement inside ----
-        Box(-WallMargin, -WallMargin, Width + 2f * WallMargin, Depth + 2f * WallMargin, 0.02f, road);
+        Solid(-WallMargin, -WallMargin, Width + 2f * WallMargin, Depth + 2f * WallMargin, 0.02f, road);
+        Floor(-WallMargin, -WallMargin, Width + 2f * WallMargin, Depth + 2f * WallMargin, 0.02f, road, Tile(road));
         RE4Streets.Sidewalk(7f, 7f, 111f, 76f, RE4Streets.Edge.All);
         BuildGroundDetail();
 
@@ -93,6 +109,9 @@ public static class RE4CityBlock
         BuildConstructionSite();
         BuildRooftopRoutes();
         BuildOuterRing();
+        BuildRooftops();
+        BuildLinks();
+        BuildStreetProps();
         BuildBoundaryWalls();
         BuildSkyline();
         BuildPuddles();
@@ -110,12 +129,11 @@ public static class RE4CityBlock
     static void BuildGroundDetail()
     {
         const float top = 0.15f, h = 0.006f;
-        RE4Streets.Box(9f, 30f, 28.5f, 36f, h, RE4Streets.Cobbles, top, false, 2f);        // plaza
-        RE4Streets.Box(82.5f, 29f, 17f, 29.75f, h, RE4Streets.Concrete, top, false, 4f);    // service yard
-        RE4Streets.Box(38f, 38f, 44f, 24f, h, RE4Streets.Concrete, top, false, 4f);         // market hall floor
-        var dirt = RE4Streets.Box(84.5f, 58.75f, 30.5f, 20.85f, h, RE4Streets.Dirt, top, false, 5f); // construction site
-        var dirtArea = dirt.GetComponent<Renderer>().bounds;
-        dirtArea.Expand(new Vector3(0f, 1f, 0f));
+        Floor(9f, 30f, 28.5f, 36f, top + h, RE4Streets.Cobbles, 2f);           // plaza
+        Floor(82.5f, 29f, 17f, 29.75f, top + h, RE4Streets.Concrete, 4f);      // service yard
+        Floor(38f, 38f, 44f, 24f, top + h, RE4Streets.Concrete, 4f);           // market hall floor
+        Floor(84.5f, 58.75f, 30.5f, 20.85f, top + h, RE4Streets.Dirt, 5f);     // construction site
+        var dirtArea = new Bounds(P(99.75f, 69.175f, top), new Vector3(30.5f, 1f, 20.85f));
         Sfx.SetSurfaceZone(dirtArea, Sfx.Surface.Gravel); // decal has no collider: footsteps check the area
 
         RE4Streets.BuildStreets(7f, 118f, 83f, StreetMargin);
@@ -163,6 +181,7 @@ public static class RE4CityBlock
     static void BuildOuterRing()
     {
         ring.Clear();
+        shopSign = 0;
         float n = RingNear, f = RingFar;
 
         // Corners (14 × 14)
@@ -182,13 +201,13 @@ public static class RE4CityBlock
         Row(Side.East, new[] { (-4f, 22f, 14f, false), (24f, 28f, 8f, true), (58f, 18f, 12f, true), (82f, 12f, 5f, false) });
 
         // Footbridges over two cross-streets between equal-height roofs (grapple across the rest)
-        Box(20f, -18f, 6f, 2f, 0.3f, steel, 10f);        // north row, 10 m roofs
-        Box(-18f, 26f, 2f, 6f, 0.3f, steel, 11f);        // west row, 11 m roofs
+        Box(19.6f, -18f, 6.8f, 2f, 0.14f, steel, 10f);   // north row, 10 m roofs
+        Box(-18f, 25.6f, 2f, 6.8f, 0.14f, steel, 11f);   // west row, 11 m roofs
 
         RingPlaques();
     }
 
-    struct RingInfo { public float x, s, w, d, h; public Side face; public bool fireEscape, interior; }
+    struct RingInfo { public float x, s, w, d, h; public Side face; public bool fireEscape, interior, shop; }
     static readonly System.Collections.Generic.List<RingInfo> ring = new System.Collections.Generic.List<RingInfo>();
 
     /// <summary>
@@ -219,7 +238,8 @@ public static class RE4CityBlock
             else if (!b.fireEscape) { d0 = 0.45f; d1 = 1.95f; }
             if (b.fireEscape) { f0 = 0f; f1 = 1f + 1.5f * Mathf.CeilToInt(b.h / 2.2f) + 0.3f; }
 
-            float spot = RE4Plaques.Spot(len, d0, d1, f0, f1);
+            float spot = b.interior ? len * 0.5f - 3.75f : b.shop ? (len > 11.5f ? 2.6f + Mathf.Min(5.2f, len - 4f) + 0.1f : -1f) : RE4Plaques.Spot(len, d0, d1, f0, f1);
+            if (b.shop && spot + 1.7f > len) spot = -1f;
             if (spot >= 0f) { RE4Plaques.Place(id, alongX, fc, outNeg, a0 + spot, y); continue; }
 
             // End wall at the start of the street face, 0.6 m in from the street corner
@@ -257,44 +277,75 @@ public static class RE4CityBlock
     static void RingBuilding(float x, float s, float w, float d, float h, Material m, Side face, bool fireEscape,
                              bool interior = false)
     {
-        if (interior) Interior(x, s, w, d, h, m, face);
-        else Box(x, s, w, d, h, m);
-        ring.Add(new RingInfo { x = x, s = s, w = w, d = d, h = h, face = face, fireEscape = fireEscape, interior = interior });
+        int id = ring.Count;
+        bool corner = Mathf.Abs(w - d) < 0.01f && w > 13.9f && w < 14.1f && (x < -RingNear || x > Width) && (s < -RingNear || s > Depth);
+        bool shop = !interior && !fireEscape && !corner;
+        if (interior) { Interior(x, s, w, d, h, m, face); RE4Buildings.Walls(x, s, w, d, h, m, id); }
+        else RE4Buildings.Body(x, s, w, d, h, m, id);
+        ring.Add(new RingInfo { x = x, s = s, w = w, d = d, h = h, face = face, fireEscape = fireEscape, interior = interior, shop = shop });
         int floors = Mathf.Max(1, Mathf.FloorToInt((h - 1f) / 3f));
-        int first = interior ? 1 : 0; // no fake windows over the front door
+        int first = interior || shop ? 1 : 0; // shop windows at street level instead
 
         // Facade: render/brick trim, roofing, a front door (solid buildings), drainpipes at the street corners
-        RE4Buildings.Trim(x, s, w, d, h, hasPlinth: !interior, bands: true, cornice: RE4Buildings.Cornice.Full);
-        if (!interior) RE4Buildings.Roof(x, s, w, d, h);
+        RE4Buildings.Trim(x, s, w, d, h, hasPlinth: true, bands: true, cornice: RE4Buildings.Cornice.Full);
+        RE4Buildings.Roof(x, s, w, d, h, true, !interior);
+        bool alongX = face == Side.North || face == Side.South;
+        bool outNeg = face == Side.North || face == Side.West;
+        float fc = face == Side.North ? s : face == Side.South ? s + d : face == Side.West ? x : x + w;
+        float back = face == Side.North ? s + d : face == Side.South ? s : face == Side.West ? x + w : x;
+        float a0 = alongX ? x : s, len = alongX ? w : d;
+        if (interior)
         {
-            bool alongX = face == Side.North || face == Side.South;
-            bool outNeg = face == Side.North || face == Side.West;
-            float fc = face == Side.North ? s : face == Side.South ? s + d : face == Side.West ? x : x + w;
-            float a0 = alongX ? x : s, len = alongX ? w : d;
-            if (!interior && !fireEscape) RE4Buildings.Door(alongX, fc, outNeg, a0 + 0.6f);
-            RE4Buildings.Drainpipe(alongX, fc, outNeg, a0 + 0.2f, h);
-            RE4Buildings.Drainpipe(alongX, fc, outNeg, a0 + len - 0.32f, h);
+            // Ways in at the front and back, and shop windows either side of the front one (the plaque goes in the gap)
+            const float doorW = 2.4f, doorH = 3f;
+            float front = a0 + len * 0.5f - doorW * 0.5f, rear = a0 + len - doorW - 1f;
+            RE4Buildings.Doorway(alongX, fc, outNeg, front, doorW, 0f, doorH, 0.2f);
+            RE4Buildings.Portal(alongX, fc, outNeg, front, doorW, doorH);
+            RE4Buildings.Doorway(alongX, back, !outNeg, rear, doorW, 0f, doorH, 0.2f);
+            RE4Buildings.Portal(alongX, back, !outNeg, rear, doorW, doorH);
+            float left = len * 0.5f - 3.95f - 1.5f, right = len - 1.5f - (len * 0.5f + 2f);
+            RE4Buildings.Shopfront(alongX, fc, outNeg, a0 + 1.5f, left, 0.15f, 2.5f);
+            RE4Buildings.Shopfront(alongX, fc, outNeg, a0 + len * 0.5f + 2f, right, 0.15f, 2.5f);
+            RE4Buildings.AwningOn(alongX, fc, outNeg, a0 + 1.35f, left + 0.3f, 1.3f, 2.72f);
+            RE4Buildings.AwningOn(alongX, fc, outNeg, a0 + len * 0.5f + 1.95f, right + 0.2f, 1.3f, 2.72f);
         }
+        else if (shop)
+        {
+            RE4Buildings.Door(alongX, fc, outNeg, a0 + 0.6f);
+            int bays = Mathf.Max(1, Mathf.FloorToInt((len - 3.4f + 1.8f) / 7f));
+            float bayW = Mathf.Min(5.2f, len - 4f);
+            for (int k = 0; k < bays; k++)
+            {
+                float a = a0 + 2.6f + k * 7f;
+                RE4Buildings.Shopfront(alongX, fc, outNeg, a, bayW, 0.15f, 2.5f);
+                RE4Buildings.AwningOn(alongX, fc, outNeg, a - 0.1f, bayW + 0.2f, 1.3f, 2.72f);
+            }
+            RE4Buildings.Sign(alongX, fc, outNeg, a0 + 2.6f, Mathf.Min(10f, len - 3.6f), 3.2f, 4 + shopSign++);
+        }
+        else if (!fireEscape) RE4Buildings.Door(alongX, fc, outNeg, a0 + 0.6f);
+        RE4Buildings.Drainpipe(alongX, fc, outNeg, a0 + 0.2f, h);
+        RE4Buildings.Drainpipe(alongX, fc, outNeg, a0 + len - 0.32f, h);
+        RE4Buildings.Drainpipe(alongX, back, !outNeg, a0 + 0.5f, h);
 
         // Pavement + windows on the street face
         switch (face)
         {
-            case Side.North:
-                RE4Streets.Sidewalk(x, s - 2f, w, 2f, RE4Streets.Edge.N);
-                Windows(x, w, s, north: true, floors: floors, firstFloor: first);
-                break;
-            case Side.South:
-                RE4Streets.Sidewalk(x, s + d, w, 2f, RE4Streets.Edge.S);
-                Windows(x, w, s + d, north: false, floors: floors, firstFloor: first);
-                break;
-            case Side.West:
-                RE4Streets.Sidewalk(x - 2f, s, 2f, d, RE4Streets.Edge.W);
-                WindowsEW(s, d, x, west: true, floors: floors, firstFloor: first);
-                break;
-            case Side.East:
-                RE4Streets.Sidewalk(x + w, s, 2f, d, RE4Streets.Edge.E);
-                WindowsEW(s, d, x + w, west: false, floors: floors, firstFloor: first);
-                break;
+            case Side.North: RE4Streets.Sidewalk(x, s - 2f, w, 2f, RE4Streets.Edge.N); break;
+            case Side.South: RE4Streets.Sidewalk(x, s + d, w, 2f, RE4Streets.Edge.S); break;
+            case Side.West: RE4Streets.Sidewalk(x - 2f, s, 2f, d, RE4Streets.Edge.W); break;
+            case Side.East: RE4Streets.Sidewalk(x + w, s, 2f, d, RE4Streets.Edge.E); break;
+        }
+        RE4Buildings.WindowRows(alongX, fc, outNeg, a0, len, floors, first, balconies: fireEscape ? 0f : 0.22f);
+
+        // The other three sides: windows (some long since bricked up), and the odd painted advert
+        RE4Buildings.BackWindows(alongX, back, !outNeg, a0, len, h);
+        float b0 = alongX ? s : x, dep = alongX ? d : w;
+        for (int end = 0; end < 2; end++)
+        {
+            float at = end == 0 ? a0 : a0 + len;
+            bool advert = h >= 10f && (id + end) % 3 == 0;
+            if (advert) RE4Buildings.Advert(!alongX, at, end == 0, b0 + 2.4f, 8.8f, Mathf.Min(4.4f, h - 6.6f), 5.5f, id / 3);
+            RE4Buildings.BackWindows(!alongX, at, end == 0, b0, dep, h, advert ? b0 + 0.1f : 0f, advert ? b0 + dep : 0f);
         }
 
         // Rooftop clutter: AC unit, vent, and a water tank on the taller ones
@@ -304,10 +355,10 @@ public static class RE4CityBlock
         // Parapet on the street edge
         switch (face)
         {
-            case Side.North: Box(x, s - 0.01f, w, 0.3f, 0.6f, m, h); break;
-            case Side.South: Box(x, s + d - 0.29f, w, 0.3f, 0.6f, m, h); break;
-            case Side.West: Box(x - 0.01f, s, 0.3f, d, 0.6f, m, h); break;
-            case Side.East: Box(x + w - 0.29f, s, 0.3f, d, 0.6f, m, h); break;
+            case Side.North: Parapet(x, s - 0.01f, w, 0.3f, m, h); break;
+            case Side.South: Parapet(x, s + d - 0.29f, w, 0.3f, m, h); break;
+            case Side.West: Parapet(x - 0.01f, s, 0.3f, d, m, h); break;
+            case Side.East: Parapet(x + w - 0.29f, s, 0.3f, d, m, h); break;
         }
 
         if (!fireEscape) return;
@@ -327,9 +378,38 @@ public static class RE4CityBlock
         }
     }
 
-    /// <summary>Decorative window grid on an east or west facade (no colliders).</summary>
-    static void WindowsEW(float s, float d, float faceX, bool west, int floors, int firstFloor = 0) =>
-        RE4Buildings.WindowRows(false, faceX, west, s, d, floors, firstFloor);
+    static int shopSign;
+
+    /// <summary>Where a link leaves over a parapet, the wall is broken open: middle of the gap and half its width.</summary>
+    static readonly (float x, float s, float r)[] Openings =
+    {
+        (-18f, -10f, 2f), (142f, -10f, 0.9f), (43f, -10f, 1.9f),           // NW – W1, NE – E1, N2 – the signal gantry
+        (-10f, 69.35f, 1.15f), (135f, 40.85f, 1.05f), (-19f, 100f, 2.2f),  // W3 – broken bridge, E2 – pipe bridge, SW – W4
+    };
+
+    /// <summary>Low wall along a roof edge with a stone coping.</summary>
+    static void Parapet(float x, float s, float w, float d, Material m, float y)
+    {
+        bool alongX = w > d;
+        float a = alongX ? x : s, end = a + (alongX ? w : d), across = (alongX ? s + d * 0.5f : x + w * 0.5f);
+        foreach (var o in Openings)
+        {
+            float at = alongX ? o.x : o.s;
+            if (Mathf.Abs((alongX ? o.s : o.x) - across) > 0.4f || at < a || at > end) continue;
+            if (alongX) { Parapet(x, s, at - o.r - x, d, m, y); Parapet(at + o.r, s, end - at - o.r, d, m, y); }
+            else { Parapet(x, s, w, at - o.r - s, m, y); Parapet(x, at + o.r, w, end - at - o.r, m, y); }
+            return;
+        }
+        Solid(x, s, w, d, 0.6f, m, y);
+        RE4Kit.Box(x, s, w, d, 0.54f, m, y, Tile(m));
+        const float lip = 0.05f;
+        int n = Mathf.CeilToInt((end - a) / 1.2f);       // one stone at a time
+        for (int i = 0; i < n; i++)
+        {
+            if (alongX) RE4Kit.Box(x + w * i / n + 0.004f, s - lip, w / n - 0.008f, d + 2f * lip, 0.08f, RE4Buildings.Stone, y + 0.53f, 1.5f, false, true, RE4Kit.Side.None, 0.015f);
+            else RE4Kit.Box(x - lip, s + d * i / n + 0.004f, w + 2f * lip, d / n - 0.008f, 0.08f, RE4Buildings.Stone, y + 0.53f, 1.5f, false, true, RE4Kit.Side.None, 0.015f);
+        }
+    }
 
     // ------------------------------------------------------------------ Interiors
 
@@ -352,26 +432,37 @@ public static class RE4CityBlock
         GameObject L(float a, float c, float la, float lc, float hh, Material mat, float y = 0f, bool collide = true) =>
             alongX ? Box(x + a, face == Side.South ? s + c : s + d - c - lc, la, lc, hh, mat, y, collide)
                    : Box(face == Side.East ? x + c : x + w - c - lc, s + a, lc, la, hh, mat, y, collide);
-        // Decor rail piece: no collider, batched
-        GameObject Box2(float a, float c, float la, float lc, float hh, float y) => L(a, c, la, lc, hh, dark, y, false);
+        void Hard(float a, float c, float la, float lc, float hh, Material mat, float y = 0f)      // solid, unseen
+        {
+            if (alongX) Solid(x + a, face == Side.South ? s + c : s + d - c - lc, la, lc, hh, mat, y);
+            else Solid(face == Side.East ? x + c : x + w - c - lc, s + a, lc, la, hh, mat, y);
+        }
         // Local point → world
         Vector3 LP(float a, float c, float y) => alongX
             ? P(x + a, face == Side.South ? s + c : s + d - c, y)
             : P(face == Side.East ? x + c : x + w - c, s + a, y);
 
-        // A wall along the street axis at depth c, with a door between a0 and a0 + doorW.
-        void DoorWall(float c, float a0)
+        // A wall along the street axis at depth c, with a door between a0 and a0 + doorW. The outer half of its
+        // thickness is drawn with the rest of the facade (RE4Buildings.Walls); this is the inner half, from cv.
+        const float half = 0.2f;
+        void DoorWall(float c, float cv, float a0)
         {
-            L(0f, c, a0, t, h, m);
-            L(a0 + doorW, c, len - a0 - doorW, t, h, m);
-            L(a0, c, doorW, t, h - doorH, m, doorH);
+            Hard(0f, c, a0, t, h, m);
+            Hard(a0 + doorW, c, len - a0 - doorW, t, h, m);
+            Hard(a0, c, doorW, t, h - doorH, m, doorH);
+            L(half, cv, a0 - half, t - half, h, m, 0f, false);
+            L(a0 + doorW, cv, len - a0 - doorW - half, t - half, h, m, 0f, false);
+            L(a0, cv, doorW, t - half, h - doorH, m, doorH, false);
         }
 
         // Shell
-        DoorWall(dep - t, len * 0.5f - doorW * 0.5f);   // front, onto the street
-        DoorWall(0f, len - doorW - 1f);                 // back, onto the alley
-        L(0f, t, t, dep - 2f * t, h, m);                // ends
-        L(len - t, t, t, dep - 2f * t, h, m);
+        DoorWall(dep - t, dep - t, len * 0.5f - doorW * 0.5f);   // front, onto the street
+        DoorWall(0f, half, len - doorW - 1f);                    // back, onto the alley
+        foreach (float end in new[] { 0f, len - t })             // ends
+        {
+            Hard(end, t, t, dep - 2f * t, h, m);
+            L(end == 0f ? half : end, t, t - half, dep - 2f * t, h, m, 0f, false);
+        }
         L(t, t, len - 2f * t, dep - 2f * t, floor0, pavement); // ground floor
 
         // Storeys: n levels above the ground, the last being the roof.
@@ -385,29 +476,33 @@ public static class RE4CityBlock
             var (a0, a1) = Bay(k);
 
             // Slab at yTop with a stairwell hole over this storey's ramp (the roof hatch when k == n)
-            L(t, t + rampW, len - 2f * t, dep - 2f * t - rampW, slab, k == n ? m : pavement, yTop - slab);
-            L(t, t, a0 - t, rampW, slab, k == n ? m : pavement, yTop - slab);
-            L(a1, t, len - t - a1, rampW, slab, k == n ? m : pavement, yTop - slab);
+            Material deck = k == n ? RE4Buildings.RoofMat : pavement;
+            L(t, t + rampW, len - 2f * t, dep - 2f * t - rampW, slab, deck, yTop - slab);
+            L(t, t, a0 - t, rampW, slab, deck, yTop - slab);
+            L(a1, t, len - t - a1, rampW, slab, deck, yTop - slab);
 
             // Ramp up the back wall
             Vector3 bot = LP(a0, t + rampW * 0.5f, yBot), top = LP(a1, t + rampW * 0.5f, yTop);
             Vector3 dir = top - bot;
             var rot = Quaternion.LookRotation(dir.normalized, Vector3.up);
-            Prims.Make(PrimitiveType.Cube, null, (bot + top) * 0.5f - Vector3.up * 0.15f,
-                       new Vector3(rampW, 0.3f, dir.magnitude), steel, true, rot).name = "CityBlock";
+            Vector3 mid = (bot + top) * 0.5f - Vector3.up * 0.15f, plate = new Vector3(rampW, 0.3f, dir.magnitude);
+            RE4Kit.Solid(mid, plate, rot, steel).name = "CityBlock";
+            RE4Kit.Box(mid, plate, rot, steel);
+            for (float r = 0.3f; r < dir.magnitude - 0.1f; r += 0.36f)                 // treads
+                RE4Kit.Box(bot + dir.normalized * r + rot * Vector3.up * 0.008f, new Vector3(rampW - 0.14f, 0.016f, 0.05f), rot, dark, 1.5f, false);
 
             // Handrail on the ramp's open side (decor), and a guard rail round the hole it rises through
             Vector3 side = (LP(0f, 1f, 0f) - LP(0f, 0f, 0f)) * (rampW * 0.5f - 0.05f);
-            Rail(Prims.Make(PrimitiveType.Cube, null, (bot + top) * 0.5f + side + Vector3.up * 0.95f,
-                            new Vector3(0.05f, 0.05f, dir.magnitude), dark, false, rot));
+            RE4Kit.Tube(bot + side + Vector3.up * 0.95f, top + side + Vector3.up * 0.95f, 0.025f, dark, 6);
             foreach (var p in new[] { bot, top, (bot + top) * 0.5f })
-                Rail(Prims.Make(PrimitiveType.Cube, null, p + side + Vector3.up * 0.475f,
-                                new Vector3(0.04f, 0.95f, 0.04f), dark, false));
+                RE4Kit.Tube(p + side, p + side + Vector3.up * 0.95f, 0.02f, dark, 6, false);
             for (float ra = a0; ra <= a1 + 0.01f; ra += (a1 - a0) / 4f)
-                Rail(Prims.Make(PrimitiveType.Cube, null, LP(ra, t + rampW - 0.03f, yTop + 0.5f),
-                                new Vector3(0.04f, 1f, 0.04f), dark, false));
-            Rail(Box2(a0, t + rampW - 0.05f, a1 - a0, 0.05f, 0.05f, yTop + 1f));
-            Rail(Box2(a0 - 0.05f, t, 0.05f, rampW, 0.05f, yTop + 1f));
+                RE4Kit.Tube(LP(ra, t + rampW - 0.03f, yTop), LP(ra, t + rampW - 0.03f, yTop + 1f), 0.02f, dark, 6, false);
+            foreach (float ry in new[] { 0.5f, 1f })
+            {
+                RE4Kit.Tube(LP(a0 - 0.03f, t + rampW - 0.03f, yTop + ry), LP(a1, t + rampW - 0.03f, yTop + ry), 0.022f, dark, 6);
+                RE4Kit.Tube(LP(a0 - 0.03f, t, yTop + ry), LP(a0 - 0.03f, t + rampW, yTop + ry), 0.022f, dark, 6);
+            }
         }
 
         // Finishes, lights and furniture for each storey
@@ -438,13 +533,6 @@ public static class RE4CityBlock
         z.aggroRange = 10f;
     }
 
-    /// <summary>Register a non-colliding interior piece for static batching.</summary>
-    static void Rail(GameObject go)
-    {
-        go.name = "InteriorDecor";
-        RE4Buildings.AddDecor(go);
-    }
-
     // ------------------------------------------------------------------ Boundary walls
 
     /// <summary>Quarantine wall: how much of the 50 m barrier you can see.</summary>
@@ -462,24 +550,24 @@ public static class RE4CityBlock
         float m = WallMargin, t = WallThickness, h = WallHeight, W = Width + 2f * m, D = Depth + 2f * m;
         var barrier = new[]
         {
-            Box(-m - t, -m - t, t, D + 2f * t, h, concrete),         // west
-            Box(Width + m, -m - t, t, D + 2f * t, h, concrete),      // east
-            Box(-m, -m - t, W, t, h, concrete),                      // north
-            Box(-m, Depth + m, W, t, h, concrete),                   // south
+            Solid(-m - t, -m - t, t, D + 2f * t, h, concrete),       // west
+            Solid(Width + m, -m - t, t, D + 2f * t, h, concrete),    // east
+            Solid(-m, -m - t, W, t, h, concrete),                    // north
+            Solid(-m, Depth + m, W, t, h, concrete),                 // south
         };
         foreach (var w in barrier)
         {
-            w.GetComponent<Renderer>().enabled = false;
             w.name = "BoundaryWall";
             w.AddComponent<NoGrapple>();
         }
 
-        GameObject Look(float x, float s, float w, float d, float hh, Material mat, float y)
+        void Look(float x, float s, float w, float d, float hh, Material mat, float y)
         {
-            var go = RE4Streets.Box(x, s, w, d, hh, mat, y, false, 4f);
-            go.name = "Quarantine wall";
-            RE4Buildings.AddDecor(go);
-            return go;
+            // In lengths of 16 m or so, each lit by the lamps nearest it
+            int n = Mathf.CeilToInt(Mathf.Max(w, d) / 16f);
+            for (int i = 0; i < n; i++)
+                if (w > d) RE4Kit.Box(x + w * i / n, s, w / n, d, hh, mat, y, 4f, false, true, RE4Kit.Side.East | RE4Kit.Side.West);
+                else RE4Kit.Box(x, s + d * i / n, w, d / n, hh, mat, y, 4f, false, true, RE4Kit.Side.North | RE4Kit.Side.South);
         }
         for (int side = 0; side < 4; side++)
         {
@@ -490,7 +578,8 @@ public static class RE4CityBlock
             void Piece(float a, float la, float o0, float o1, float y, float hh, Material mat)
             {
                 float lo = Mathf.Min(inner + sign * o0, inner + sign * o1), dep = Mathf.Abs(o1 - o0);
-                if (alongX) Look(-m + a, lo, la, dep, hh, mat, y);
+                if (la < 2f) RE4Kit.Box(alongX ? -m + a : lo, alongX ? lo : -m + a, alongX ? la : dep, alongX ? dep : la, hh, mat, y, 4f);
+                else if (alongX) Look(-m + a, lo, la, dep, hh, mat, y);
                 else Look(lo, -m + a, dep, la, hh, mat, y);
             }
             Piece(-t, len + 2f * t, 0f, t, 0f, WallSeen, concrete);
@@ -606,7 +695,7 @@ public static class RE4CityBlock
 
     static void BuildTower()
     {
-        Box(10f, 10f, 15f, 15f, 23.4f, tower);
+        RE4Buildings.Body(10f, 10f, 15f, 15f, 23.4f, tower, 0);
         // Low lip round the roof: the sniper perch. Grapple G1 targets it.
         Box(10f, 10f, 15f, 0.4f, 0.6f, tower, 23.4f);
         Box(10f, 24.6f, 15f, 0.4f, 0.6f, tower, 23.4f);
@@ -614,7 +703,7 @@ public static class RE4CityBlock
         Box(24.6f, 10.4f, 0.4f, 14.2f, 0.6f, tower, 23.4f);
         // Facade: brick with a heavy cornice under the lip, tall windows, a door on the plaza side
         RE4Buildings.Trim(10f, 10f, 15f, 15f, 23.4f, hasPlinth: true, bands: false, cornice: RE4Buildings.Cornice.Full);
-        RE4Buildings.Roof(10.4f, 10.4f, 14.2f, 14.2f, 23.4f);
+        RE4Buildings.Roof(10.4f, 10.4f, 14.2f, 14.2f, 23.4f, false);
         foreach (float y in new[] { 5f, 10f })
         {
             RE4Buildings.Window(true, 10f, true, 16.8f, y, 1.4f, 2.6f);     // north
@@ -649,10 +738,12 @@ public static class RE4CityBlock
         float[] ws = { 22.5f, 22.5f, 16.5f };
         for (int i = 0; i < 3; i++)
         {
-            Box(xs[i], 10f, ws[i], 18.75f, 12f, high);
+            RE4Buildings.Body(xs[i], 10f, ws[i], 18.75f, 12f, high, i == 1 ? 1 : 3 + 5 * i);
             float door = xs[i] + ws[i] * 0.5f - 0.6f;
-            Windows(xs[i], ws[i], 10f, north: true, floors: 4);
-            Windows(xs[i], ws[i], 28.75f, north: false, floors: 4, skip0: door - 0.4f, skip1: door + 1.6f);
+            RE4Buildings.WindowRows(true, 10f, true, xs[i], ws[i], 4, balconies: i == 1 ? 0f : 0.3f);
+            RE4Buildings.WindowRows(true, 28.75f, false, xs[i], ws[i], 4, 0, door - 0.4f, door + 1.6f, balconies: 0.25f);
+            if (i > 0) RE4Buildings.BackWindows(false, xs[i], true, 10f, 18.75f, 12f);
+            if (i < 2) RE4Buildings.BackWindows(false, xs[i] + ws[i], false, 10f, 18.75f, 12f);
             RE4Buildings.Trim(xs[i], 10f, ws[i], 18.75f, 12f, hasPlinth: true, bands: true, cornice: RE4Buildings.Cornice.Thin);
             RE4Buildings.Roof(xs[i], 10f, ws[i], 18.75f, 12f);
             RE4Buildings.Door(true, 28.75f, false, door);
@@ -681,7 +772,7 @@ public static class RE4CityBlock
     /// </summary>
     static void WaterTank(float x, float s, float size, float h, float y, float legs)
     {
-        Box(x, s, size, size, h, tank, y).GetComponent<Renderer>().enabled = false;
+        Solid(x, s, size, size, h, tank, y);
         float cx = x + size * 0.5f, cs = s + size * 0.5f, r = size * 0.5f;
         GameObject Round(float yy, float d, float hh, Material m)
         {
@@ -740,6 +831,9 @@ public static class RE4CityBlock
         return barrel;
     }
 
+    static Material copper;
+    static Material Copper => copper ? copper : copper = Prims.Lit(new Color(0.72f, 0.42f, 0.22f));
+
     /// <summary>
     /// 2 x 1.5 m rooftop AC condenser at (x, s) on a roof at height y. Same 1.2 m collider as before (hidden,
     /// still cover); drawn as a cabinet on steel skids with finned coil sides, a spinning top fan behind a grille,
@@ -748,7 +842,7 @@ public static class RE4CityBlock
     static void AcUnit(float x, float s, float y)
     {
         const float W = 2f, D = 1.5f, H = 1.2f;
-        Box(x, s, W, D, H, unit, y).GetComponent<Renderer>().enabled = false;
+        Solid(x, s, W, D, H, unit, y);
 
         // Skids and cabinet
         Box(x + 0.05f, s + 0.15f, W - 0.1f, 0.12f, 0.12f, steel, y, false);
@@ -774,7 +868,7 @@ public static class RE4CityBlock
 
         // Fan: dark well in the lid, guard ring + bars, spinning blades
         var c = P(x + W * 0.5f, s + D * 0.5f, y + H);
-        Prims.Make(PrimitiveType.Cylinder, null, c + Vector3.up * 0.003f, new Vector3(1.15f, 0.003f, 1.15f), dark, false).name = "CityBlock";
+        RE4Kit.Tube(c, c + Vector3.up * 0.006f, 0.575f, dark, 20, true, false);
         var fan = new GameObject("CityBlock").transform;
         fan.position = c + Vector3.up * 0.03f;
         for (int k = 0; k < 3; k++)
@@ -785,19 +879,16 @@ public static class RE4CityBlock
         for (int k = 0; k < 24; k++)
         {
             var rot = Quaternion.Euler(0f, k * 15f, 0f);
-            Prims.Make(PrimitiveType.Cube, null, c + Vector3.up * 0.07f + rot * (Vector3.forward * 0.58f),
-                       new Vector3(0.16f, 0.025f, 0.025f), steel, false, rot).name = "CityBlock";
+            RE4Kit.Box(c + Vector3.up * 0.07f + rot * (Vector3.forward * 0.58f), new Vector3(0.16f, 0.025f, 0.025f), rot, steel, 1f, false);
         }
         for (int k = 0; k < 2; k++)
-            Prims.Make(PrimitiveType.Cube, null, c + Vector3.up * 0.08f, new Vector3(1.16f, 0.02f, 0.025f), steel, false,
-                       Quaternion.Euler(0f, 45f + k * 90f, 0f)).name = "CityBlock";
+            RE4Kit.Box(c + Vector3.up * 0.08f, new Vector3(1.16f, 0.02f, 0.025f), Quaternion.Euler(0f, 45f + k * 90f, 0f), steel, 1f, false);
 
         // Refrigerant lines out of the access end, down into the roof
-        var copper = Prims.Lit(new Color(0.72f, 0.42f, 0.22f));
         foreach (float o in new[] { 0.55f, 0.7f })
         {
-            Box(x - 0.35f, s + o, 0.33f, 0.05f, 0.05f, copper, y + 0.4f, false);
-            Box(x - 0.35f, s + o, 0.05f, 0.05f, 0.42f, copper, y, false);
+            Box(x - 0.35f, s + o, 0.33f, 0.05f, 0.05f, Copper, y + 0.4f, false);
+            Box(x - 0.35f, s + o, 0.05f, 0.05f, 0.42f, Copper, y, false);
         }
     }
 
@@ -807,7 +898,7 @@ public static class RE4CityBlock
     /// </summary>
     static void RoofVent(float x, float s, float y)
     {
-        Box(x, s, 1f, 1f, 0.8f, dark, y).GetComponent<Renderer>().enabled = false;
+        Solid(x, s, 1f, 1f, 0.8f, dark, y);
 
         Box(x - 0.05f, s - 0.05f, 1.1f, 1.1f, 0.12f, unit, y, false);                 // curb
         Box(x + 0.05f, s + 0.05f, 0.9f, 0.9f, 0.6f, dark, y + 0.12f, false);          // housing
@@ -824,8 +915,8 @@ public static class RE4CityBlock
 
         // Exhaust stack with a rain hat
         var pipe = P(x + 0.75f, s + 0.75f, y + 1.05f);
-        Prims.Make(PrimitiveType.Cylinder, null, pipe, new Vector3(0.14f, 0.25f, 0.14f), steel, false).name = "CityBlock";
-        Prims.Make(PrimitiveType.Cylinder, null, pipe + Vector3.up * 0.3f, new Vector3(0.28f, 0.02f, 0.28f), steel, false).name = "CityBlock";
+        RE4Kit.Tube(pipe - Vector3.up * 0.25f, pipe + Vector3.up * 0.25f, 0.07f, steel, 10);
+        RE4Kit.Lathe(pipe + Vector3.up * 0.27f, Vector3.up, steel, 10, false, true, 1f, new Vector2(0f, 0f), new Vector2(0.15f, 0f), new Vector2(0.15f, 0.02f), new Vector2(0f, 0.09f));
     }
 
     /// <summary>
@@ -837,7 +928,7 @@ public static class RE4CityBlock
     static void FireEscapeStep(float x, float s, float h, float ox, float os, float lx, float ls)
     {
         const float W = 1.5f, half = W * 0.5f;
-        Box(x, s, W, W, 0.25f, steel, h - 0.25f).GetComponent<Renderer>().enabled = false;
+        Solid(x, s, W, W, 0.25f, steel, h - 0.25f);
 
         float cx = x + half, cs = s + half;
         // Box from a centre point in (x, s)
@@ -890,16 +981,11 @@ public static class RE4CityBlock
             C(fx, fs, ls != 0f ? 0.54f : 0.03f, lx != 0f ? 0.54f : 0.03f, 0.03f, y);
     }
 
-    /// <summary>Decorative window grid on a north or south facade (no colliders).</summary>
-    static void Windows(float x, float w, float faceS, bool north, int floors, int firstFloor = 0,
-                        float skip0 = 0f, float skip1 = 0f) =>
-        RE4Buildings.WindowRows(true, faceS, north, x, w, floors, firstFloor, skip0, skip1);
-
     // ------------------------------------------------------------------ D: warehouse (10 m)
 
     static void BuildWarehouse()
     {
-        Box(99.5f, 10f, 15.5f, 41.25f, 10f, mid2);
+        RE4Buildings.Body(99.5f, 10f, 15.5f, 41.25f, 10f, mid2, 6);
         RE4Buildings.Trim(99.5f, 10f, 15.5f, 41.25f, 10f, hasPlinth: true, bands: false, cornice: RE4Buildings.Cornice.Full);
         RE4Buildings.Roof(99.5f, 10f, 15.5f, 41.25f, 10f);
         RE4Buildings.RollerDoor(true, 51.25f, false, 103f, 8f, 1.2f, 3.8f);   // behind the loading dock
@@ -923,8 +1009,7 @@ public static class RE4CityBlock
         var stone = RE4Streets.Textured(RE4Streets.Concrete.mainTexture, new Color(0.86f, 0.82f, 0.74f), 0.2f);
         void Stone(float x, float s, float w, float d, float h, float y = 0f, bool solid = true)
         {
-            var go = RE4Streets.Box(x, s, w, d, h, stone, y, solid, 2f);
-            go.name = "Fountain";
+            RE4Kit.Box(x, s, w, d, h, stone, y, 2f, solid, true, RE4Kit.Side.None, solid ? 0f : 0.025f);
         }
         Stone(15f, 43.75f, 8f, 0.5f, 0.8f);
         Stone(15f, 51.25f, 8f, 0.5f, 0.8f);
@@ -938,21 +1023,17 @@ public static class RE4CityBlock
         RE4Streets.SetGloss(pool, 0.97f);
         Box(15.5f, 44.25f, 7f, 7f, 0.55f, pool);
         // Column: the same solid post as before, drawn as a stepped pedestal, two bowls and a finial
-        Box(18.4f, 47.15f, 1.2f, 1.2f, 2.6f, mid).GetComponent<Renderer>().enabled = false;
+        Solid(18.4f, 47.15f, 1.2f, 1.2f, 2.6f, mid);
         Stone(18f, 46.75f, 2f, 2f, 0.75f, 0f, false);
-        void Turned(float y, float d, float h, Material m)
-        {
-            Prims.Make(PrimitiveType.Cylinder, null, P(19f, 47.75f, y + h * 0.5f), new Vector3(d, h * 0.5f, d), m, false).name = "Fountain";
-        }
-        Turned(0.75f, 1.1f, 0.14f, stone);
-        Turned(0.89f, 0.72f, 0.75f, stone);
-        Turned(1.56f, 1.5f, 0.1f, stone);
-        Turned(1.66f, 2.3f, 0.14f, stone);
-        Turned(1.8f, 2.05f, 0.012f, pool);
-        Turned(1.8f, 0.4f, 0.5f, stone);
-        Turned(2.26f, 0.9f, 0.1f, stone);
-        Turned(2.36f, 0.24f, 0.16f, stone);
-        Prims.Make(PrimitiveType.Sphere, null, P(19f, 47.75f, 2.62f), new Vector3(0.34f, 0.42f, 0.34f), stone, false).name = "Fountain";
+        var axis = P(19f, 47.75f, 0f);
+        Vector2 V(float r, float y) => new Vector2(r, y);
+        RE4Kit.Lathe(axis, Vector3.up, stone, 24, false, true, 2f, V(0.6f, 0.75f), V(0.6f, 0.83f), V(0.5f, 0.9f), V(0.36f, 0.96f));
+        RE4Kit.Lathe(axis, Vector3.up, stone, 20, true, true, 2f, V(0.36f, 0.96f), V(0.3f, 1.05f), V(0.36f, 1.2f), V(0.27f, 1.38f), V(0.24f, 1.5f), V(0.4f, 1.6f));
+        RE4Kit.Lathe(axis, Vector3.up, stone, 28, true, true, 2f, V(0.4f, 1.6f), V(0.75f, 1.62f), V(1.02f, 1.68f), V(1.15f, 1.77f), V(1.18f, 1.83f), V(1.1f, 1.84f), V(1.0f, 1.78f), V(0f, 1.74f));
+        RE4Kit.Lathe(axis, Vector3.up, pool, 24, false, false, 2f, V(1.06f, 1.805f), V(0f, 1.805f));
+        RE4Kit.Lathe(axis, Vector3.up, stone, 16, true, true, 2f, V(0.24f, 1.75f), V(0.17f, 1.88f), V(0.21f, 2.02f), V(0.13f, 2.2f), V(0.3f, 2.27f));
+        RE4Kit.Lathe(axis, Vector3.up, stone, 20, true, true, 2f, V(0.3f, 2.27f), V(0.44f, 2.32f), V(0.47f, 2.38f), V(0.4f, 2.37f), V(0.11f, 2.33f));
+        RE4Kit.Lathe(axis, Vector3.up, stone, 14, true, true, 2f, V(0.11f, 2.33f), V(0.1f, 2.44f), V(0.17f, 2.56f), V(0.15f, 2.68f), V(0.05f, 2.8f), V(0f, 2.84f));
         // Water still trickles off the upper bowl
         var trickle = RE4Surfaces.Glow(RE4Surfaces.Halo(), Color.white);
         RE4Surfaces.Timed(trickle, "_Color", new Color(0.5f, 0.65f, 0.85f, 0.16f), new Color(0.75f, 0.8f, 0.85f, 0.3f));
@@ -985,25 +1066,43 @@ public static class RE4CityBlock
     {
         const float x0 = 37.5f, x1 = 82.5f, s0 = 37.5f, s1 = 62.5f, h = 8f, t = 0.5f, archH = 4.5f;
 
-        Box(x0, s0, x1 - x0, t, h, mid);          // north wall
-        Box(x0, s1 - t, x1 - x0, t, h, mid);      // south wall
+        // The outside of every wall is drawn as one skin; each piece here is solid, and drawn from 0.2 m in.
+        const float skin = 0.2f;
+        void Wall(float x, float s, float w, float d, float hh, float y = 0f)
+        {
+            Solid(x, s, w, d, hh, mid, y);
+            float a = Mathf.Max(x, x0 + skin), b = Mathf.Min(x + w, x1 - skin), c = Mathf.Max(s, s0 + skin), e = Mathf.Min(s + d, s1 - skin);
+            RE4Kit.Box(a, c, b - a, e - c, hh, mid, y, Tile(mid));
+        }
+        RE4Buildings.Walls(x0, s0, x1 - x0, s1 - s0, h, mid, 4);
+        Wall(x0, s0, x1 - x0, t, h);          // north wall
+        Wall(x0, s1 - t, x1 - x0, t, h);      // south wall
 
         // East wall with a 6 m opening onto the service yard
-        Box(x1 - t, s0, t, 9.5f, h, mid);
-        Box(x1 - t, 53f, t, s1 - 53f, h, mid);
-        Box(x1 - t, 47f, t, 6f, h - archH, mid, archH);
+        Wall(x1 - t, s0, t, 9.5f, h);
+        Wall(x1 - t, 53f, t, s1 - 53f, h);
+        Wall(x1 - t, 47f, t, 6f, h - archH, archH);
+        RE4Buildings.Doorway(false, x1, false, 47f, 6f, 0f, archH, skin);
+        RE4Buildings.Arch(false, x1, false, 47f, 6f, archH, 0.9f, t, mid);
 
         // West wall with three arches onto the plaza
         float[] solidFrom = { s0, 44.5f, 52f, 59.5f };
         float[] solidTo = { 40.5f, 48f, 55.5f, s1 };
-        for (int i = 0; i < solidFrom.Length; i++) Box(x0, solidFrom[i], t, solidTo[i] - solidFrom[i], h, mid);
-        foreach (float a in new[] { 40.5f, 48f, 55.5f }) Box(x0, a, t, 4f, h - archH, mid, archH);
+        for (int i = 0; i < solidFrom.Length; i++) Wall(x0, solidFrom[i], t, solidTo[i] - solidFrom[i], h);
+        foreach (float a in new[] { 40.5f, 48f, 55.5f })
+        {
+            Wall(x0, a, t, 4f, h - archH, archH);
+            RE4Buildings.Doorway(false, x0, true, a, 4f, 0f, archH, skin);
+            RE4Buildings.Arch(false, x0, true, a, 4f, archH, 1.2f, t, mid);
+        }
 
         // Roof with skylight strips, and the lantern (grapple G3)
-        Box(x0, s0, x1 - x0, s1 - s0, 0.4f, mid, h - 0.4f);
-        foreach (float sx in new[] { 42.5f, 53.75f, 65f })
-            Box(sx, 56f, 8.75f, 3.75f, 0.1f, glass, h);
-        Box(58.5f, 48.5f, 3f, 3f, 2f, dark, h);
+        Solid(x0, s0, x1 - x0, s1 - s0, 0.4f, mid, h - 0.4f);
+        for (int i = 0; i < 3; i++)
+            RE4Kit.Box(x0 + skin + i * 14.87f, s0 + skin, 14.87f, s1 - s0 - 2f * skin, 0.4f, mid, h - 0.4f, Tile(mid), false, true,
+                       RE4Kit.Side.North | RE4Kit.Side.South | RE4Kit.Side.East | RE4Kit.Side.West);
+        foreach (float sx in new[] { 42.5f, 53.75f, 65f }) Skylight(sx, 56f, 8.75f, 3.75f, h);
+        Lantern(58.5f, 48.5f, 3f, 2f, h);
 
         // Facade: cornice, roofing and a row of high windows on the long walls
         RE4Buildings.Trim(x0, s0, x1 - x0, s1 - s0, h, hasPlinth: false, bands: false, cornice: RE4Buildings.Cornice.Full);
@@ -1014,6 +1113,14 @@ public static class RE4CityBlock
             RE4Buildings.Window(true, s0, true, a, 5f, 1.4f, 1.5f);
             RE4Buildings.Window(true, s1, false, a, 5f, 1.4f, 1.5f);
         }
+        // Long walls: a pier between each pair of windows, and a blind arch under each
+        for (float a = x0 + 0.65f; a < x1; a += 4.5f)
+            foreach (bool north in new[] { true, false })
+            {
+                float face = north ? s0 : s1;
+                RE4Buildings.Pilaster(true, face, north, a, 0.6f, 0f, h - 0.8f, mid);
+                if (a + 4f < x1) RE4Buildings.Recess(true, face, north, a + 1.3f, 2.5f, 0.75f, 3.9f, 1.05f, low);
+            }
 
         // Market stalls: cover in the aisles
         Stall(44f, 41f, 6f, 2f, 0);
@@ -1028,7 +1135,12 @@ public static class RE4CityBlock
         {
             Box(x - 0.09f, s0 + t, 0.18f, s1 - s0 - 2f * t, 0.22f, steel, h - 0.75f, false);
             Box(x - 0.06f, s0 + t, 0.12f, s1 - s0 - 2f * t, 0.12f, steel, h - 1.6f, false);
-            for (float s = s0 + 2f; s < s1 - 1f; s += 3f) Box(x - 0.04f, s, 0.08f, 0.08f, 0.8f, steel, h - 1.55f, false);
+            for (float s = s0 + 2f; s < s1 - 1f; s += 3f)
+            {
+                Box(x - 0.04f, s, 0.08f, 0.08f, 0.8f, steel, h - 1.55f, false);
+                RE4Kit.Tube(P(x, s, h - 1.5f), P(x, s + 1.5f, h - 0.75f), 0.03f, steel, 5, false);
+                if (s + 3f < s1 - 0.5f) RE4Kit.Tube(P(x, s + 3f, h - 1.5f), P(x, s + 1.5f, h - 0.75f), 0.03f, steel, 5, false);
+            }
         }
         foreach (float x in new[] { 45f, 59f, 73f }) HallLamp(x, 50f, h);
     }
@@ -1057,10 +1169,7 @@ public static class RE4CityBlock
             {
                 float gx = cx + 0.1f + (float)rng.NextDouble() * (cw - 0.2f), gs = cs + 0.1f + (float)rng.NextDouble() * (cd - 0.2f);
                 float g = 0.13f + 0.05f * (float)rng.NextDouble();
-                var fruit = Prims.Make(PrimitiveType.Sphere, null, P(gx, gs, 1.43f + 0.04f * (float)rng.NextDouble()), Vector3.one * g, goods, false);
-                fruit.name = "Stall";
-                RE4Surfaces.NoShadows(fruit.GetComponent<Renderer>());
-                RE4Buildings.AddDecor(fruit);
+                RE4Kit.Ball(P(gx, gs, 1.43f + 0.04f * (float)rng.NextDouble()), g * 0.5f, goods, 7, false);
             }
         }
         // Striped cloth, sagging to the front
@@ -1085,8 +1194,8 @@ public static class RE4CityBlock
     {
         const float y = 4.6f;
         Box(x - 0.015f, s - 0.015f, 0.03f, 0.03f, roof - 0.4f - y, dark, y, false);
-        Prims.Make(PrimitiveType.Cylinder, null, P(x, s, y - 0.06f), new Vector3(0.75f, 0.06f, 0.75f), dark, false).name = "HallLamp";
-        Prims.Make(PrimitiveType.Cylinder, null, P(x, s, y + 0.08f), new Vector3(0.3f, 0.1f, 0.3f), dark, false).name = "HallLamp";
+        RE4Kit.Lathe(P(x, s, y - 0.14f), Vector3.up, dark, 16, true, true, 1f, new Vector2(0.4f, 0f), new Vector2(0.37f, 0.05f), new Vector2(0.2f, 0.14f), new Vector2(0.1f, 0.24f), new Vector2(0.06f, 0.36f), new Vector2(0f, 0.38f));
+        RE4Kit.Lathe(P(x, s, y - 0.14f), Vector3.up, dark, 16, true, false, 1f, new Vector2(0.06f, 0.2f), new Vector2(0.19f, 0.13f), new Vector2(0.36f, 0.05f), new Vector2(0.4f, 0f));
         var bulb = Prims.Lit(new Color(1f, 0.9f, 0.7f));
         bulb.EnableKeyword("_EMISSION");
         bulb.SetColor("_EmissionColor", new Color(1f, 0.75f, 0.45f) * 2.5f);
@@ -1112,16 +1221,16 @@ public static class RE4CityBlock
         float[] hs = { 5f, 4f, 5f, 6f };
         for (int i = 0; i < 4; i++)
         {
-            Box(xs[i], 67.5f, ws[i], 12.5f, hs[i], low);
+            RE4Buildings.Body(xs[i], 67.5f, ws[i], 12.5f, hs[i], low, new[] { 2, 9, 5, 12 }[i]);
             float door = xs[i] + ws[i] * 0.5f - 0.6f;
-            RE4Buildings.Awning(xs[i], 67.5f, ws[i], 1.5f, 3f);                  // (decor)
+            RE4Buildings.AwningOn(true, 67.5f, true, xs[i] + 0.4f, ws[i] - 0.8f, 1.5f, 2.92f);
             RE4Buildings.Sign(true, 67.5f, true, xs[i] + 2f, ws[i] - 4f, 3.3f, i);
             RE4Buildings.Trim(xs[i], 67.5f, ws[i], 12.5f, hs[i], hasPlinth: true, bands: false, cornice: RE4Buildings.Cornice.Thin);
             RE4Buildings.Roof(xs[i], 67.5f, ws[i], 12.5f, hs[i]);
             RE4Buildings.Door(true, 67.5f, true, door);
             RE4Plaques.Place("E" + (i + 1), true, 67.5f, true,
                              xs[i] + RE4Plaques.Spot(ws[i], door - xs[i] - 0.15f, door - xs[i] + 1.35f), 1.35f);
-            Windows(xs[i], ws[i], 67.5f, north: true, floors: 1, skip0: door - 0.4f, skip1: door + 1.6f);
+            ShopFace(xs[i], ws[i], hs[i], door, i);
         }
 
         // Way up from Canal Road: dumpster → crate → E1 roof
@@ -1152,13 +1261,12 @@ public static class RE4CityBlock
     {
         var paint = Prims.Lit(new Color(0.13f, 0.22f, 0.17f));
         RE4Streets.SetGloss(paint, 0.4f);
-        Box(x, s, w, d, h, paint).GetComponent<Renderer>().enabled = false;
+        Solid(x, s, w, d, h, paint);
         Box(x + 0.04f, s + 0.04f, w - 0.08f, d - 0.08f, h - 0.28f, paint, 0.16f, false);
         for (float a = 0.1f; a < w - 0.1f; a += 0.36f) Box(x + a, s + d - 0.05f, 0.08f, 0.06f, h - 0.36f, paint, 0.2f, false);
         Box(x, s, w, d, 0.09f, paint, h - 0.2f, false);
         for (int k = 0; k < 2; k++)
-            Prims.Make(PrimitiveType.Cube, null, P(x + w * (0.25f + 0.5f * k), s + d * 0.5f, h - 0.06f), new Vector3(w * 0.48f, 0.05f, d), dark, false,
-                       Quaternion.Euler(k == 0 ? -3f : 2f, 0f, 0f)).name = "Dumpster";
+            RE4Kit.Box(P(x + w * (0.25f + 0.5f * k), s + d * 0.5f, h - 0.06f), new Vector3(w * 0.48f, 0.05f, d), Quaternion.Euler(k == 0 ? -3f : 2f, 0f, 0f), dark);
         foreach (float px in new[] { x + 0.15f, x + w - 0.35f })
             foreach (float ps in new[] { s + 0.15f, s + d - 0.3f })
                 Box(px, ps, 0.2f, 0.12f, 0.16f, dark, 0f, false);
@@ -1171,21 +1279,21 @@ public static class RE4CityBlock
         // Low fence on the street sides
         var fences = new[]
         {
-            Box(84.5f, 79.6f, 30.5f, 0.2f, 1f, steel),
-            Box(114.8f, 58.75f, 0.2f, 21f, 1f, steel),
+            Solid(84.5f, 79.6f, 30.5f, 0.2f, 1f, steel),
+            Solid(114.8f, 58.75f, 0.2f, 21f, 1f, steel),
         };
 
         // Stacked container tiers: 2.2 / 4.4 / 6.6 m, a climbable staircase
         var containers = new[]
         {
-            Box(88f, 66f, 6f, 2.5f, 2.2f, awning),
-            Box(94f, 66f, 6f, 2.5f, 4.4f, water),
-            Box(100f, 66f, 6f, 2.5f, 6.6f, crate),
+            Solid(88f, 66f, 6f, 2.5f, 2.2f, awning),
+            Solid(94f, 66f, 6f, 2.5f, 4.4f, water),
+            Solid(100f, 66f, 6f, 2.5f, 6.6f, crate),
         };
 
         // Crane: mast, jib (grapple G4 at the far end), hook block
-        var mast = Box(100.2f, 72f, 1.6f, 1.6f, 20f, awning);
-        var jib = Box(86f, 72.3f, 27f, 1f, 1f, awning, 20f);
+        var mast = Solid(100.2f, 72f, 1.6f, 1.6f, 20f, awning);
+        var jib = Solid(86f, 72.3f, 27f, 1f, 1f, awning, 20f);
         Box(111.6f, 72.4f, 0.8f, 0.8f, 1f, dark, 16f);
         Box(111.95f, 72.75f, 0.1f, 0.1f, 3f, dark, 17f, false);
 

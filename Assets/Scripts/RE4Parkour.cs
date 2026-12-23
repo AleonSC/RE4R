@@ -2032,7 +2032,7 @@ public class RE4Parkour : MonoBehaviour
         if (State != Move.None) return; // the move in progress sets its own speed
         if (move.y < 0.1f || player.IsAiming || player.IsCrouching) { carrySpeed = 0f; return; }
         if (!grounded) return; // jumps keep whatever they took off with
-        carrySpeed -= momentumDecay * dt;
+        carrySpeed -= (player.IsSprinting ? momentumDecay : momentumDecay * 6f) * dt; // let go of Shift to stop short, on a small deck say
         if (carrySpeed <= player.runSpeed) { carrySpeed = 0f; return; }
         Vector3 hv = new Vector3(planarVel.x, 0f, planarVel.z);
         if (hv.magnitude < carrySpeed && hv.sqrMagnitude > 0.25f) planarVel = hv.normalized * carrySpeed;
@@ -2040,6 +2040,12 @@ public class RE4Parkour : MonoBehaviour
 
     void OnLand(float impact, ref Vector3 planarVel)
     {
+        if (!softLanding && impact > 5f && OnSomethingSoft())
+        {
+            if (impact >= hardLandingSpeed) ShowPopup("SOFT LANDING");
+            Punch(5f, 0.25f);
+            softLanding = true;
+        }
         if (softLanding) impact = Mathf.Min(impact, hardLandingSpeed - 0.1f);
         softLanding = false;
         if (impact < hardLandingSpeed)
@@ -2071,6 +2077,11 @@ public class RE4Parkour : MonoBehaviour
         if (impact > fallDamageSpeed)
             player.TakeDamage(Mathf.RoundToInt((impact - fallDamageSpeed) * fallDamagePerMetrePerSecond));
     }
+
+    /// <summary>Rubbish bags, a mattress, a taut awning: break any fall. As wide as you are, so catching just the rim counts.</summary>
+    bool OnSomethingSoft() =>
+        Physics.SphereCast(transform.position + Vector3.up, cc.radius + 0.04f, Vector3.down, out var h, 1f, Mask, QueryTriggerInteraction.Ignore)
+        && h.collider.GetComponentInParent<RE4Soft>();
 
     // ------------------------------------------------------------------ grappling hook
 
