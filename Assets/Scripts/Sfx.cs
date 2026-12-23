@@ -32,7 +32,7 @@ public static class Sfx
         public const float Holster = -16f, Equip = -14f; // weapon switching
         public const float PoleSway = -13f, LampHum = -24f; // lamp posts: landing on one, the lamp buzzing nearby
         public const float Pickup = -10f; // ammo / health / bolts picked up (2D)
-        public const float Step = -13f, Land = -6f, Scuff = -16f, ZombieDrag = -17f, CrawlSlap = -15f;
+        public const float Step = -13f, Land = -6f, Scuff = -16f, SlideStart = -9f, SlideLoop = -13f, ZombieDrag = -17f, CrawlSlap = -15f;
         public const float GrappleFire = -6f, GrappleBite = -4f, GrappleTaut = -10f, GrappleReel = -16f, GrappleRelease = -11f;
         // Ambience beds sit well under everything; distant events are faint.
         public const float Wind = -24f, Crickets = -26f, WindRush = -8f, Distant = -24f;
@@ -1109,6 +1109,48 @@ public static class Sfx
         Sweep(d, r, 0.01f, Range(r, 0.15f, 0.22f), 700f, 1900f, 1f, 0.3f);
         return Finish("Scuff" + v, d, Level.Scuff);
     });
+
+    /// <summary>Dropping into a slide: hip and heel hit the ground, cloth drags, grit skitters off.</summary>
+    public static Bank SlideStart() => new Bank(3, v =>
+    {
+        var r = new System.Random(3450 + v);
+        var d = New(0.45f);
+        Thump(d, 0f, 120f, 60f, 40f, 22f, 0.55f);
+        Noise(d, r, 0.005f, 14f, 0.6f, 300f, 4200f, 0.01f);
+        Sweep(d, r, 0.02f, Range(r, 0.24f, 0.34f), 2400f, 700f, 0.9f, 0.5f);
+        for (int i = 0; i < 9; i++) Click(d, r, Range(r, 0.05f, 0.34f), Range(r, 1800f, 5200f), Range(r, 0.05f, 0.16f));
+        return Finish("SlideStart" + v, d, Level.SlideStart, 1.4f);
+    });
+
+    /// <summary>
+    /// Sliding along (loop): grit under cloth and boot soles, over the note of what's underneath. RE4SlideFx sets volume
+    /// and pitch from the speed.
+    /// </summary>
+    public static AudioClip SlideLoop(Surface s)
+    {
+        var r = new System.Random(3470 + (int)s);
+        const float len = 1.6f;
+        var d = New(len + 0.2f);
+        bool metal = s == Surface.Metal, wood = s == Surface.Wood, gravel = s == Surface.Gravel;
+        Noise(d, r, 0f, 0f, 0.55f, metal ? 900f : 350f, metal ? 7500f : wood ? 2600f : 4200f, 0.0001f);
+        Noise(d, r, 0f, 0f, 0.45f, 60f, wood ? 420f : 220f, 0.0001f);          // the weight on it
+        var rough = Drift(r, 9f, 28f);
+        for (int i = 0; i < d.Length; i++) d[i] *= 0.6f + 0.4f * rough(i / (float)Rate);
+        if (metal)
+        {   // a long thin sheet, singing
+            var a = Biquad.BandPass(310f, 9f); var b = Biquad.BandPass(735f, 14f); var c = Biquad.BandPass(1480f, 16f);
+            for (int i = 0; i < d.Length; i++)
+            {
+                float x = Rnd(r);
+                d[i] = d[i] * 0.55f + (a.Process(x) * 1.5f + b.Process(x) * 1.1f + c.Process(x) * 0.7f) * (0.7f + 0.3f * rough(i / (float)Rate + 0.37f));
+            }
+        }
+        int grit = gravel ? 210 : metal ? 26 : wood ? 34 : 60;
+        for (int i = 0; i < grit; i++)
+            Click(d, r, Range(r, 0f, len + 0.15f), gravel ? Range(r, 900f, 3800f) : wood ? Range(r, 260f, 700f) : Range(r, 2200f, 6000f),
+                  Range(r, 0.05f, gravel ? 0.45f : wood ? 0.35f : 0.18f));
+        return Finish("SlideLoop" + s, Loop(d, len, 0.2f), Level.SlideLoop, 1.3f);
+    }
 
     // ------------------------------------------------------------------ grappling hook
 

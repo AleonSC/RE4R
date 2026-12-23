@@ -120,7 +120,7 @@ public static class ZombieNav
             int n = Physics.RaycastNonAlloc(top, Vector3.down, rays, ScanTop + 1f, Mask, QueryTriggerInteraction.Ignore);
             surf.Clear();
             for (int i = 0; i < n; i++)
-                if (rays[i].normal.y > 0.6f && !Ignored(rays[i].collider)) surf.Add(rays[i].point.y);
+                if (rays[i].normal.y > 0.6f && !Ignored(rays[i].collider) && !rays[i].collider.GetComponent<RE4Slick>()) surf.Add(rays[i].point.y);
             surf.Sort((p, q) => q.CompareTo(p)); // highest first
             float last = float.MaxValue;
             int layers = 0;

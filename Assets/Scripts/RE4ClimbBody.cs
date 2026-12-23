@@ -367,6 +367,19 @@ public class RE4ClimbBody : MonoBehaviour
                 pose = HandPose.Flat;
                 return true;
             }
+            case RE4Parkour.Move.Sliding:
+            {
+                // Down on one hip: the free arm rides out in front for balance, wider and lower into a turn
+                if (s > 0f || parkour.SlideSpeed < 2f) return false;
+                float turn = Mathf.Clamp(parkour.SlideTurn / 90f, -1f, 1f), fast = Mathf.InverseLerp(4f, 13f, parkour.SlideSpeed);
+                float shake = (Mathf.PerlinNoise(StateTime * 9f, 0.3f) - 0.5f) * 0.03f * (0.4f + fast);
+                g.pos = eye - up * (0.235f + 0.05f * turn - shake) + fwd * (0.40f + 0.04f * fast) - right * (0.31f - 0.05f * turn - shake);
+                g.rot = Quaternion.LookRotation(fwd * 0.85f + up * (0.55f + 0.2f * fast) - right * 0.35f, up * 0.75f - fwd * 0.55f - right * 0.25f);
+                g.pole = -right * 0.8f - up * 0.7f;
+                g.time = 0.18f; g.arc = up * 0.04f; g.open = 0.4f;
+                pose = HandPose.Open;
+                return true;
+            }
             case RE4Parkour.Move.WallRunning:
             {
                 float side = parkour.WallSide;

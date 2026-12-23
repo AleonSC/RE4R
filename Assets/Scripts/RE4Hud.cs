@@ -155,7 +155,7 @@ public static class RE4Hud
         var rows = new[]
         {
             (move, "move"), (L(GameAction.Sprint), "sprint"), (L(GameAction.Jump), "jump · vault · climb"), ("hold " + L(GameAction.Jump), "catch ledges, vault on the run"),
-            (L(GameAction.Crouch), "crouch · dodge · slide when sprinting"), ("hold " + L(GameAction.Grapple), "grappling hook"), (L(GameAction.Dash), "dash · twice: turn round"),
+            (L(GameAction.Crouch), "crouch · dodge · slide when sprinting"), ("hold " + L(GameAction.Crouch), "in the air: land sliding"), ("hold " + L(GameAction.Grapple), "grappling hook"), (L(GameAction.Dash), "dash · twice: turn round"),
             ("", ""),
             (L(GameAction.Aim) + " + " + L(GameAction.Fire), "aim and shoot"), (L(GameAction.Reload), "reload"), (L(GameAction.Weapon4), "knife"), (L(GameAction.Guard), "guard · parry"),
             (L(GameAction.Melee), "kick"), ("wheel", "change weapon"), (L(GameAction.Inventory), "case"), (L(GameAction.Interact), "take"),

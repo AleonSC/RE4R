@@ -565,10 +565,10 @@ public static partial class RE4CityBlock
 
         if (len > 19f)
         {
-            Hurdle(f, len * 0.25f + 3.4f, V(6.4f, 5.6f), 5.6f, b.h);
+            Hurdle(f, len * 0.25f + 3.4f, V(6.4f, 4.4f), 4.4f, b.h);           // (short of the slide lane along the street)
             if (len > 23f) SlideUnder(f, len * 0.73f, V(5.2f, 6.4f), 6.4f, b.h);
         }
-        if (len > 34f) Hurdle(f, len * 0.5f, V(6.4f, 5.6f), 5.6f, b.h);
+        if (len > 34f) Hurdle(f, len * 0.5f, V(6.4f, 4.4f), 4.4f, b.h);
         if (!b.interior && len > 13f)
         {
             Vector3 o = f.At(len * 0.6f, V(0.5f, 2.4f), 0f) - Origin;
