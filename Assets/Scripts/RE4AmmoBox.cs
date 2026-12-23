@@ -1,7 +1,8 @@
 using UnityEngine;
 
 /// <summary>
-/// Enemies sometimes drop a box of ammo for a random gun the player carries, and sometimes a first-aid kit.
+/// Enemies sometimes drop a box of ammo for a random gun the player carries, a first-aid kit, or the makings of a
+/// barricade (a tied bundle of boards, see RE4BarricadeKit).
 /// Walk over a box to pick it up. Ammo boxes are colour-coded by gun; first-aid kits are white with a red cross
 /// (left on the ground while you're at full health). Drops vanish after a while.
 /// Self-installing: hooks RE4Target.AnyDied on load, nothing to add to the scene.
@@ -11,11 +12,12 @@ public class RE4AmmoBox : MonoBehaviour
     public const float DropChance = 0.4f;
     public const float HealthDropChance = 0.2f;
     public const float GrenadeDropChance = 0.12f;
+    public const float BarricadeDropChance = 0.22f;
     const int HealMin = 20, HealMax = 35;
     const float Lifetime = 60f, PickupRadius = 1.3f, BlinkTime = 8f;
 
     RE4Gun.Kind kind;
-    bool isHealth;
+    bool isHealth, isBarricade;
     int amount;
     Transform visual;
     float born, groundY;
@@ -56,6 +58,8 @@ public class RE4AmmoBox : MonoBehaviour
             SpawnHealth(t.transform.position, Random.Range(HealMin, HealMax + 1));
         if (Random.value < GrenadeDropChance && PickGrenadeKind(out var gk))
             SpawnGrenades(t.transform.position, Random.value < 0.25f ? 2 : 1, gk);
+        if (Random.value < BarricadeDropChance)
+            SpawnBarricade(t.transform.position);
     }
 
     /// <summary>Which loose grenades drop, among the kinds the player carries: frag 2 : flash 1 : incendiary 1.</summary>
@@ -196,6 +200,23 @@ public class RE4AmmoBox : MonoBehaviour
         return box;
     }
 
+    /// <summary>A bundle of boards tied with cord: one barricade.</summary>
+    public static RE4AmmoBox SpawnBarricade(Vector3 at, int count = 1)
+    {
+        var box = MakeBox(at, "BarricadeDrop", new Color(0.8f, 0.55f, 0.25f));
+        box.isBarricade = true;
+        box.amount = count;
+        var wood = RE4Buildings.Timber ? RE4Buildings.Timber : Prims.Lit(new Color(0.46f, 0.36f, 0.25f));
+        var cord = Prims.Lit(new Color(0.75f, 0.68f, 0.5f));
+        for (int i = 0; i < 5; i++)
+            Prims.Make(PrimitiveType.Cube, box.visual, new Vector3((i % 2) * 0.03f - 0.015f, 0.03f + (i / 2) * 0.05f, (i % 2 - 0.5f) * (i == 4 ? 0f : 0.15f)),
+                       new Vector3(0.78f - 0.05f * (i % 3), 0.04f, 0.14f), wood, false, Quaternion.Euler(0f, (i * 37 % 7) - 3f, 0f));
+        foreach (float x in new[] { -0.22f, 0.22f })
+            Prims.Make(PrimitiveType.Cube, box.visual, new Vector3(x, 0.08f, 0f), new Vector3(0.025f, 0.17f, 0.31f), cord, false);
+        foreach (Transform c in box.visual) c.gameObject.layer = 2;
+        return box;
+    }
+
     /// <summary>Loose grenades (the real model) instead of a box.</summary>
     public static RE4AmmoBox SpawnGrenades(Vector3 at, int count, bool flash = false) =>
         SpawnGrenades(at, count, flash ? RE4Gun.Kind.FlashGrenade : RE4Gun.Kind.Grenade);
@@ -261,6 +282,16 @@ public class RE4AmmoBox : MonoBehaviour
             if (healed <= 0) return; // full health: leave it for later
             PlayPickup(Sfx.Pickup.Medkit);
             ShowNotice($"+{healed} HP");
+            Destroy(gameObject);
+            return;
+        }
+
+        if (isBarricade)
+        {
+            var kit = RE4BarricadeKit.Instance;
+            if (!kit || !kit.Add(amount)) return; // carrying all they can: leave it for later
+            PlayPickup(Sfx.Pickup.Boards);
+            ShowNotice($"+{amount} barricade{(amount > 1 ? "s" : "")}  [{KeyBindings.Label(GameAction.Barricade)}] at a door or window");
             Destroy(gameObject);
             return;
         }

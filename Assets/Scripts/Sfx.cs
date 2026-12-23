@@ -37,6 +37,7 @@ public static class Sfx
         // Ambience beds sit well under everything; distant events are faint.
         public const float Wind = -24f, Crickets = -26f, WindRush = -8f, Distant = -24f;
         // Bolt thrower: the shot is quiet (string + limbs), the mine blast is as loud as a shotgun.
+        public const float PlankHammer = -9f, PlankThud = -4f, PlankCrack = -3f; // barricades
         public const float BoltShot = -6f, BoltCrank = -10f, BoltThud = -5f, MineBeep = -14f, Explosion = -3.5f;
         // Rocket: launch is loud (backblast), the motor roar is a 3D loop on the rocket.
         // measured: rocket blast -4 (loudest sound in the game), mine -7, launch -7.5, motor -24, load -28, tinnitus -30
@@ -1555,6 +1556,47 @@ public static class Sfx
         return Finish("LimbOff" + v, d, Level.LimbOff, 1.5f);
     });
 
+    // ------------------------------------------------------------------ barricades
+
+    /// <summary>A board knocked home: hammer on a nail head, the plank answering.</summary>
+    public static Bank PlankHammer() => new Bank(4, v =>
+    {
+        var r = new System.Random(6100 + v);
+        var d = New(0.35f);
+        Noise(d, r, 0f, 260f, 0.7f, 500f, 6000f, 0.0002f);
+        Metal(d, r, 0f, Range(r, 1900f, 2500f), 40f, 0.14f, 3);
+        Thock(d, r, 0.002f, Range(r, 260f, 330f), 0.7f);
+        Reverb(d, 0.4f, 0.08f, 3500f);
+        return Finish("PlankHammer" + v, d, Level.PlankHammer);
+    });
+
+    /// <summary>Fists and shoulders on nailed boards: a deep hollow bang, the whole thing rattling, nails creaking.</summary>
+    public static Bank PlankThud() => new Bank(4, v =>
+    {
+        var r = new System.Random(6120 + v);
+        var d = New(0.7f);
+        Thump(d, 0f, Range(r, 130f, 160f), 75f, 30f, 14f, 0.9f);
+        Thock(d, r, 0f, Range(r, 190f, 240f), 0.8f);
+        for (int i = 0; i < 4; i++) Thock(d, r, 0.04f + i * Range(r, 0.03f, 0.05f), Range(r, 350f, 600f), 0.28f / (1f + i));   // boards rattling
+        Sweep(d, r, 0.08f, Range(r, 0.18f, 0.28f), Range(r, 700f, 900f), Range(r, 1000f, 1400f), 9f, 0.12f);                   // a nail pulling
+        Reverb(d, 0.5f, 0.1f, 3000f);
+        return Finish("PlankThud" + v, d, Level.PlankThud, 1.4f);
+    });
+
+    /// <summary>A board splitting off: a sharp crack, splinters tearing, then it clatters down.</summary>
+    public static Bank PlankCrack() => new Bank(3, v =>
+    {
+        var r = new System.Random(6140 + v);
+        var d = New(1.1f);
+        Noise(d, r, 0f, 90f, 1f, 700f, 9000f, 0.0002f);
+        Thump(d, 0f, 240f, 120f, 60f, 30f, 0.7f);
+        for (int i = 0; i < 12; i++) Noise(d, r, 0.01f + i * Range(r, 0.008f, 0.018f), 350f, Range(r, 0.15f, 0.5f), 900f, 7000f, 0.0002f, 0.02f);
+        float t = Range(r, 0.38f, 0.48f);
+        for (int i = 0; i < 4; i++) { Thock(d, r, t, Range(r, 260f, 520f), 0.5f / (1f + i * 0.7f)); t += Range(r, 0.05f, 0.11f); }
+        Reverb(d, 0.6f, 0.1f, 4000f);
+        return Finish("PlankCrack" + v, d, Level.PlankCrack, 1.3f);
+    });
+
     // ------------------------------------------------------------------ weapon switching
 
     /// <summary>Putting the current weapon away: cloth and leather rustle, soft knock against gear.</summary>
@@ -1609,7 +1651,7 @@ public static class Sfx
 
     // ------------------------------------------------------------------ pickups
 
-    public enum Pickup { Rounds, Shells, Rifle, Bolts, Rocket, Medkit, OneBolt, Grenade }
+    public enum Pickup { Rounds, Shells, Rifle, Bolts, Rocket, Medkit, OneBolt, Grenade, Boards }
 
     /// <summary>
     /// Picking something up off the ground, by what it is: a box of handgun rounds rattling as it's stuffed in
@@ -1669,6 +1711,12 @@ public static class Sfx
                 for (int i = 0; i < 4; i++) Click(d, r, Range(r, 0.05f, 0.2f), Range(r, 3200f, 4200f), 0.12f); // spoon and pin ring jingle
                 Sweep(d, r, 0.22f, 0.15f, 800f, 1600f, 1f, 0.25f);                // onto the vest
                 Clack(d, r, 0.38f, 1900f, 0.4f);                                   // clipped on
+                break;
+            case Pickup.Boards:
+                for (int i = 0; i < 5; i++) Thock(d, r, i * Range(r, 0.035f, 0.055f), Range(r, 240f, 480f), 0.6f / (1f + i * 0.4f)); // planks knocking together
+                Sweep(d, r, 0.2f, 0.2f, 600f, 1300f, 1f, 0.3f);                   // hoisted onto the back
+                for (int i = 0; i < 6; i++) Metal(d, r, Range(r, 0.22f, 0.42f), Range(r, 3600f, 5200f), 45f, 0.05f, 2); // a pocketful of nails
+                Thock(d, r, 0.42f, 230f, 0.4f);
                 break;
             default: // one bolt back in the quiver
                 Sweep(d, r, 0f, 0.14f, 2200f, 4000f, 2.5f, 0.35f);

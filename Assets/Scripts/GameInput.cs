@@ -60,6 +60,7 @@ public static class GameInput
     public static bool FlashlightPressed => P(GameAction.Flashlight); // still works while building (dark nights)
     public static bool InventoryPressed => GP(GameAction.Inventory);
     public static bool InteractPressed => GP(GameAction.Interact);
+    public static bool BarricadePressed => GP(GameAction.Barricade);
     /// <summary>Crouch key held, ignoring build-mode suppression (the editor's fly mode: descend).</summary>
     public static bool CrouchRaw => H(GameAction.Crouch);
     /// <summary>0-based slot of a weapon key pressed this frame, or -1.</summary>

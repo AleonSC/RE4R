@@ -28,6 +28,7 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 | T | Flashlight on / off |
 | Tab / I | Open the case (inventory) |
 | G | Take a weapon from a weapon case |
+| B | Barricade the door or window in front of you / take the barricade down |
 | Esc | Pause menu (rebind keys, mouse sensitivity, invert Y) |
 | Click | Recapture mouse (e.g. after alt-tab) |
 
@@ -179,6 +180,7 @@ Defaults listed; every key except Esc can be rebound.
 - **Ammo drops**: any enemy has a 40% chance to drop an ammo box for a random gun you carry (colour-coded: brass pistol, red shotgun, green sniper, blue TMP, grey bolts, olive rocket — rockets are 5× rarer than the rest). Walk over it to pick it up; it blinks then vanishes after 60 s. Code: `RE4AmmoBox` (hooks `RE4Target.AnyDied`).
 - **Health drops**: separately, a 20% chance of a first-aid kit (white, red cross) that heals 20–35 HP. It stays on the ground while you're at full health.
 - **Grenade drops**: separately, a 12% chance of 1 hand grenade (25% of the time 2), lying on the ground as the real grenade model.
+- **Barricade drops**: separately, a 22% chance of a bundle of boards: one barricade (see **Windows, doors and barricades**).
 
 ## City block: "Block 01 — Market Quarter"
 Built from the level design mockup, 125 × 90 m. This is the whole map: you spawn at its south-west corner (Canal Road / Mill Lane) facing north.
@@ -186,7 +188,7 @@ Built from the level design mockup, 125 × 90 m. This is the whole map: you spaw
 - **Rooftop loop** (`RE4Rooftops`): clockwise from the north-west corner, scaffold decks → footbridge with a billboard to wall-run → swing bar → stair tower → steel stairs → boards → decks → swing bar → long drop onto mattresses → fire escape → swing bar → steel stairs → stair tower → swing bar → decks → swing bar → decks → stair tower → swing bar → footbridge and billboard → swing bar. Four extra ziplines run back down from the tall roofs. Roofs carry low ducts to vault, raised ducts to slide under, stair heads, chimneys, solar panels, washing lines and aerials.
 - **Street crossings:** a broken truss bridge over Mill Lane (jump the gap), a signal gantry over the north street (bar → catwalk → bar), a pipe bridge over the east street (vault the valve chest, slide under the pipe) and a pedestrian overpass with stairs over Canal Road. Scaffold decks climb from the market hall to tenement B2, and stone ledges climb the clock tower's east wall from B1's roof.
 - **Street props** (`RE4StreetProps`): cars, vans and a stranded bus to climb and vault, concrete barriers, sandbags, trees, benches, bus shelters, phone boxes, a kiosk, crates, pallets, barrels, skips and board fences. The back alleys are a hurdle course.
-- **Interiors:** 7 outer-ring buildings are enterable (front door on the street, back door on the alley). Inside: a floor every ~4 m, lamps, tables/shelves/counters as cover, a zombie on the ground floor, and switchback ramps up the back wall to a roof hatch.
+- **Interiors:** 9 outer-ring buildings are enterable (front door on the street, back door on the alley, and smashed windows on the front, back and one end). Inside: a floor every ~4 m, lamps, tables/shelves/counters as cover, a zombie on the ground floor, and switchback ramps up the back wall to a roof hatch.
 - **Walls:** a quarantine wall stands behind the back alley, with the rest of the city over the top. You see 15 m of it, but it stops you up to 50 m. Too tall to climb, and you can't grapple or wall-run on them, so you can't leave. Zombies never spawn outside them.
 - **Combat route (beats 1–4):** zombies on Mill Lane (west street) → zombie ambush in the plaza (fountain + barricades for cover) → market hall interior through the west arches (stalls as cover) → service yard crates. Enemies only wake when you get within 14 m, so each beat triggers in turn.
 - **Up top (beats 5–7):** climb the fire-escape stack in the 4 m wall-run alley to the tenement roofs (12 m, 3 m gaps), then grapple the clock tower lip (24 m) for a sniper perch over the plaza.
@@ -259,12 +261,20 @@ The villagers wear zombie bodies generated entirely in code: `ZombieBuilder` scu
 
 Spawn more with `RE4Target.CreateZombie(position, yaw, variant)`; `variant` picks the body, clothes, walk, speed and size.
 
+## Windows, doors and barricades
+- **Windows:** the enterable buildings and the market hall have 77 open windows (no glass, shutters thrown back), 40 of them at street level. Walls all round the city have more windows too.
+- **Vault in or out:** face an open window and press **Space**, running or standing still. From an upstairs window you come out into thin air. Hanging from an open window's sill, Space or W climbs in.
+- **Barricades** (`RE4Barricade`): carry up to 10. Face a door, arch or open window and press **B** to board it up from either side. You can't walk or vault through it, and zombies can't hit you through it. Press B again to take it down; you get it back if it's at least half intact.
+- **Zombies use them all:** they take the shortest open way to you, through a door or by climbing in at a window (about 2 s for a walker, 1 s for a sprinter). Board one up and they go round to the next.
+- **Nothing left open?** They go for the nearest barricade, up to 4 at a time. It takes 24 blows, losing boards as it goes: about 45 s for one walker, 15 s for four. Explosions damage it too.
+- Code: `RE4Opening` (every way in), `RE4BarricadeKit` (what you carry). Tuning: `RE4Barricade.Strength`, `RE4AmmoBox.BarricadeDropChance`, `ZombieNav.Barred` (how far they'll walk round rather than break in).
+
 ## Zombie AI
 - **Senses**: they see in a 130° cone with line of sight (walls and cover block it), out to their sight range; **crouching** roughly halves how far away they can spot you. Bumping into one always gets noticed.
 - **Hearing**: every gunshot pulls in zombies within 45 m (70 m for the sniper) to investigate; sprinting near them is heard too. Hurting one always gives you away.
 - **Memory**: lose them and they keep hunting for ~7 s, then walk to where they last saw you, search around, and eventually give up and loiter there. Unaware zombies shuffle around their spot.
 - **Horde calls**: when one spots you it groans, and unaware zombies within 14 m come to look.
-- **Pathfinding**: they route around buildings, through doorways and up stairs (`ZombieNav`: a multi-level 0.5 m grid of the city scanned at startup — every floor, stair ramp and roof with standing room, joined where you could step between them — plus a shared flow field toward you). On a roof with stairs up to it, they come up after you; on one without, they crowd the street below and stare up.
+- **Pathfinding**: they route around buildings, through doorways and windows and up stairs (`ZombieNav`: a multi-level 0.5 m grid of the city scanned at startup — every floor, stair ramp and roof with standing room, joined where you could step between them — plus a shared flow field toward you). On a roof with stairs up to it, they come up after you; on one without, they crowd the street below and stare up.
 - **Tactics**: only 2 attack at once; the rest hover at arm's length and circle, so they **surround** you instead of queueing. In the open they **flank**, curving in from your sides.
 - **Aim dodge**: aim at a walker's head from 5–30 m and it may juke sideways (sprinters don't bother).
 - The endless spawner's horde always knows where you are. Tuning: `RE4Target` (Senses / Tactics), `RE4Target.MaxAttackers`.

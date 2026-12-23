@@ -30,7 +30,7 @@ public class RE4PauseMenu : MonoBehaviour
         "Sprint / open glider (in air)", "Jump / climb / vault", "Crouch / dodge / slide", "Dash (double-tap = quick turn)",
         "Aim", "Fire / knife slash (knife equipped)", "Reload", "Knife guard / parry", "Melee kick", "Grappling hook",
         "Pistol", "Shotgun", "Sniper rifle", "Knife", "TMP", "Bolt thrower", "Rocket launcher", "Grenade", "Flash grenade", "Incendiary grenade", "Magnum", "Semi-auto rifle",
-        "Flashlight", "Open case (inventory)", "Interact / take weapon",
+        "Flashlight", "Open case (inventory)", "Interact / take weapon", "Barricade a door or window",
     };
 
     void Update()

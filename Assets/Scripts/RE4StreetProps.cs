@@ -95,7 +95,7 @@ public static partial class RE4CityBlock
         CafeTable(13.2f, 65.2f); CafeTable(16.1f, 64.7f);
 
         // ---- Lanes behind the market hall and the shops
-        PalletStack(34.2f, 29.6f, 5); PalletStack(44.6f, 35.6f, 3);
+        PalletStack(34.2f, 29.6f, 5); PalletStack(49.4f, 35.6f, 3);
         Crate(47.4f, 29.4f, 1.2f, 1.2f, 1.2f, 0.15f); Crate(48.8f, 29.5f, 1.1f, 1.1f, 1.1f, 0.15f); Crate(48f, 29.5f, 1.1f, 1f, 1f, 1.35f);
         Dumpster(56.2f, 29.2f, 2f, 1.4f, 1.6f);
         RubbishHeap(58.6f, 29.2f, 2.4f, 2f, 0.15f);
@@ -153,7 +153,13 @@ public static partial class RE4CityBlock
             void Put(float a, float v, float la, float lv, System.Action<float, float> what)
             {
                 float across = side == 0 ? -RingFar - v - lv : side == 1 ? Depth + RingFar + v : side == 2 ? -RingFar - v - lv : Width + RingFar + v;
-                if (alongX) what(-20f + a, across); else what(across, -20f + a);
+                foreach (float shift in new[] { 0f, 2.8f, -2.8f })                // not across a back door or window
+                {
+                    float at = -20f + a + shift;
+                    if (alongX ? RE4Opening.Fouls(at, across, la, lv) : RE4Opening.Fouls(across, at, lv, la)) continue;
+                    if (alongX) what(at, across); else what(across, at);
+                    return;
+                }
             }
             int k = 0;
             for (float a = 5f + side * 1.7f; a < len - 5f; a += 8.3f, k++)

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
@@ -21,6 +22,108 @@ public static class RE4Interiors
     const float T = 0.4f, RampW = 2f, Slab = 0.3f, DoorW = 2.4f, DoorH = 3f, Floor0 = 0.15f;
     /// <summary>Furniture stays at c ≥ this (clear of the ramp strip).</summary>
     const float Clear = T + RampW + 0.8f;
+
+    // ------------------------------------------------------------------ The shell
+
+    /// <summary>Heights above each floor: a window's sill, and how tall it is. Low enough to vault.</summary>
+    public const float Sill = 0.95f, Tall = 1.5f;
+    /// <summary>Foot and top of the shop windows' glass, above the street.</summary>
+    public const float ShopSill = 1f, ShopTop = 2.65f;
+    /// <summary>Lengths of the shop windows left (from 1.5 m) and right (from 2 m past the middle) of the front door.</summary>
+    public static float LeftShop(float len) => len * 0.5f - 5.45f;
+    public static float RightShop(float len) => len * 0.5f - 3.5f;
+    /// <summary>The shop counter starts here and stops short of the smashed pane.</summary>
+    public const float CounterAt = 1.25f;
+    public static float Counter(float len) => Mathf.Min(3f, len * 0.5f - 7.5f);
+
+    /// <summary>A hole in a wall (open), or a window you only see daylight through.</summary>
+    public struct Hole { public float a0, a1, y0, y1; public bool open, door; }
+
+    /// <summary>
+    /// The doors and windows of one hollow building. Walls: 0 front, 1 back (measured along the street), 2 the end
+    /// where that starts, 3 the far end (measured in from the back). Heights are from the street.
+    /// </summary>
+    public sealed class Shell
+    {
+        public float len, dep, storey;
+        public int storeys;
+        public readonly List<Hole>[] walls = { new List<Hole>(), new List<Hole>(), new List<Hole>(), new List<Hole>() };
+
+        void Add(int wall, float a, float width, float y, float height, bool open, bool door = false) =>
+            walls[wall].Add(new Hole { a0 = a, a1 = a + width, y0 = y, y1 = y + height, open = open, door = door });
+
+        public static Shell Plan(float len, float dep, int storeys, float storey)
+        {
+            var sh = new Shell { len = len, dep = dep, storeys = storeys, storey = storey };
+            sh.Add(0, len * 0.5f - DoorW * 0.5f, DoorW, 0f, DoorH, true, true);      // onto the street
+            sh.Add(1, len - DoorW - 1f, DoorW, 0f, DoorH, true, true);               // onto the alley
+
+            // Shop windows: the last pane of the left one and the middle two of the right one are out
+            void Shop(float a, float width, int first, int count)
+            {
+                int panes = RE4Buildings.Panes(width);
+                float pw = width / panes;
+                for (int k = 0; k < panes; k++)
+                    if (k < first || k >= first + count) sh.Add(0, a + k * pw, pw, ShopSill, ShopTop - ShopSill, false);
+                sh.Add(0, a + first * pw, pw * count, ShopSill, ShopTop - ShopSill, true);
+            }
+            float left = LeftShop(len), right = RightShop(len);
+            Shop(1.5f, left, RE4Buildings.Panes(left) - 1, 1);
+            Shop(len * 0.5f + 2f, right, RE4Buildings.Panes(right) / 2 - 1, 2);
+
+            sh.Add(1, 9f, 1.5f, ShopSill, 1.6f, true);                               // back: past the foot of the ramp
+            sh.Add(2, dep * 0.5f + 1.6f, 1.5f, ShopSill, 1.6f, true);                // side street
+
+            // Upstairs: every third window on the street side is open, to climb in at or jump out of
+            for (int k = 1; k < storeys; k++)
+            {
+                int i = 0;
+                for (float a = 2f; a + 1.4f < len - 1f; a += RE4Buildings.WindowPitch, i++)
+                    sh.Add(0, a, 1.4f, storey * k + Sill, Tall, i % 3 == 1);
+            }
+            return sh;
+        }
+
+        /// <summary>Every open window: (wall, hole).</summary>
+        public void EachWindow(System.Action<int, Hole> what)
+        {
+            for (int i = 0; i < 4; i++)
+                foreach (var o in walls[i]) if (o.open && !o.door) what(i, o);
+        }
+
+        /// <summary>The solid parts of a wall within [a0, a1] × [y0, y1], as rectangles round its open holes.</summary>
+        public IEnumerable<(float a0, float a1, float y0, float y1)> Solid(int wall, float a0, float a1, float y0, float y1)
+        {
+            var cuts = new List<float> { a0, a1 };
+            foreach (var o in walls[wall])
+                if (o.open && o.y1 > y0 && o.y0 < y1)
+                    foreach (float c in new[] { o.a0, o.a1 }) if (c > a0 && c < a1) cuts.Add(c);
+            cuts.Sort();
+            for (int i = 0; i + 1 < cuts.Count; i++)
+            {
+                float mid = (cuts[i] + cuts[i + 1]) * 0.5f, from = y0;
+                if (cuts[i + 1] - cuts[i] < 0.005f) continue;
+                var over = walls[wall].FindAll(o => o.open && o.a0 < mid && o.a1 > mid && o.y1 > y0 && o.y0 < y1);
+                over.Sort((p, q) => p.y0.CompareTo(q.y0));
+                foreach (var o in over)
+                {
+                    if (o.y0 - from > 0.005f) yield return (cuts[i], cuts[i + 1], from, o.y0);
+                    from = Mathf.Max(from, o.y1);
+                }
+                if (y1 - from > 0.005f) yield return (cuts[i], cuts[i + 1], from, y1);
+            }
+        }
+
+        /// <summary>An open window on the storey at y looks onto [a0, a1] along a wall: keep furniture out of the way.</summary>
+        public bool Opens(int wall, float a0, float a1, float y)
+        {
+            foreach (var o in walls[wall])
+                if (o.open && o.a1 > a0 - 0.15f && o.a0 < a1 + 0.15f && o.y0 > y - 0.3f && o.y0 < y + 2f) return true;
+            return false;
+        }
+    }
+
+    static Shell shell;
 
     enum Use { Shop, Flat, Office, Store }
 
@@ -138,14 +241,15 @@ public static class RE4Interiors
     // ------------------------------------------------------------------ Entry point
 
     /// <summary>
-    /// Fit out one interior. <paramref name="n"/> storeys of <paramref name="storey"/> m; the front door is centred
-    /// on the street wall, the back door sits 1 m from the far end of the alley wall.
+    /// Fit out one interior; its size, storeys, doors and windows are those of <paramref name="plan"/>.
     /// </summary>
-    public static void Furnish(Frame frame, float len, float dep, float h, int n, float storey, int variant)
+    public static void Furnish(Frame frame, Shell plan, int variant)
     {
         MakeMaterials();
         F = frame;
-        float frontDoor = len * 0.5f - DoorW * 0.5f, backDoor = len - DoorW - 1f;
+        shell = plan;
+        float len = plan.len, dep = plan.dep, storey = plan.storey;
+        int n = plan.storeys;
 
         for (int k = 0; k < n; k++)
         {
@@ -160,13 +264,13 @@ public static class RE4Interiors
             B(T, T + RampW, len - 2f * T, dep - 2f * T - RampW, 0.006f, ceiling, top - 0.006f, false, 3f);
 
             Material wall = use == Use.Shop ? paintShop : use == Use.Flat ? wallpaper : use == Use.Office ? paintOffice : null;
-            if (wall != null) Walls(len, dep, y, top, wall, k == 0 ? frontDoor : -1f, k == 0 ? backDoor : -1f);
+            if (wall != null) Walls(len, dep, y, top, wall);
 
-            InnerWindows(len, dep, y, top, h);
+            InnerWindows(len, dep, y, top);
 
             switch (use)
             {
-                case Use.Shop: Shop(len, dep, y, frontDoor); break;
+                case Use.Shop: Shop(len, dep, y); break;
                 case Use.Flat: Flat(len, dep, y); break;
                 case Use.Office: Office(len, dep, y); break;
                 case Use.Store: Store(len, dep, y); break;
@@ -183,50 +287,36 @@ public static class RE4Interiors
 
     // ------------------------------------------------------------------ Shell finishes
 
-    /// <summary>Wall lining with a skirting board on all four inner faces, leaving door gaps (pass −1 for none).</summary>
-    static void Walls(float len, float dep, float y, float top, Material m, float frontDoor, float backDoor)
+    /// <summary>Wall lining with a skirting board on all four inner faces, round the doors and open windows.</summary>
+    static void Walls(float len, float dep, float y, float top, Material m)
     {
         const float th = 0.02f, sk = 0.04f, skH = 0.12f;
-        float hh = top - y;
-
-        // Along-street walls: front (c = dep − T) and back (c = T), split round the door.
-        void Run(float c0, float thick, bool front, float door)
+        for (int wall = 0; wall < 4; wall++)
         {
-            void Seg(float a0, float a1, float y0, float h0, bool skirt)
+            bool street = wall < 2;
+            float from = street ? T : T + th, to = street ? len - T : dep - T - th;
+            foreach (var (a0, a1, y0, y1) in shell.Solid(wall, from, to, y, top))
             {
-                if (a1 - a0 < 0.05f) return;
-                B(a0, front ? c0 - thick : c0, a1 - a0, thick, h0, m, y0, false, 3f);
-                if (skirt) B(a0, front ? c0 - sk : c0, a1 - a0, sk, skH, skirting, y0);
+                bool skirt = y0 < y + 0.01f;
+                switch (wall)
+                {
+                    case 0: B(a0, dep - T - th, a1 - a0, th, y1 - y0, m, y0, false, 3f); if (skirt) B(a0, dep - T - sk, a1 - a0, sk, skH, skirting, y0); break;
+                    case 1: B(a0, T, a1 - a0, th, y1 - y0, m, y0, false, 3f); if (skirt) B(a0, T, a1 - a0, sk, skH, skirting, y0); break;
+                    case 2: B(T, a0, th, a1 - a0, y1 - y0, m, y0, false, 3f); if (skirt) B(T, a0, sk, a1 - a0, skH, skirting, y0); break;
+                    default: B(len - T - th, a0, th, a1 - a0, y1 - y0, m, y0, false, 3f); if (skirt) B(len - T - sk, a0, sk, a1 - a0, skH, skirting, y0); break;
+                }
             }
-            if (door < 0f) { Seg(T, len - T, y, hh, true); return; }
-            Seg(T, door, y, hh, true);
-            Seg(door + DoorW, len - T, y, hh, true);
-            if (top > DoorH + 0.05f) Seg(door, door + DoorW, DoorH, top - DoorH, false);
         }
-        Run(dep - T, th, true, frontDoor);
-        Run(T, th, false, backDoor);
-
-        // End walls (a = T and a = len − T), between the linings above
-        B(T, T + th, th, dep - 2f * T - 2f * th, hh, m, y, false, 3f);
-        B(len - T - th, T + th, th, dep - 2f * T - 2f * th, hh, m, y, false, 3f);
-        B(T, T + sk, sk, dep - 2f * T - 2f * sk, skH, skirting, y);
-        B(len - T - sk, T + sk, sk, dep - 2f * T - 2f * sk, skH, skirting, y);
     }
 
-    /// <summary>The street-face windows (every 3.5 m, one row per 3 m floor) seen from inside, where they fit a storey.</summary>
-    static void InnerWindows(float len, float dep, float y, float top, float h)
+    /// <summary>The street-face windows that still have their glass, seen from inside: daylight, and an inner sill.</summary>
+    static void InnerWindows(float len, float dep, float y, float top)
     {
-        for (int f = 1; 1f + 3f * f + 1.6f < h; f++)
+        foreach (var o in shell.walls[0])
         {
-            // Clip the window to this storey (floors inside are ~4 m, the facade grid is 3 m)
-            float wy = Mathf.Max(1f + 3f * f, y + 0.25f), wt = Mathf.Min(1f + 3f * f + 1.6f, top - 0.1f);
-            if (wt - wy < 0.6f) continue;
-            bool sill = wy - (1f + 3f * f) < 0.01f;
-            for (float a = 2f; a + 1.4f < len - 1f; a += 3.5f)
-            {
-                RE4Streets.Upright(B(a, dep - T - 0.06f, 1.4f, 0.035f, wt - wy, daylight[rng.Next(3)], wy));
-                if (sill) B(a - 0.1f, dep - T - 0.2f, 1.6f, 0.18f, 0.05f, wood, wy - 0.05f);   // inner sill
-            }
+            if (o.y0 < y || o.y1 > top) continue;
+            if (!o.open) RE4Streets.Upright(B(o.a0, dep - T - 0.06f, o.a1 - o.a0, 0.035f, o.y1 - o.y0, daylight[rng.Next(3)], o.y0));
+            if (!o.open && o.y0 > ShopTop) B(o.a0 - 0.1f, dep - T - 0.2f, o.a1 - o.a0 + 0.2f, 0.18f, 0.05f, wood, o.y0 - 0.05f);
         }
     }
 
@@ -288,24 +378,23 @@ public static class RE4Interiors
     }
 
     /// <summary>Ground floor: a corner shop/bar. Counter (built by the shell), back bar, stools, café tables, fridge.</summary>
-    static void Shop(float len, float dep, float y, float frontDoor)
+    static void Shop(float len, float dep, float y)
     {
-        float ca = len * 0.15f, front = dep - T;
+        float ca = CounterAt, cl = Counter(len), front = dep - T;
         // Counter top + front panel over the shell's counter block
-        B(ca - 0.05f, front - 1.65f, 3.1f, 0.9f, 0.05f, darkWood, y + 1.1f);
-        B(ca, front - 1.62f, 3f, 0.02f, 1.1f, wood, y);
-        // Back bar: shelves of bottles against the front wall
+        B(ca - 0.05f, front - 1.65f, cl + 0.1f, 0.9f, 0.05f, darkWood, y + 1.1f);
+        B(ca, front - 1.62f, cl, 0.02f, 1.1f, wood, y);
+        // Back bar: shelves of bottles across the shop window
         for (int i = 0; i < 3; i++)
         {
             float sy = y + 1.1f + i * 0.45f;
-            B(ca, front - 0.3f, 3f, 0.28f, 0.03f, darkWood, sy);
-            for (float p = ca + 0.1f; p < ca + 2.9f; p += R(0.12f, 0.2f))
+            B(ca, front - 0.3f, cl, 0.28f, 0.03f, darkWood, sy);
+            for (float p = ca + 0.1f; p < ca + cl - 0.1f; p += R(0.12f, 0.2f))
                 Cyl(p, front - 0.15f, 0.07f, R(0.22f, 0.32f), bottles[rng.Next(bottles.Length)], sy + 0.03f);
         }
         // Stools along the counter
-        for (int i = 0; i < 4; i++)
+        for (float a = ca + 0.4f; a < ca + cl - 0.2f; a += 0.75f)
         {
-            float a = ca + 0.4f + i * 0.75f;
             Cyl(a, front - 2.15f, 0.06f, 0.7f, metal, y);
             Cyl(a, front - 2.15f, 0.38f, 0.06f, darkWood, y + 0.7f);
         }
@@ -366,8 +455,9 @@ public static class RE4Interiors
     static void Office(float len, float dep, float y)
     {
         float front = dep - T;
-        for (float a = 1.9f; a + 1.6f < len - 1f; a += 3.5f)
+        for (float a = 1.9f; a + 1.6f < len - 1f; a += RE4Buildings.WindowPitch)
         {
+            if (shell.Opens(0, a, a + 1.6f, y)) continue;                          // nothing in front of an open window
             B(a, front - 0.85f, 1.6f, 0.8f, 0.04f, wood, y + 0.72f);               // desk top
             B(a, front - 0.85f, 0.04f, 0.8f, 0.72f, metal, y);
             B(a + 1.56f, front - 0.85f, 0.04f, 0.8f, 0.72f, metal, y);
@@ -411,12 +501,10 @@ public static class RE4Interiors
         B(pa + 0.25f, pc + 0.2f, 0.6f, 0.5f, 0.4f, cardboard, y + 0.59f);
         Solid(pa, pc, 1.2f, 1f, 0.99f, y);
         // Drums
-        for (int i = 0; i < 3; i++)
-        {
-            float a = len * 0.82f - i * 0.65f, c = dep - T - 0.6f;
-            Cyl(a, c, 0.58f, 0.9f, barrel, y);
-        }
-        Solid(len * 0.82f - 1.6f, dep - T - 0.9f, 1.9f, 0.6f, 0.9f, y);
+        float da = len * 0.82f;
+        while (da > len * 0.4f && shell.Opens(0, da - 1.6f, da + 0.3f, y)) da -= 0.4f;
+        for (int i = 0; i < 3; i++) Cyl(da - i * 0.65f, dep - T - 0.6f, 0.58f, 0.9f, barrel, y);
+        Solid(da - 1.6f, dep - T - 0.9f, 1.9f, 0.6f, 0.9f, y);
     }
 
     /// <summary>Steel pallet racking: uprights, three shelves, boxes; one solid block for collision.</summary>

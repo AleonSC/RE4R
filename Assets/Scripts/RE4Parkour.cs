@@ -642,7 +642,7 @@ public class RE4Parkour : MonoBehaviour
                 break;
             }
         }
-        if (!found) return false;
+        if (!found || wall.collider.GetComponent<NoGrapple>()) return false; // (nothing to hold on a barricade)
 
         inward = -wall.normal;
         inward.y = 0f;
@@ -699,6 +699,7 @@ public class RE4Parkour : MonoBehaviour
     {
         Vector3 hv = new Vector3(planarVel.x, 0f, planarVel.z);
         float hs = hv.magnitude;
+        if (TryVaultWindow(planarVel, fwd)) return true;
         // At speed the press can come earlier: otherwise you'd leave the ground first and catch the ledge a beat later.
         float reach = climbCheckDistance + Mathf.Max(assist ? ledgeAssistReach : 0f, Mathf.Min(hs, 8f) * ledgeReachPerSpeed);
         float maxH = maxClimbHeight + (assist ? ledgeAssistUp : 0f);
@@ -713,6 +714,8 @@ public class RE4Parkour : MonoBehaviour
         Vector3 feet = transform.position;
         float h = topY - feet.y;
         if (h < minClimbHeight || h > maxH) return false;
+        Vector3 lip = new Vector3(wallPoint.x, topY, wallPoint.z);
+        if (RE4Opening.Between(lip - inward * 0.3f, lip + inward * 0.8f) != null) return false; // the sill of a boarded-up window
         float gap = Mathf.Max(0f, Vector3.Dot(wallPoint - feet, inward)); // to the face
 
         if (h <= maxVaultHeight && hs >= vaultMinSpeed
@@ -743,6 +746,68 @@ public class RE4Parkour : MonoBehaviour
         float keep = Mathf.Lerp(1f, climbMomentumKeep, Mathf.InverseLerp(0.6f, 2f, h));
         BeginPath(stand, inward * Mathf.Max(1.5f, hs * keep), topY, (0.25f + 0.15f * h) * Mathf.Lerp(1f, 0.75f, run));
         return true;
+    }
+
+    // ------------------------------------------------------------------ windows
+
+    float windowDuck;                      // how far the eyes drop to clear the top of the window you're going through
+    static float DuckUnder(RE4Opening o) => Mathf.Clamp(2.25f - o.Height, 0.35f, 0.95f);
+
+    /// <summary>
+    /// An open window in front of you (a gap in the wall too low to run through): over the sill and in, or out again.
+    /// Works from a standstill, and upstairs, where you come out into thin air. Not past a barricade.
+    /// </summary>
+    bool TryVaultWindow(Vector3 planarVel, Vector3 fwd)
+    {
+        Vector3 feet = transform.position, hv = new Vector3(planarVel.x, 0f, planarVel.z);
+        float hs = hv.magnitude, reach = climbCheckDistance + Mathf.Min(hs, 8f) * ledgeReachPerSpeed;
+        foreach (var o in RE4Opening.All)
+        {
+            if (!o.Window || o.Blocked) continue;
+            float up = o.Foot.y - feet.y, depth = o.Depth(feet), way = depth < 0f ? 1f : -1f, gap = Mathf.Abs(depth) - o.Wall * 0.5f;
+            if (up < -0.5f || up > maxVaultHeight || gap > reach || gap < -0.05f) continue;
+            Vector3 through = o.In * way;
+            float straight = Vector3.Dot(fwd, through);
+            if (straight < 0.64f) continue;                                    // within 50° of square on
+            float half = o.Width * 0.5f, side = o.Side(feet) + Vector3.Dot(fwd, o.Along) / straight * Mathf.Abs(depth);
+            if (Mathf.Abs(side) > half + 0.15f) continue;                      // looking past it
+            side = Mathf.Clamp(side, -half + 0.35f, half - 0.35f);
+            if (!o.RoomAt(side)) continue;                                     // somebody else is coming through
+
+            // Somewhere to come down: the floor on the other side, or a long drop
+            for (float d = 0.7f; d < 1.3f; d += 0.25f)
+            {
+                Vector3 over = o.At(side, way * (o.Wall * 0.5f + d), 0.3f);
+                if (!ClearOfScenery(o.At(side, 0f, 0.3f), over)) break;
+                bool floor = Physics.Raycast(over, Vector3.down, out var g, 3f, Mask, QueryTriggerInteraction.Ignore);
+                Vector3 land = floor ? g.point : over + Vector3.down * 3f;
+                if (floor && !HasHeadroom(land)) continue;
+
+                SetGrip(o.At(side, -way * o.Wall * 0.5f, 0f), through);
+                State = Move.Vaulting;
+                float dist = new Vector2(land.x - feet.x, land.z - feet.z).magnitude, exit = Mathf.Max(hs, 3.4f);
+                float dur = Mathf.Clamp(2f * dist / (new Vector2(entryVel.x, entryVel.z).magnitude + exit), 0.42f, 0.75f);
+                BeginPath(land, through * exit, o.Foot.y + 0.06f, dur, dur * Mathf.Clamp((gap + o.Wall * 0.5f) / Mathf.Max(dist, 0.1f), 0.35f, 0.65f), true);
+                windowDuck = DuckUnder(o);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>Hanging from the sill of an open window: pull up and climb in through it.</summary>
+    bool TryClimbInWindow()
+    {
+        foreach (var o in RE4Opening.All)
+        {
+            if (!o.Window || o.Blocked || Mathf.Abs(o.Foot.y - holdPoint.y) > 0.15f) continue;
+            float depth = o.Depth(holdPoint), way = depth < 0f ? 1f : -1f;
+            if (Mathf.Abs(depth) > o.Wall * 0.5f + 0.3f || Mathf.Abs(o.Side(holdPoint)) > o.Width * 0.5f - 0.1f || Vector3.Dot(holdInward, o.In * way) < 0.7f) continue;
+            if (!TryMantleFromHang(1.5f)) return false;
+            windowDuck = DuckUnder(o);
+            return true;
+        }
+        return false;
     }
 
     static readonly RaycastHit[] pathHits = new RaycastHit[16];
@@ -833,6 +898,7 @@ public class RE4Parkour : MonoBehaviour
         float skin = cc.skinWidth; // the controller rests this far above the floor
         pathFrom = transform.position;
         pathTo = to + Vector3.up * skin;
+        windowDuck = 0f;
         pathApex = Mathf.Max(apex + skin, pathTo.y);
         pathFall = fall;
         moveDur = dur;
@@ -1124,6 +1190,7 @@ public class RE4Parkour : MonoBehaviour
                 continue;
 
             hopping = false;
+            if (RE4Opening.Between(holdPoint - holdInward * 0.45f, stand) != null) return false; // boarded up
             State = Move.Climbing;
             // Lower floor beyond the lip (a parapet): up, across the top, then drop down the far side.
             bool drop = fy < top - 0.3f;
@@ -1204,12 +1271,12 @@ public class RE4Parkour : MonoBehaviour
                 for (float d = climbLeapSide; d >= 0.6f; d -= 0.2f)
                     if (TryHop(holdPoint + right * (side * d), top - 1f, top + 1f)) return Control.Override;
             }
-            if (TryMantleFromHang(0f) || TryHop(holdPoint, top + 0.3f, top + climbLeapReach) || TryMantleFromHang(1.5f))
+            if (TryClimbInWindow() || TryMantleFromHang(0f) || TryHop(holdPoint, top + 0.3f, top + climbLeapReach) || TryMantleFromHang(1.5f))
                 return Control.Override;
             return Control.Override;
         }
 
-        if (move.y > 0.5f && (TryMantleFromHang(0f) || TryHop(holdPoint, top + 0.3f, top + climbReachUp) || TryMantleFromHang(1.5f)))
+        if (move.y > 0.5f && (TryClimbInWindow() || TryMantleFromHang(0f) || TryHop(holdPoint, top + 0.3f, top + climbReachUp) || TryMantleFromHang(1.5f)))
             return Control.Override;
         if (move.y < -0.5f && TryHopDown(top)) return Control.Override;
 
@@ -2502,6 +2569,9 @@ public class RE4Parkour : MonoBehaviour
 
     // ------------------------------------------------------------------ camera
 
+    /// <summary>Down before the wall, up again once through it.</summary>
+    float Ducking(float p) => windowDuck * Mathf.SmoothStep(0f, 1f, p / 0.22f) * (1f - Mathf.SmoothStep(0f, 1f, (p - 0.68f) / 0.32f));
+
     void UpdateCameraFx(float speed, float dt)
     {
         float roll = 0f, eye = 0f, pitch = 0f;
@@ -2511,14 +2581,14 @@ public class RE4Parkour : MonoBehaviour
             {
                 float p = Mathf.Clamp01((Time.time - moveStart) / moveDur);
                 pitch = Mathf.Sin(p * Mathf.PI) * 9f;
-                eye = -Mathf.Sin(p * Mathf.PI) * 0.2f;
+                eye = -Mathf.Sin(p * Mathf.PI) * 0.2f - Ducking(p);
                 break;
             }
             case Move.Vaulting:
             {
                 float p = Mathf.Clamp01((Time.time - moveStart) / moveDur);
                 roll = Mathf.Sin(p * Mathf.PI) * 6f;
-                eye = -Mathf.Sin(p * Mathf.PI) * 0.35f; // legs tucked up to the side
+                eye = windowDuck > 0f ? -Ducking(p) : -Mathf.Sin(p * Mathf.PI) * 0.35f; // legs tucked up to the side
                 break;
             }
             case Move.WallClimbing:

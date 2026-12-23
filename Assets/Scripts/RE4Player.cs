@@ -173,6 +173,7 @@ public class RE4Player : MonoBehaviour
         if (!GetComponent<RE4PauseMenu>()) gameObject.AddComponent<RE4PauseMenu>();
         if (!GetComponent<RE4Footsteps>()) gameObject.AddComponent<RE4Footsteps>();
         if (!GetComponent<RE4MapEditor>()) gameObject.AddComponent<RE4MapEditor>();
+        if (!GetComponent<RE4BarricadeKit>()) gameObject.AddComponent<RE4BarricadeKit>();
         LockCursor(true);
     }
 
