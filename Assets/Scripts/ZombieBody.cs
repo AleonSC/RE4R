@@ -506,7 +506,11 @@ public class ZombieBody : MonoBehaviour
         if (dir == Vector3.zero) dir = -transform.forward;
         float dmg = Mathf.Min(target.LastDamage, 12f);
         var l = new ZombieRagdoll.Launch { velocity = moveVel, part = ragdoll.Chest };
-        if (target.LastDropKick != Vector3.zero)
+        if (target.LastDropKick != Vector3.zero && target.LastHitSweep)
+        {   // the slide tackle finished it: goes over the same way, and stays down
+            Sweep(ref l, target.LastDropKick); l.limp = 0.35f;
+        }
+        else if (target.LastDropKick != Vector3.zero)
         {   // kicked to death: sent flying, harder than a live one
             Vector3 launch = Vector3.ClampMagnitude(target.LastDropKick * 1.2f, 8.5f);
             l.velocity = moveVel * 0.3f + launch * 0.85f; l.topple = new Vector3(launch.x, 0f, launch.z) * 0.35f;
@@ -530,18 +534,25 @@ public class ZombieBody : MonoBehaviour
         TrailsOff();
         ragdolledAt = Time.time;
         var l = new ZombieRagdoll.Launch { alive = true };
-        if (target.LastHitSweep)
-        {   // slide tackle: feet swept out along the slide, upper body pitches over the other way
-            Vector3 f = Flat(launch);
-            l.velocity = moveVel * 0.2f + Vector3.up * 1.2f + f * 2.2f; l.topple = f * -4.2f;
-            l.part = ragdoll.Hips; l.impulse = f * 30f;
-        }
+        if (target.LastHitSweep) Sweep(ref l, launch);
         else
         {
             l.velocity = moveVel * 0.3f + launch * 0.8f; l.topple = new Vector3(launch.x, 0f, launch.z) * 0.35f;
             l.part = ragdoll.Chest; l.impulse = Flat(launch) * 55f;
         }
         ragdoll.Activate(l, PlayerCollider());
+    }
+
+    /// <summary>
+    /// Slide tackle: feet knocked out along the slide, as hard as it was fast, while the upper body pitches over
+    /// the other way. Capped: much harder and it flips right over onto its back.
+    /// </summary>
+    void Sweep(ref ZombieRagdoll.Launch l, Vector3 slide)
+    {
+        Vector3 f = Flat(slide);
+        float feet = Mathf.Clamp(slide.magnitude * 0.4f, 2.2f, 4.2f);
+        l.velocity = moveVel * 0.2f + Vector3.up * 1.2f + f * feet; l.topple = f * (feet * -1.9f);
+        l.part = ragdoll.Hips; l.impulse = f * 30f;
     }
 
     // Get-up blend: the bones start where the ragdoll left them and ease into the animated pose.

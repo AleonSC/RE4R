@@ -368,7 +368,7 @@ public class RE4Parkour : MonoBehaviour
     float dkStart, dkLandedAt;
     bool dkHitAny;
     readonly System.Collections.Generic.HashSet<RE4Target> dkHit = new System.Collections.Generic.HashSet<RE4Target>();
-    static readonly Collider[] dkCols = new Collider[32];
+    static readonly Collider[] dkCols = new Collider[128]; // (a zombie is 11 of them: room for a crowd)
     AudioSource dkSrc;
     Sfx.Bank kickSfx;
 
@@ -2196,18 +2196,19 @@ public class RE4Parkour : MonoBehaviour
         slideEndedAt = -10f;   // the next surge is a full one
     }
 
-    /// <summary>Anything standing in front of your feet mid-slide has its legs taken out.</summary>
+    /// <summary>
+    /// Anything on its feet in the way of yours mid-slide, from beside you to a boot's length ahead, has its legs
+    /// taken out: the faster the slide, the harder it goes over.
+    /// </summary>
     void SlideTackle()
     {
-        Vector3 c = transform.position + Vector3.up * 0.45f + slideDir * 0.6f;
-        int n = Physics.OverlapSphereNonAlloc(c, 0.6f, dkCols, Mask, QueryTriggerInteraction.Ignore);
+        Vector3 c = transform.position + Vector3.up * 0.45f;
+        int n = Physics.OverlapCapsuleNonAlloc(c + slideDir * 0.25f, c + slideDir * 0.65f, 0.6f, dkCols, Mask, QueryTriggerInteraction.Ignore);
         for (int i = 0; i < n; i++)
         {
             var box = dkCols[i].GetComponent<TargetHitbox>();
-            if (!box || !box.owner || !box.owner.IsAlive || box.owner.Ragdolled || box.owner.IsFlying
-                || box.owner.Crawling || box.owner.CurrentState == RE4Target.State.Knockdown)
-                continue;
-            box.owner.DropKick(slideDir * 3f, slideTackleDamage, true);
+            if (!box || !box.owner || !box.owner.OnItsFeet) continue;
+            box.owner.DropKick(slideDir * Mathf.Max(slideSpd, 3f), slideTackleDamage, true);
             if (!dkSrc)
             {
                 dkSrc = gameObject.AddComponent<AudioSource>();
