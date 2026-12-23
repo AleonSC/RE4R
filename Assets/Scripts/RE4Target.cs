@@ -211,6 +211,7 @@ public class RE4Target : MonoBehaviour
     RE4Opening climbing;                   // the window it's halfway through
     bool atWay;                            // standing at `way`, ready to climb or swing
     bool clearWay;                         // nothing low (a wall, a counter, a window sill) between it and the player
+    bool straightWay;                      // clearWay, and it can walk that way: neither is up on some stairs with a drop between them
     float climbT, climbTime, climbSide, climbFrom, climbTo, climbY0, climbY1;
     Vector3 slip;                          // still to slide, knocked off a sill
     /// <summary>How many can beat on one barricade at once.</summary>
@@ -481,7 +482,7 @@ public class RE4Target : MonoBehaviour
         Vector3 step = shove * (1f - Mathf.Exp(-ShoveRate * dt));
         shove -= step;
         float len = step.magnitude;
-        if (WallHit(transform.position + Vector3.up * 0.6f, step / len, len + 0.35f) || BoardedOff(step / len, len + 0.35f)) shove = Vector3.zero;
+        if (WallHit(transform.position + Vector3.up * Knee, step / len, len + 0.35f) || BoardedOff(step / len, len + 0.35f)) shove = Vector3.zero;
         else transform.position += step;
     }
 
@@ -731,6 +732,8 @@ public class RE4Target : MonoBehaviour
         seesPlayer = CanSee(dist);
         clearWay = dist < 9f && !Occluded(transform.position + Vector3.up * 0.6f, Flat(player.transform.position, transform.position.y + 0.6f))
                    && RE4Opening.Between(transform.position, player.transform.position) == null;
+        // One of us part-way up some stairs: a clear view isn't a way there (it can be in under them, or off the side)
+        straightWay = clearWay && (LevelWithPlayer() || ZombieNav.StraightToPlayer(transform.position));
         if (huntsPlayer || seesPlayer) { Notice(); return; }
         if (player.IsSprinting && dist < 9f) Hear(player.transform.position, 9f); // heavy footsteps
         if (Mind == Awareness.Alert && Time.time - lastSeen > memoryTime)
@@ -792,12 +795,13 @@ public class RE4Target : MonoBehaviour
             // reachable: they're right here on our level, close enough to go straight for them.
             bool routable = ZombieNav.CanReachPlayer(pos);
             bool reachable = routable && SameLevel();
-            bool direct = seesPlayer && clearWay && dist < 9f && reachable;
+            bool direct = seesPlayer && straightWay && dist < 9f && reachable;
+            bool room = LevelWithPlayer(); // to spread out: on the stairs they queue
             bool atGoal = false;
             if (direct)
             {
                 dir = toP.normalized;
-                if (dist > 3.5f)
+                if (dist > 3.5f && room)
                 {
                     // flank: curve in toward a spot beside the player instead of walking up the barrel
                     Vector3 spot = player.transform.position + Quaternion.Euler(0f, flankAngle, 0f) * (-toP.normalized) * Mathf.Min(dist * 0.6f, 4f);
@@ -823,7 +827,7 @@ public class RE4Target : MonoBehaviour
             {
                 face = toP;
                 bool myTurn = ActiveAttackers() < MaxAttackers && now >= nextAttack - 0.4f;
-                if (!myTurn)
+                if (!myTurn && room)
                 {
                     // wait for a turn: hold at arm's length and circle, so they surround you instead of queueing
                     if (now >= nextCircleFlip) { nextCircleFlip = now + Random.Range(2.5f, 6f); if (Random.value < 0.4f) circleSign = -circleSign; }
@@ -986,7 +990,7 @@ public class RE4Target : MonoBehaviour
     void LeaveWays()
     {
         way = smashing = climbing = null;
-        atWay = clearWay = false;
+        atWay = clearWay = straightWay = false;
         slip = Vector3.zero;
     }
 
@@ -1061,6 +1065,8 @@ public class RE4Target : MonoBehaviour
         return push;
     }
 
+    const float Knee = ZombieNav.Knee;
+
     static readonly float[] StepAngles = { 0f, 45f, -45f, 90f, -90f };
 
     /// <summary>Walk forward, sliding around walls instead of through them (no navmesh in the demo).</summary>
@@ -1077,11 +1083,13 @@ public class RE4Target : MonoBehaviour
 
     bool Blocked(Vector3 dir)
     {
-        return WallHit(transform.position + Vector3.up * 0.6f, dir, 0.7f) || BoardedOff(dir, 0.5f); // a wall, not an enemy body part
+        return WallHit(transform.position + Vector3.up * Knee, dir, 0.7f) || BoardedOff(dir, 0.5f); // a wall, not an enemy body part
     }
 
     /// <summary>Can't hit a player standing on a rooftop.</summary>
     bool SameLevel() => player && Mathf.Abs(player.transform.position.y - transform.position.y) < 1.2f;
+    /// <summary>On the same floor, near enough: not one of us part-way up some stairs.</summary>
+    bool LevelWithPlayer() => player && Mathf.Abs(player.transform.position.y - transform.position.y) < 0.5f;
 
     void BeginWindup(bool grab, float now)
     {
@@ -1170,7 +1178,7 @@ public class RE4Target : MonoBehaviour
                         dir.Normalize();
                         // walking where it faces is full speed; shuffling sideways or back is slower
                         if (face == Vector3.zero) speed *= Mathf.Lerp(0.35f, 1f, Mathf.Clamp01(Vector3.Dot(transform.forward, dir)));
-                        bool holdingOff = Mind == Awareness.Alert && dist <= stopDistance && clearWay;
+                        bool holdingOff = Mind == Awareness.Alert && dist <= stopDistance && clearWay && SameLevel(); // (not from the floor above or below you)
                         if (!holdingOff || Vector3.Dot(dir, toP) < 0f) StepAround(dir, speed * m * dt);
                         sway = Mathf.Sin(now * 3f + spawnPos.x) * 4f;
                     }
@@ -1295,7 +1303,7 @@ public class RE4Target : MonoBehaviour
     float GroundY()
     {
         float best = float.NegativeInfinity;
-        int n = Physics.RaycastNonAlloc(transform.position + Vector3.up * 0.5f, Vector3.down, RayBuf, 120f, ~(1 << 2),
+        int n = Physics.RaycastNonAlloc(transform.position + Vector3.up * Knee, Vector3.down, RayBuf, 120f, ~(1 << 2),
                                         QueryTriggerInteraction.Ignore);
         for (int i = 0; i < n; i++)
             if (!RayBuf[i].collider.TryGetComponent<TargetHitbox>(out _) && RayBuf[i].point.y > best) best = RayBuf[i].point.y;
