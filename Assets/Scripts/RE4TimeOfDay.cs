@@ -68,10 +68,10 @@ public static class RE4TimeOfDay
             captured = true;
         }
 
-#if UNITY_2023_1_OR_NEWER
-#pragma warning disable CS0618 // sort-mode overload deprecated in newer Unity; still needed for older 2023/6.0
+#if UNITY_6000_7_OR_NEWER
+        foreach (var l in Object.FindObjectsByType<Light>())
+#elif UNITY_2023_1_OR_NEWER
         foreach (var l in Object.FindObjectsByType<Light>(FindObjectsSortMode.None))
-#pragma warning restore CS0618
 #else
         foreach (var l in Object.FindObjectsOfType<Light>())
 #endif

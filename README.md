@@ -3,7 +3,7 @@
 First-person controller + handgun with RE4 Remake–style movement and aiming, on a flat test plane.
 
 ## Run
-1. Open this folder in Unity Hub (made for Unity 6; 2022.3+ should work).
+1. Open this folder in Unity Hub with **Unity 6000.7.1f1** (6.7 LTS). Older versions from 2022.3 should still work.
 2. Open any empty scene and press **Play**. `RE4DemoBootstrap` builds the level, player, gun and targets in code.
 
 To use in your own scene: add a GameObject with `CharacterController` + `RE4Player`, then add `RE4Gun` (one per weapon, pick a Kind), `RE4WeaponSwitcher` and `RE4Knife` to its camera.
