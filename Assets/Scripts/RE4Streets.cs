@@ -330,6 +330,7 @@ public static class RE4Streets
         Vector3 perchTop = RE4CityBlock.P(x, s, y0 + h + 0.07f);
         post.AddComponent<RE4Perch>().Top = perchTop;
         cap.AddComponent<RE4Perch>().Top = perchTop;
+        RE4Pipe.Add(RE4CityBlock.P(x, s, y0), RE4CityBlock.P(x, s, y0 + h), 0.07f).Cap = perchTop;
         Prims.Make(PrimitiveType.Cylinder, null, RE4CityBlock.P(x, s, y0 + 0.4f),
                    new Vector3(0.26f, 0.4f, 0.26f), lampPost, false).name = "LampPost";   // base
         // Arm + head

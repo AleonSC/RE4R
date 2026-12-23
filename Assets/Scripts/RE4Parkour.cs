@@ -24,6 +24,8 @@ using UnityEngine;
 ///   faster downhill. Space jumps off with your speed, crouch drops; you let go by yourself at the end.
 /// - Swing bars (<see cref="RE4Bar"/>): jump at the bar to grab it and swing round it (W pumps); Space lets go
 ///   and flings you forward and up. Crouch drops.
+/// - Poles and bars (<see cref="RE4Pipe"/>: scaffolding, rails, lattice, lamp posts, ladders): jump at one holding Space
+///   to climb it (RE4ParkourPipes.cs).
 /// - Slide: crouch while sprinting, or hold crouch in the air (or through a vault, climb or roll) to come down sliding.
 ///   Landing in a slide and jumping out of one each add a little speed, up to a limit, so jump, slide, jump carries
 ///   further and further. Slopes speed you up well past that; ramps throw you off the top. Steer by looking or with
@@ -44,7 +46,7 @@ using UnityEngine;
 /// RE4Player calls <see cref="Tick"/> once per frame from its movement step.
 /// </summary>
 [RequireComponent(typeof(RE4Player))]
-public class RE4Parkour : MonoBehaviour
+public partial class RE4Parkour : MonoBehaviour
 {
     [Header("Jump")]
     public float jumpSpeed = 7f;
@@ -243,7 +245,7 @@ public class RE4Parkour : MonoBehaviour
     [Tooltip("Shimmy speeds up / slows down this fast (m/s²).")]
     public float shimmyAccel = 9f;
 
-    public enum Move { None, Climbing, Vaulting, WallRunning, Sliding, Rolling, Grappling, Gliding, Hanging, WallClimbing, DropKicking, Ziplining, Swinging }
+    public enum Move { None, Climbing, Vaulting, WallRunning, Sliding, Rolling, Grappling, Gliding, Hanging, WallClimbing, DropKicking, Ziplining, Swinging, PoleClimbing, BarHanging }
     public enum Control { Normal, NoGravity, Override }
 
     public Move State { get; private set; }
@@ -264,7 +266,7 @@ public class RE4Parkour : MonoBehaviour
     /// <summary>The gun hand is needed for the scenery (hanging, mantling, vaulting...): the weapon is stowed.</summary>
     public bool HandsBusy => State == Move.Hanging || State == Move.Climbing || State == Move.Vaulting
                              || State == Move.Ziplining || State == Move.Swinging || State == Move.WallClimbing || State == Move.Gliding
-                             || State == Move.WallRunning && wallSide > 0f;
+                             || State == Move.WallRunning && wallSide > 0f || OnPipe;
     /// <summary>The lip the hands are on (or heading for, mid-hop), at the hold's top height.</summary>
     public Vector3 GripPoint => holdPoint;
     /// <summary>Into the wall at the grip.</summary>
@@ -272,9 +274,9 @@ public class RE4Parkour : MonoBehaviour
     /// <summary>Where the hands were before the current hop.</summary>
     public Vector3 GripPrev { get; private set; }
     public Vector3 GripPrevInward { get; private set; }
-    public bool Hopping => State == Move.Hanging && hopping;
+    public bool Hopping => (State == Move.Hanging || OnPipe) && hopping;
     /// <summary>0..1 through the current hop, mantle or vault.</summary>
-    public float MoveProgress => State == Move.Hanging
+    public float MoveProgress => State == Move.Hanging || OnPipe
         ? (hopping ? Mathf.Clamp01((Time.time - hopStart) / hopDur) : 1f)
         : Mathf.Clamp01((Time.time - moveStart) / Mathf.Max(moveDur, 1e-3f));
 
@@ -386,7 +388,7 @@ public class RE4Parkour : MonoBehaviour
 
     // Grab blending (cables, bars): offset from the hang pose (and the speed it had) that eases away
     Vector3 grabOffset, grabVel;
-    float grabBlendStart = -10f;
+    float grabBlendStart = -10f, grabBlendDur = 0.25f;
 
     // Grappling hook
     Vector3 hookTarget, anchor, swingVel;
@@ -508,6 +510,9 @@ public class RE4Parkour : MonoBehaviour
         if (grounded && !prevGrounded && State != Move.Climbing && State != Move.Vaulting) OnLand(-vy, airTime, ref planarVel);
         prevGrounded = grounded;
 
+        pipeAhead = grounded && State == Move.None && input && !player.IsAiming && !player.ActionLocked && !player.IsSprinting && !player.BuildMode
+                    && FindPipe(Flat(transform.forward), out _, out _, out _, out _);
+
         if (launching) TickLaunch(grounded, ref planarVel, dt);
         TickCarry(move, grounded, ref planarVel, dt);
 
@@ -515,7 +520,7 @@ public class RE4Parkour : MonoBehaviour
         UpdateHookTarget();
         if (input && GameInput.GrapplePressed && HookTargetValid && !player.ActionLocked
             && State != Move.Climbing && State != Move.Vaulting && State != Move.Grappling
-            && State != Move.Ziplining && State != Move.Swinging && State != Move.Hanging)
+            && State != Move.Ziplining && State != Move.Swinging && State != Move.Hanging && !OnPipe)
             FireHook();
 
         switch (State)
@@ -543,6 +548,9 @@ public class RE4Parkour : MonoBehaviour
                 return TickZipline(jumpBuffered, ref planarVel, ref vy, dt);
             case Move.Swinging:
                 return TickBar(move, jumpBuffered, ref planarVel, ref vy, dt);
+            case Move.PoleClimbing:
+            case Move.BarHanging:
+                return TickPipe(move, jumpBuffered, ref planarVel, ref vy, dt);
         }
 
         if (!input || player.ActionLocked) return Control.Normal;
@@ -607,6 +615,7 @@ public class RE4Parkour : MonoBehaviour
             jumpedThisAir = true;
             lastGrounded = -10f;
             jumpPressedAt = -10f;
+            pipeReachUntil = now + 0.25f;
             return Control.Normal;
         }
 
@@ -633,6 +642,9 @@ public class RE4Parkour : MonoBehaviour
             // this wins over grabbing a low handhold; without, holds come first.
             bool wantClimb = jumpHeld && !wallClimbUsed && move.y > 0.5f && vy > -3f;
             if (wantClimb && GameInput.Sprint && TryStartWallClimb(ref vy)) return Control.NoGravity;
+
+            // A pole or bar straight ahead, holding Space (or just after a jump): climb it.
+            if ((jumpHeld || jumpBuffered || now < pipeReachUntil) && TryGrabPipe()) return Control.Override;
 
             // Shift in the air: open the glider (after the wall-run checks, so Shift at a wall still runs on / up it).
             if (GameInput.SprintPressed && now - lastGrounded > 0.25f && CanDeployGlider())
@@ -1323,9 +1335,10 @@ public class RE4Parkour : MonoBehaviour
             return Control.Override;
         }
 
-        if (move.y > 0.5f && (TryClimbInWindow() || TryMantleFromHang(0f) || TryHop(holdPoint, top + 0.3f, top + climbReachUp) || TryMantleFromHang(1.5f)))
+        if (move.y > 0.5f && (TryClimbInWindow() || TryMantleFromHang(0f) || TryHop(holdPoint, top + 0.3f, top + climbReachUp) || TryMantleFromHang(1.5f)
+                              || TryPipeUp(climbReachUp)))
             return Control.Override;
-        if (move.y < -0.5f && TryHopDown(top)) return Control.Override;
+        if (move.y < -0.5f && (TryHopDown(top) || TryPipeDown())) return Control.Override;
 
         // Shimmy along the hold, easing in and out. Ends of the hold (or a corner) stop us.
         shimmyV = Mathf.MoveTowards(shimmyV, Mathf.Abs(move.x) > 0.1f ? move.x * shimmySpeed : 0f, shimmyAccel * dt);
@@ -1748,17 +1761,18 @@ public class RE4Parkour : MonoBehaviour
     }
 
     /// <summary>Grabbed something: ease from where we are into the hang pose instead of snapping.</summary>
-    void StartGrabBlend(Vector3 pose, Vector3 poseVel)
+    void StartGrabBlend(Vector3 pose, Vector3 poseVel, float dur = 0f, float maxVel = 7f)
     {
         grabOffset = transform.position - pose;
-        grabVel = Vector3.ClampMagnitude(entryVel - poseVel, 7f); // the body swings through a little, then settles
+        grabVel = Vector3.ClampMagnitude(entryVel - poseVel, maxVel); // the body swings through a little, then settles
+        grabBlendDur = Mathf.Max(dur > 0f ? dur : grabBlendTime, 1e-3f);
         grabBlendStart = Time.time - Time.deltaTime;
     }
 
     Vector3 GrabBlend()
     {
-        float k = (Time.time - grabBlendStart) / Mathf.Max(grabBlendTime, 1e-3f);
-        return k >= 1f ? Vector3.zero : Hermite(grabOffset, grabVel * grabBlendTime, Vector3.zero, Vector3.zero, k);
+        float k = (Time.time - grabBlendStart) / grabBlendDur;
+        return k >= 1f ? Vector3.zero : Hermite(grabOffset, grabVel * grabBlendDur, Vector3.zero, Vector3.zero, k);
     }
 
     void UpdateTrolley()
@@ -1784,29 +1798,33 @@ public class RE4Parkour : MonoBehaviour
             float along = Vector3.Dot(pt - b.A, ax);
             if (along < 0.3f || along > Vector3.Distance(b.A, b.B) - 0.3f) continue;
 
-            // Swing across the bar, the way you were going (or looking).
-            Vector3 across = Flat(Vector3.Cross(ax, Vector3.up));
-            Vector3 hv = new Vector3(planarVel.x, 0f, planarVel.z);
-            Vector3 heading = hv.sqrMagnitude > 1f ? hv : Flat(player.Cam.transform.forward);
-            if (Vector3.Dot(heading, across) < 0f) across = -across;
-
-            bar = b;
-            barPoint = pt;
-            barDir = across;
-            // Where the body hangs relative to the bar right now, as an angle (0 = straight down).
-            Vector3 feet = transform.position - pt;
-            barAngle = Mathf.Clamp(Mathf.Atan2(Vector3.Dot(feet, across), -feet.y), -0.8f, 0.8f);
-            barOmega = Mathf.Max(Vector3.Dot(hv, across), 3f) / barRadius;
-            barStart = Time.time;
-            StartGrabBlend(pt + (-Vector3.up * Mathf.Cos(barAngle) + across * Mathf.Sin(barAngle)) * barRadius,
-                           (Vector3.up * Mathf.Sin(barAngle) + across * Mathf.Cos(barAngle)) * (barOmega * barRadius));
-            State = Move.Swinging;
-            cc.enabled = false;
-            launching = false;
-            Punch(3f, 0.3f);
+            HoldBar(b, pt, new Vector3(planarVel.x, 0f, planarVel.z));
             return true;
         }
         return false;
+    }
+
+    void HoldBar(RE4Bar b, Vector3 pt, Vector3 hv)
+    {
+        // Swing across the bar, the way you were going (or looking).
+        Vector3 across = Flat(Vector3.Cross(b.Axis, Vector3.up));
+        Vector3 heading = hv.sqrMagnitude > 1f ? hv : Flat(player.Cam.transform.forward);
+        if (Vector3.Dot(heading, across) < 0f) across = -across;
+
+        bar = b;
+        barPoint = pt;
+        barDir = across;
+        // Where the body hangs relative to the bar right now, as an angle (0 = straight down).
+        Vector3 feet = transform.position - pt;
+        barAngle = Mathf.Clamp(Mathf.Atan2(Vector3.Dot(feet, across), -feet.y), -0.8f, 0.8f);
+        barOmega = Mathf.Max(Vector3.Dot(hv, across), 3f) / barRadius;
+        barStart = Time.time;
+        StartGrabBlend(pt + (-Vector3.up * Mathf.Cos(barAngle) + across * Mathf.Sin(barAngle)) * barRadius,
+                       (Vector3.up * Mathf.Sin(barAngle) + across * Mathf.Cos(barAngle)) * (barOmega * barRadius));
+        State = Move.Swinging;
+        cc.enabled = false;
+        launching = false;
+        Punch(3f, 0.3f);
     }
 
     Control TickBar(Vector2 move, bool jumpBuffered, ref Vector3 planarVel, ref float vy, float dt)
@@ -2347,7 +2365,7 @@ public class RE4Parkour : MonoBehaviour
     void UpdateHookTarget()
     {
         HookTargetValid = false;
-        if (State == Move.Grappling || State == Move.Hanging || Time.time < hookReadyAt || player.IsAiming) return;
+        if (State == Move.Grappling || State == Move.Hanging || OnPipe || Time.time < hookReadyAt || player.IsAiming) return;
         Transform cam = player.Cam.transform;
 
         // Exact ray first, then a fat ray so near-misses on thin beams / edges still count.
@@ -2803,13 +2821,21 @@ public class RE4Parkour : MonoBehaviour
             case Move.WallRunning:
                 roll = 13f * wallSide * Mathf.SmoothStep(0f, 1f, (Time.time - wallRunStart) / 0.25f);
                 break;
+            case Move.PoleClimbing when !hopping:
+                roll = Mathf.Sin(pipeS * 6.8f) * 1.3f;                              // hand over hand
+                eye = Mathf.Sin(pipeS * 13.6f) * 0.015f;
+                pitch = Mathf.Clamp(-pipeV * 1.2f, -4f, 5f);
+                break;
             case Move.Hanging:
-                if (hopping)
+            case Move.PoleClimbing:
+            case Move.BarHanging:
+                if (hopping && State == Move.Hanging)
                 {
                     float p = Mathf.Clamp01((Time.time - hopStart) / hopDur);
                     eye = -Mathf.Sin(p * Mathf.PI) * 0.12f;
                     roll = Vector3.Dot(hopTo - hopFrom, transform.right) * Mathf.Sin(p * Mathf.PI) * -3f;
                 }
+                else if (hopping) eye = -Mathf.Sin(MoveProgress * Mathf.PI) * 0.10f;
                 break;
             case Move.Grappling:
                 if (hookAttached)
@@ -2909,13 +2935,17 @@ public class RE4Parkour : MonoBehaviour
             GUI.color = Color.white;
         }
 
-        if (State == Move.Hanging && player.InputLocked)
+        if (pipeAhead && player.InputLocked && !RE4PauseMenu.IsPaused) RE4Hud.Prompt("[" + KeyBindings.Label(GameAction.Jump) + "]  Climb");
+
+        string hint = State == Move.Hanging ? "W/S climb   A/D shimmy   Space leap (look away to jump off)   Shift+Space wall run up   Crouch let go"
+                    : State == Move.PoleClimbing ? "W/S climb   Shift faster / slide down   A/D go round   Space climb off / leap where you look   Crouch let go"
+                    : State == Move.BarHanging ? "W/S climb   A/D shimmy   Space leap (look away to jump off)   Crouch let go" : null;
+        if (hint != null && player.InputLocked)
         {
             if (hintStyle == null)
                 hintStyle = new GUIStyle(GUI.skin.label) { fontSize = 14, alignment = TextAnchor.MiddleCenter };
             GUI.color = new Color(1f, 1f, 1f, 0.75f);
-            GUI.Label(new Rect(cx - 400f, Screen.height - 110f, 800f, 24f),
-                      "W/S climb   A/D shimmy   Space leap (look away to jump off)   Shift+Space wall run up   Crouch let go", hintStyle);
+            GUI.Label(new Rect(cx - 400f, Screen.height - 110f, 800f, 24f), hint, hintStyle);
             GUI.color = Color.white;
         }
 
@@ -2949,6 +2979,8 @@ public class RE4Parkour : MonoBehaviour
         if (trolley) trolley.gameObject.SetActive(false);
         zip = null;
         bar = null;
+        pipe = null;
+        pipeAhead = false;
         ViewLean = Vector3.zero;
         if (gliderLines != null) foreach (var lr in gliderLines) if (lr) lr.enabled = false;
     }

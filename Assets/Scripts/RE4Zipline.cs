@@ -109,6 +109,7 @@ public class RE4Bar : MonoBehaviour
                                   new Vector3(0.1f, h * 0.5f, 0.1f), poleMat);
             pole.name = "ScaffoldPole";
             pole.AddComponent<NoGrapple>();
+            RE4Pipe.Add(new Vector3(end.x, poleBaseY, end.z), new Vector3(end.x, poleBaseY + h, end.z), 0.05f);
         }
         Vector3 d = b - a;
         Prims.Make(PrimitiveType.Cylinder, root.transform, (a + b) * 0.5f, new Vector3(0.06f, d.magnitude * 0.5f + 0.2f, 0.06f),

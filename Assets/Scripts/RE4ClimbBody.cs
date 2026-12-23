@@ -9,6 +9,7 @@ using UnityEngine;
 /// - Mantling: palms flat on the ledge, pushing down as you rise past them, one knee up first. Vaulting: one hand plants.
 /// - Wall runs: the hand on that side skims the wall. Running up a wall: the hands slap up it in turn.
 /// - Zipline, swing bar, paraglider, grappling hook: hands round the handle, the bar, the steering lines, the launcher.
+/// - Poles: hand over hand, thumbs up, boots gripping it from both sides. Bars: like a hold, fingers right round.
 /// - Slides and drop kicks: boots first.
 /// The gun is stowed when its hand is needed (<see cref="RE4Parkour.HandsBusy"/>).
 /// </summary>
@@ -80,6 +81,8 @@ public class RE4ClimbBody : MonoBehaviour
         public int plants;
         public float stepTime = 0.15f, stepArc, plantedAt;
         public bool onScenery;
+        public RE4Pipe pipe;                                // the pole it's on, and how far up
+        public float along;
     }
 
     class Leg
@@ -90,6 +93,8 @@ public class RE4ClimbBody : MonoBehaviour
         public Vector3 plant, knee;
         public int plants;
         public bool braced;
+        public RE4Pipe pipe;
+        public float along;
     }
 
     RE4Player player;
@@ -105,6 +110,8 @@ public class RE4ClimbBody : MonoBehaviour
     float swing, swingVel;                                   // legs lagging behind the body's motion
     Vector3 lastVel, vel;
     HandPose ledgePose, barPose, zipPose, linePose;
+    static readonly float[] pipeSizes = { 0.022f, 0.030f, 0.045f, 0.075f };
+    readonly HandPose[] pipePoses = new HandPose[pipeSizes.Length];
     Transform launcher;
     Transform[] lineGrips;
 
@@ -132,8 +139,20 @@ public class RE4ClimbBody : MonoBehaviour
         barPose = Round(0.030f);
         zipPose = Round(0.0165f);
         linePose = Round(0.0125f);
+        for (int i = 0; i < pipeSizes.Length; i++) pipePoses[i] = Round(pipeSizes[i]);
         BuildProps();
     }
+
+    /// <summary>The hand that fits a pipe this thick.</summary>
+    HandPose Around(float r)
+    {
+        int best = 0;
+        for (int i = 1; i < pipeSizes.Length; i++) if (Mathf.Abs(pipeSizes[i] - r) < Mathf.Abs(pipeSizes[best] - r)) best = i;
+        return pipePoses[best];
+    }
+
+    /// <summary>Hanging by the hands from a hold or a bar.</summary>
+    bool Hangs => state == RE4Parkour.Move.Hanging || state == RE4Parkour.Move.BarHanging;
 
     static readonly Quaternion HookTilt = Quaternion.Euler(14f, 0f, 0f);
     static readonly Vector3 LipInHand = new Vector3(0f, -0.0165f, 0.1015f);
@@ -186,7 +205,7 @@ public class RE4ClimbBody : MonoBehaviour
     {
         float dt = Time.deltaTime;
         state = parkour.State;
-        if (state != last) { stateAt = Time.time; if (state == RE4Parkour.Move.Hanging) wasHopping = false; }
+        if (state != last) { stateAt = Time.time; if (Hangs) wasHopping = false; }
         Vector3 moved = transform.position - lastPos;
         if (moved.sqrMagnitude > 4f)                         // put somewhere else: start afresh there
         {
@@ -206,11 +225,11 @@ public class RE4ClimbBody : MonoBehaviour
             if (glide) g.SetPositionAndRotation(parkour.GliderHandle(arms[i].side) - Vector3.up * 0.056f, transform.rotation);
         }
 
-        if (state == RE4Parkour.Move.Hanging) StartHop();
+        if (Hangs) StartHop();
         foreach (var a in arms) UpdateArm(a, moved, dt);
         UpdateLegs(moved, dt);
 
-        if (state == RE4Parkour.Move.Hanging) wasHopping = parkour.Hopping;
+        if (Hangs) wasHopping = parkour.Hopping;
         lastPos = transform.position;
         lastVel = vel;
         last = state;
@@ -235,6 +254,7 @@ public class RE4ClimbBody : MonoBehaviour
         switch (state)
         {
             case RE4Parkour.Move.Hanging: case RE4Parkour.Move.Climbing: case RE4Parkour.Move.Vaulting:
+            case RE4Parkour.Move.PoleClimbing: case RE4Parkour.Move.BarHanging:
                 return parkour.GripInward.sqrMagnitude > 0.5f ? parkour.GripInward : transform.forward;
             case RE4Parkour.Move.WallClimbing: return -parkour.WallNormal;
             case RE4Parkour.Move.WallRunning: return parkour.WallRunDir;
@@ -342,6 +362,18 @@ public class RE4ClimbBody : MonoBehaviour
             case RE4Parkour.Move.Hanging:
                 Hold(a, right, ref g);
                 pose = ledgePose;
+                return true;
+
+            case RE4Parkour.Move.BarHanging:
+                if (parkour.Pipe == null) return false;
+                Hold(a, right, ref g);
+                pose = Around(parkour.Pipe.R);
+                return true;
+
+            case RE4Parkour.Move.PoleClimbing:
+                if (parkour.Pipe == null) return false;
+                HandOverHand(a, parkour.Pipe, fwd, right, ref g);
+                pose = Around(parkour.Pipe.R);
                 return true;
 
             case RE4Parkour.Move.Climbing:
@@ -463,6 +495,56 @@ public class RE4ClimbBody : MonoBehaviour
         g.time = 0.12f; g.arc = up * 0.05f - fwd * 0.05f; g.open = 0.8f;
     }
 
+    // ------------------------------------------------------------------ poles
+
+    /// <summary>
+    /// Where on a pole a hand or foot is. It stays put while the body goes by, until it's <paramref name="most"/> behind;
+    /// then it goes as far ahead. Sliding down fast, it just runs along.
+    /// </summary>
+    static void StepAlong(ref RE4Pipe on, ref float along, ref int plants, RE4Pipe pipe, float middle, float start, float most, float speed)
+    {
+        float off = along - middle;
+        if (on != pipe) { on = pipe; along = middle + start; plants++; }
+        else if (Mathf.Abs(speed) > 4.5f) along = Mathf.MoveTowards(off, start, 3f * Time.deltaTime) + middle;
+        else if (Mathf.Abs(off) > most) { along = middle - Mathf.Sign(off) * most * 0.95f; plants++; }
+    }
+
+    /// <summary>A hand round a pole, thumb up; on a ladder, on the rail at its side.</summary>
+    void HandOverHand(Arm a, RE4Pipe pipe, Vector3 fwd, Vector3 right, ref Goal g)
+    {
+        float s = a.side;
+        if (last != state) a.pipe = null;
+        StepAlong(ref a.pipe, ref a.along, ref a.plants, pipe, parkour.PipeS, 0.12f * s, 0.23f, parkour.PipeSpeed);
+        Vector3 at = pipe.At(Mathf.Clamp(a.along, 0.05f, pipe.Length - 0.05f)) + right * (s * pipe.Half);
+        // Palm in from the side, fingers round the back
+        Vector3 z = Vector3.ProjectOnPlane(fwd * 0.86f - right * (s * 0.5f), pipe.Dir).normalized, x = pipe.Dir * -s;
+        g.rot = Quaternion.LookRotation(z, Vector3.Cross(z, x));
+        g.pos = at - g.rot * RodInHand(pipe.R);
+        g.pole = right * (s * 0.8f) - Vector3.up * 0.7f;                                   // elbows down and out
+        g.time = 0.15f; g.arc = right * (s * 0.05f) - fwd * 0.05f; g.open = 0.8f;
+    }
+
+    /// <summary>A boot against the side of a pole, knee out.</summary>
+    void FootOnPole(Leg l, RE4Pipe pipe, Vector3 hip, Vector3 fwd, Vector3 right, ref Goal g)
+    {
+        float s = l.side;
+        Vector3 up = Vector3.up;
+        if (last != state) l.pipe = null;
+        StepAlong(ref l.pipe, ref l.along, ref l.plants, pipe, parkour.PipeS - RE4Parkour.PoleHands + 0.34f, 0.10f * s, 0.21f, parkour.PipeSpeed);
+        g.pole = fwd * 0.55f + right * (0.9f * s) + up * 0.3f;
+        if (l.along < 0f)
+        {   // the pole starts higher up: nothing under your feet
+            g.key += 500;
+            g.pos = hip - up * 0.80f - fwd * (0.10f + swing);
+            g.rot = Quaternion.LookRotation(fwd * 0.85f - up * 0.50f, up);
+            return;
+        }
+        g.key += l.plants % 400;
+        g.pos = pipe.At(l.along) + right * (s * (pipe.R + pipe.Half + 0.045f)) - fwd * 0.07f + up * 0.05f;
+        g.rot = Quaternion.LookRotation(fwd * 0.85f + right * (0.3f * s) + up * 0.2f, up);
+        g.time = 0.16f; g.arc = -fwd * 0.05f + right * (0.05f * s);
+    }
+
     // ------------------------------------------------------------------ hanging
 
     void StartHop()
@@ -478,8 +560,11 @@ public class RE4ClimbBody : MonoBehaviour
     {
         Vector3 up = Vector3.up, inward = parkour.GripInward, grip = parkour.GripPoint;
         bool fresh = last != state, first = a.side > 0f == leadRight;
+        RE4Pipe bar = state == RE4Parkour.Move.BarHanging ? parkour.Pipe : null;
         Vector3 want = OnHold(grip + right * (GripSpread * a.side));
         Arm other = arms[a.side < 0f ? 1 : 0];
+        if (!fresh && bar != null && a.pipe != bar) a.plantIn = Vector3.zero;              // a different bar: take hold of it
+        a.pipe = bar;
 
         if (fresh) Plant(want, 0.12f, 0.04f);
         else if (parkour.Hopping)
@@ -508,6 +593,7 @@ public class RE4ClimbBody : MonoBehaviour
         // At the end of a hold the hands close up
         Vector3 OnHold(Vector3 at)
         {
+            if (bar != null) return bar.At(Mathf.Clamp(bar.Along(at), Mathf.Min(0.06f, bar.Length * 0.5f), bar.Length - 0.06f));
             for (float reach = 1f; reach > -0.5f; reach -= 0.15f)
             {
                 Vector3 p = grip + (at - grip) * reach, top = p + inward * 0.05f;
@@ -521,6 +607,15 @@ public class RE4ClimbBody : MonoBehaviour
         float shift = StateTime > 1.5f && !parkour.Hopping && Time.time - a.plantedAt > 0.8f && beat < 0.09f ? Mathf.Sin(beat / 0.09f * Mathf.PI) : 0f;
 
         Vector3 along = Vector3.Cross(up, a.plantIn);
+        if (bar != null)
+        {
+            Vector3 lift = Vector3.Cross(bar.Dir, along).sqrMagnitude < 0.9f ? Vector3.Cross(a.plantIn, Vector3.Dot(bar.Dir, along) >= 0f ? bar.Dir : -bar.Dir).normalized : up;
+            AroundRod(a.plant, a.plantIn, lift, bar.R, a.side, ref g);
+            g.pos += (up * 0.012f - a.plantIn * 0.008f) * shift;
+            g.time = a.stepTime;
+            g.arc = up * a.stepArc - a.plantIn * (a.stepArc * 0.8f);
+            return;
+        }
         g.rot = Quaternion.AngleAxis(-5f * a.side, a.plantIn) * Quaternion.LookRotation(up, -a.plantIn) * HookTilt;
         g.pos = a.plant - g.rot * LipInHand + (up * 0.012f - a.plantIn * 0.008f) * shift;
         g.pole = along * (a.side * 0.75f) - up * 0.8f - a.plantIn * 0.35f;                 // elbows out and down
@@ -576,7 +671,11 @@ public class RE4ClimbBody : MonoBehaviour
             bool on = true;
             switch (state)
             {
+                case RE4Parkour.Move.PoleClimbing:
+                    if (parkour.Pipe != null) FootOnPole(l, parkour.Pipe, hip, fwd, right, ref g); else on = false;
+                    break;
                 case RE4Parkour.Move.Hanging:
+                case RE4Parkour.Move.BarHanging:
                     hip += -fwd * 0.05f;
                     Brace(l, hip, feet, fwd, right, ref g);
                     break;
