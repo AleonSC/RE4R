@@ -62,7 +62,7 @@ public class RE4Footsteps : MonoBehaviour
             minVy = 0f;
             if (v.y > 2f) src.PlayOneShot(scuff.Next(), 0.8f);
         }
-        if (!grounded) minVy = Mathf.Min(minVy, v.y);
+        if (!grounded) minVy = parkour && parkour.WallSliding ? v.y : Mathf.Min(minVy, v.y); // a wall slide takes the fall out of it
         wasGrounded = grounded;
 
         // Grabbing a ledge / vaulting: hands and clothes
