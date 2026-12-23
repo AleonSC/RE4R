@@ -88,6 +88,8 @@ public class RE4Player : MonoBehaviour
     [System.NonSerialized] public bool AimBlocked;
     [System.NonSerialized] public bool ActionLocked;
     [System.NonSerialized] public float MoveMultiplier = 1f;
+    /// <summary>Bent down to reach something low: how far (m) the eyes are below standing height.</summary>
+    [System.NonSerialized] public float Stoop;
     // Set by RE4Knife while the knife is the equipped weapon (nothing to aim).
     [System.NonSerialized] public bool NoAimWeapon;
     // Set every frame by the active RE4Gun (scope).
@@ -289,6 +291,7 @@ public class RE4Player : MonoBehaviour
         float eye = IsDodging ? dodgeEyeHeight : (IsCrouching ? crouchEyeHeight : eyeHeight);
         if (IsDashing) eye -= Mathf.Sin((Time.time - dashStart) / dashTime * Mathf.PI) * 0.15f;
         if (Parkour) eye += Parkour.EyeOffset;
+        if (Stoop > 0f) eye = Mathf.Min(eye, Mathf.Max(eyeHeight - Stoop, 0.6f));
         // Critically damped spring: ducking and standing up ease in as well as out, and a landing's impact
         // (added to eyeVel in MoveBody) sinks into the knees instead of stopping the view dead.
         float off = eyeLevel - eye, pull = (eyeVel + eyeSpring * off) * dt, decay = Mathf.Exp(-eyeSpring * dt);
@@ -419,8 +422,21 @@ public class RE4Player : MonoBehaviour
 
     public void Push(Vector3 velocity) => planarVel += velocity;
 
+    /// <summary>Step this way now (flat velocity). Give it every frame; without it you come to a stop.</summary>
+    public void StepAt(Vector3 velocity) => planarVel = velocity;
+
     /// <summary>Turn the view (e.g. climbing round a corner).</summary>
     public void AddYaw(float degrees) => yaw += degrees;
+
+    /// <summary>Turn the view this much of the way (0-1) to a point.</summary>
+    public void LookToward(Vector3 point, float share)
+    {
+        Vector3 d = point - Cam.transform.position;
+        float flat = new Vector2(d.x, d.z).magnitude;
+        if (flat < 0.05f) return;
+        yaw += Mathf.DeltaAngle(yaw, Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg) * share;
+        pitch = Mathf.Clamp(Mathf.Lerp(pitch, -Mathf.Atan2(d.y, flat) * Mathf.Rad2Deg, share), -maxPitch, maxPitch);
+    }
 
     public enum AttackResult { Hit, Parried, Dodged }
 

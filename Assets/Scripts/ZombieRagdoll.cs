@@ -176,6 +176,12 @@ public class ZombieRagdoll
         muscles.enabled = true;
     }
 
+    /// <summary>It gave some of its speed to something it ran into: this much of it is left.</summary>
+    public void Slow(float left)
+    {
+        foreach (var p in parts) SetVelocity(p.rb, Velocity(p.rb) * left);
+    }
+
     /// <summary>Something was hit: stops the flailing.</summary>
     public void Touched() => touched = true;
 

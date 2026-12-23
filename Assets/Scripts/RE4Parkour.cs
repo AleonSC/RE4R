@@ -21,8 +21,8 @@ using UnityEngine;
 ///   Any direction will do, back to the wall included. Stop pushing or hold crouch to drop.
 /// - Vault over zombies: run at a standing zombie and press Space to spring off its shoulders over its head,
 ///   knocking it down behind you.
-/// - Drop kick: F while sprinting. Leap feet-first; zombies you hit fly off as ragdolls (and get back up
-///   where they land, unless it killed them). You land on your back and spring up.
+/// - Drop kick: F while sprinting. Leap feet-first; zombies you hit fly off as ragdolls, sweeping away the ones
+///   they fly into (and get back up where they land, unless it killed them). You land on your back and spring up.
 /// - Ziplines (<see cref="RE4Zipline"/>): jump at the cable to grab it; you ride it the way you're looking,
 ///   faster downhill. Space jumps off with your speed, crouch drops; you let go by yourself at the end.
 /// - Swing bars (<see cref="RE4Bar"/>): jump at the bar to grab it and swing round it (W pumps); Space lets go
@@ -2068,7 +2068,7 @@ public class RE4Parkour : MonoBehaviour
                     Vector3 away = Flat(box.owner.transform.position - transform.position);
                     if (away == Vector3.zero || Vector3.Dot(away, dir) < 0.2f) away = dir;
                     away = (away + dir).normalized;
-                    box.owner.DropKick(away * dropKickLaunch + Vector3.up * dropKickLift, dropKickDamage);
+                    box.owner.DropKick(away * dropKickLaunch + Vector3.up * dropKickLift, dropKickDamage, bowl: true);
                     OnDropKickHit();
                     continue;
                 }

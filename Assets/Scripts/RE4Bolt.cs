@@ -213,7 +213,7 @@ public class RE4Bolt : MonoBehaviour
         tgt.HitLimb(box, dmg, dir, hit.point);
         Vector3 flat = dir; flat.y = 0f;
         tgt.TakeHit(Mathf.RoundToInt(dmg), box.isHead, flat, RE4Target.HitType.Bullet, box.isLeg && !box.isHead);
-        if (!box.isHead) tgt.HeavyStagger(flat); // a heavy bolt rocks them back even mid-windup: open for a kick
+        if (!box.isHead) tgt.HeavyStagger(flat); // a heavy bolt rocks them back even mid-windup: wide open
         Sfx.PlayAt(fleshSfx.Next(), hit.point);
     }
 

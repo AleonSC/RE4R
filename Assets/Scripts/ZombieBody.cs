@@ -248,8 +248,8 @@ public class ZombieBody : MonoBehaviour
     }
 
     /// <summary>
-    /// Only a few telegraph point lights per frame; the eyes still glow on the rest. Enemies that merely stand open
-    /// for a kick can't take the lights that warn you of a blow.
+    /// Only a few telegraph point lights per frame; the eyes still glow on the rest. Enemies that merely stand there
+    /// stunned can't take the lights that warn you of a blow.
     /// </summary>
     static bool TakeGlowLight(bool warning)
     {
@@ -512,6 +512,10 @@ public class ZombieBody : MonoBehaviour
             l.velocity = moveVel * 0.3f + launch * 0.85f; l.topple = new Vector3(launch.x, 0f, launch.z) * 0.35f;
             l.impulse = Flat(launch) * 80f; l.limp = 0.35f;
         }
+        else if (target.LastHitStab)
+        {   // only the blade was holding it up: it sags off it and folds where it stood
+            l.topple = dir * 0.35f; l.part = ragdoll.Head; l.impulse = dir * 3f; l.limp = 0.3f;
+        }
         else if (hitHead)
         {   // lights out: drops where it stands, the head going first
             l.topple = dir * (0.5f + 0.12f * dmg); l.part = ragdoll.Head; l.impulse = dir * (9f + 2.5f * dmg); l.limp = 0.16f;
@@ -542,6 +546,46 @@ public class ZombieBody : MonoBehaviour
             l.part = ragdoll.Chest; l.impulse = Flat(launch) * 55f;
         }
         ragdoll.Activate(l, PlayerCollider());
+    }
+
+    // ---- a body sent flying by a drop kick is a bowling ball
+    /// <summary>Flying slower than this (m/s) it only knocks the ones it hits off balance (<see cref="OnBodyHit"/>).</summary>
+    const float BowlSpeed = 3.2f;
+    /// <summary>How close (m) its middle passes someone to hit them; how much of its speed it gives them, and keeps.</summary>
+    const float BowlReach = 0.65f, BowlGives = 0.8f, BowlKeeps = 0.7f;
+
+    /// <summary>
+    /// Takes everyone in the way off their feet and sends them flying on, to do the same to the next ones, until the speed
+    /// has gone out of it. Looks a moment ahead, so they are loose by the time it reaches them: a standing body is as
+    /// solid as a wall to it.
+    /// </summary>
+    void BowlOver()
+    {
+        if (!target.Bowls || Time.time - ragdolledAt > 2.5f) return;
+        Vector3 v = (ZombieRagdoll.Velocity(ragdoll.Hips) + ZombieRagdoll.Velocity(ragdoll.Chest)) * 0.5f;
+        v.y = 0f;
+        float speed = v.magnitude;
+        if (speed < BowlSpeed) return;
+        Vector3 dir = v / speed, from = (ragdoll.Hips.position + ragdoll.Chest.position) * 0.5f;
+        float ahead = speed * Mathf.Max(0.04f, Time.deltaTime * 1.5f);
+        foreach (var o in RE4Target.All)
+        {
+            if (o == target || !o.IsAlive || o.IsFlying || o.CurrentState == RE4Target.State.Knockdown) continue;
+            Vector3 to = o.transform.position - from;
+            float up = -to.y; // how high above its feet the body goes by
+            to.y = 0f;
+            float along = Vector3.Dot(to, dir);
+            if (along <= 0f || up < -0.3f || up > (o.Crawling ? 0.9f : 2f) || (to - dir * Mathf.Min(along, ahead)).sqrMagnitude > BowlReach * BowlReach) continue;
+            Vector3 feet = o.transform.position; // (its own root stays where it was kicked: go by where the body is)
+            if (RE4Target.Occluded(from, from + to) || RE4Opening.Between(new Vector3(from.x, feet.y, from.z), feet) != null) continue; // the other side of a wall
+
+            // Off like a skittle: on along the flight, and out to the side it was caught on
+            o.DropKick((dir + to.normalized * 0.8f).normalized * (speed * BowlGives) + Vector3.up * 2f, 0, bowl: true);
+            ragdoll.Slow(BowlKeeps);
+            speed *= BowlKeeps;
+            FallSound();
+            if (speed < BowlSpeed) return;
+        }
     }
 
     // Get-up blend: the bones start where the ragdoll left them and ease into the animated pose.
@@ -642,6 +686,7 @@ public class ZombieBody : MonoBehaviour
         if (rig == null) return;
         if (ragdoll.Active)
         {
+            BowlOver();
             if (!target.IsAlive)
             {   // physics owns the body now
                 if (!pooled && Time.time - ragdolledAt > 1.3f) { pooled = true; BloodPool.Under((hitHead ? ragdoll.Head : ragdoll.Chest).position, Random.Range(0.35f, 0.6f)); }
@@ -888,7 +933,7 @@ public class ZombieBody : MonoBehaviour
             Blend(P, Q, wStagger * stagAmt);
         }
 
-        // leg shot: drop to one knee, clutching forward, open for a kick
+        // leg shot: drop to one knee, clutching forward, wide open
         W(ref wKneel, ref vKneel, kneel, 7f, 2.5f, dt);
         if (wKneel > 0f)
         {
