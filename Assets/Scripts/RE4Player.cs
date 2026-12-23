@@ -104,6 +104,9 @@ public class RE4Player : MonoBehaviour
     public float flySpeed = 8f, flyFastSpeed = 22f;
     bool flying;
     Vector3 flyVel;
+    /// <summary>In the Stormglass suit: <see cref="RE4Suit"/> does the moving, and looks after the camera.</summary>
+    [System.NonSerialized] public bool Suited;
+    public RE4Suit Suit { get; private set; }
     public RE4Knife Knife { get; private set; }
     public RE4Parkour Parkour { get; private set; }
     public bool IsGrounded => cc.enabled && cc.isGrounded;
@@ -179,7 +182,21 @@ public class RE4Player : MonoBehaviour
         if (!GetComponent<RE4SlideFx>()) gameObject.AddComponent<RE4SlideFx>();
         if (!GetComponent<RE4MapEditor>()) gameObject.AddComponent<RE4MapEditor>();
         if (!GetComponent<RE4BarricadeKit>()) gameObject.AddComponent<RE4BarricadeKit>();
+        Suit = GetComponent<RE4Suit>();
+        if (!Suit) Suit = gameObject.AddComponent<RE4Suit>();
         LockCursor(true);
+    }
+
+    /// <summary>Out of the suit and back on your own feet, still going the way you were.</summary>
+    public void LeaveSuit(Vector3 velocity)
+    {
+        Suited = false;
+        if (Parkour) Parkour.enabled = true;
+        cc.enabled = true;
+        vy = velocity.y;
+        planarVel = new Vector3(velocity.x, 0f, velocity.z);
+        stepOffset = eyeVel = 0f;
+        Cam.transform.localRotation = Quaternion.identity;
     }
 
     public static void LockCursor(bool locked)
@@ -204,6 +221,7 @@ public class RE4Player : MonoBehaviour
         // Esc opens the pause menu (RE4PauseMenu). If the mouse got freed some other way, a click recaptures it.
         if (!RE4PauseMenu.IsPaused && !RE4Inventory.IsOpen && !RE4MapEditor.WantsCursor && !InputLocked && GameInput.ClickPressed) { LockCursor(true); JustLockedCursor = true; }
         DamageFlash = Mathf.MoveTowards(DamageFlash, 0f, dt * 2f);
+        RE4TimeOfDay.SetHeight(transform.position.y);
 
         Vector2 move = InputLocked && !ActionLocked ? GameInput.Move : Vector2.zero;
         Vector2 look = InputLocked ? GameInput.Look : Vector2.zero;
@@ -330,6 +348,18 @@ public class RE4Player : MonoBehaviour
             IsSprinting = false;
             Cam.transform.localPosition = Vector3.Lerp(Cam.transform.localPosition, camBase, 1f - Mathf.Exp(-15f * dt));
             Cam.fieldOfView = Mathf.Lerp(Cam.fieldOfView, hipFov, 1f - Mathf.Exp(-fovSharpness * dt));
+            return;
+        }
+
+        if (Suited && Suit)
+        {
+            if (Parkour && Parkour.enabled) Parkour.enabled = false;
+            planarVel = Vector3.zero;
+            vy = stepOffset = 0f;
+            CamPivot.localPosition = new Vector3(0f, eyeLevel, 0f);
+            MoveFactor = 0f;
+            IsSprinting = false;
+            Suit.Drive(move, dt);
             return;
         }
 
@@ -486,6 +516,7 @@ public class RE4Player : MonoBehaviour
     /// <summary>Raw damage (enemy hits, fall damage). Respawns at the start on death.</summary>
     public void TakeDamage(int damage)
     {
+        if (Suited && Suit) damage = Suit.Absorb(damage);
         if (damage <= 0 || BuildMode) return;
         Health -= damage;
         DamageFlash = 1f;
@@ -495,6 +526,7 @@ public class RE4Player : MonoBehaviour
         if (Health <= 0)
         {
             Health = maxHealth;
+            if (Suited && Suit) Suit.Lose();
             if (Parkour) Parkour.ResetState(); // off any ledge / cable / rope, or it would pull us back
             cc.enabled = false;
             transform.position = spawnPos;

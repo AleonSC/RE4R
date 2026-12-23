@@ -5,7 +5,8 @@ using UnityEngine;
 /// 125 × 90 m. Ground combat route (Mill Lane → plaza → market hall → service yard → alley)
 /// with a rooftop parkour layer (shop roofs → hall roof → tenements → clock tower) and 4 grapple points.
 /// An outer ring of buildings lines the far side of the surrounding streets, backed by a service alley
-/// and the 50 m boundary walls.
+/// and the boundary walls. In the middle stands the Stormglass Spire (RE4Spire.cs), and over the walls are
+/// skyscrapers to fly to (RE4Skyscrapers.cs).
 ///
 /// Coordinates follow the plan: x = metres east of the block's NW corner, s = metres south of it.
 /// </summary>
@@ -19,7 +20,7 @@ public static partial class RE4CityBlock
     /// <summary>The outer ring of buildings stands between these distances out from the block.</summary>
     public const float RingNear = 10f, RingFar = 24f;
     /// <summary>The boundary walls stand this far out from the block, behind the outer ring's back alley.</summary>
-    public const float WallMargin = 30f, WallHeight = 50f, WallThickness = 2f;
+    public const float WallMargin = 30f, WallHeight = 260f, WallThickness = 2f;
 
     public static bool Built { get; private set; }
     /// <summary>South-west corner (Canal Road / Mill Lane), facing north.</summary>
@@ -107,6 +108,7 @@ public static partial class RE4CityBlock
         BuildWarehouse();
         BuildPlaza();
         BuildMarketHall();
+        BuildSpire();
         BuildShops();
         BuildConstructionSite();
         BuildRooftopRoutes();
@@ -116,6 +118,7 @@ public static partial class RE4CityBlock
         BuildSlopes();
         BuildStreetProps();
         BuildBoundaryWalls();
+        BuildSkyscrapers();
         BuildSkyline();
         BuildPuddles();
         SpawnEnemies();
@@ -586,26 +589,33 @@ public static partial class RE4CityBlock
 
     /// <summary>
     /// The way out is blocked behind the outer ring's service alley: a concrete quarantine wall, 15 m tall to look at.
-    /// Its collider carries on up to 50 m, too tall to climb, glide or grapple over from any roof,
-    /// and is marked NoGrapple so the hook won't attach to it at all.
+    /// Unseen, it carries on up past the top of the spire, so there's no climbing, gliding or grappling over it from any
+    /// roof (it's marked NoGrapple). Only that upper part gives way, to someone flying (<see cref="OpenSky"/>).
     /// </summary>
     static void BuildBoundaryWalls()
     {
         var concrete = RE4Streets.Textured(RE4Streets.Concrete.mainTexture, new Color(0.66f, 0.65f, 0.62f), 0.12f);
         var coping = RE4Streets.Textured(RE4Streets.Concrete.mainTexture, new Color(0.45f, 0.44f, 0.42f), 0.12f);
-        float m = WallMargin, t = WallThickness, h = WallHeight, W = Width + 2f * m, D = Depth + 2f * m;
-        var barrier = new[]
+        float m = WallMargin, t = WallThickness, W = Width + 2f * m, D = Depth + 2f * m;
+        GameObject[] Four(float y, float h)
         {
-            Solid(-m - t, -m - t, t, D + 2f * t, h, concrete),       // west
-            Solid(Width + m, -m - t, t, D + 2f * t, h, concrete),    // east
-            Solid(-m, -m - t, W, t, h, concrete),                    // north
-            Solid(-m, Depth + m, W, t, h, concrete),                 // south
-        };
-        foreach (var w in barrier)
-        {
-            w.name = "BoundaryWall";
-            w.AddComponent<NoGrapple>();
+            var four = new[]
+            {
+                Solid(-m - t, -m - t, t, D + 2f * t, h, concrete, y),       // west
+                Solid(Width + m, -m - t, t, D + 2f * t, h, concrete, y),    // east
+                Solid(-m, -m - t, W, t, h, concrete, y),                    // north
+                Solid(-m, Depth + m, W, t, h, concrete, y),                 // south
+            };
+            foreach (var w in four)
+            {
+                w.name = "BoundaryWall";
+                w.AddComponent<NoGrapple>();
+            }
+            return four;
         }
+        Four(0f, WallSeen + 0.5f);
+        skyBarrier = Four(WallSeen + 0.5f, WallHeight - WallSeen - 0.5f);
+        foreach (var w in skyBarrier) w.layer = 2;      // (shots go through what you can't see)
 
         void Look(float x, float s, float w, float d, float hh, Material mat, float y)
         {
@@ -656,9 +666,15 @@ public static partial class RE4CityBlock
             mats[i].SetTexture("_EmissionMap", glow);
             RE4Surfaces.Timed(mats[i], "_EmissionColor", new Color(1f, 0.74f, 0.42f) * 1.4f, Color.black);
         }
-        var ground = Prims.Lit(new Color(0.16f, 0.16f, 0.16f));
-        var land = Prims.Make(PrimitiveType.Cube, null, P(Width * 0.5f, Depth * 0.5f, -0.6f), new Vector3(620f, 1f, 620f), ground, false);
+        const float far = 2400f;
+        var ground = RE4Streets.Textured(CityFloor(out var lamps), new Color(0.7f, 0.7f, 0.7f), 0.1f);
+        ground.mainTextureScale = Vector2.one * (far / 60f);
+        ground.EnableKeyword("_EMISSION");
+        ground.SetTexture("_EmissionMap", lamps);
+        RE4Surfaces.Timed(ground, "_EmissionColor", new Color(1f, 0.66f, 0.34f) * 1.1f, Color.black);
+        var land = Prims.Make(PrimitiveType.Cube, null, P(Width * 0.5f, Depth * 0.5f, -0.6f), new Vector3(far, 1f, far), ground);
         land.name = "Skyline";
+        land.AddComponent<NoGrapple>();
 
         var rng = new System.Random(77);
         float R(float a, float b) => a + (float)rng.NextDouble() * (b - a);
@@ -672,23 +688,56 @@ public static partial class RE4CityBlock
                     float w = R(12f, 26f), d = R(12f, 20f), h = rank == 0 ? R(14f, 27f) : R(24f, 48f);
                     float off = WallMargin + WallThickness + (rank == 0 ? R(8f, 16f) : R(44f, 70f));
                     float c = side == 0 ? -off - d : side == 1 ? Width + off : side == 2 ? -off - d : Depth + off;
-                    var go = alongX ? RE4Streets.Box(a, c, w, d, h, mats[rng.Next(3)], 0f, false, 24f)
-                                    : RE4Streets.Box(c, a, d, w, h, mats[rng.Next(3)], 0f, false, 24f);
-                    go.name = "Skyline";
-                    RE4Surfaces.NoShadows(go.GetComponent<Renderer>());
-                    RE4Buildings.AddDecor(go);
-                    if (rng.NextDouble() < 0.5)                                 // stair head or tank on the roof
+                    var m = mats[rng.Next(3)];
+                    bool top = rng.NextDouble() < 0.5;                          // stair head or tank on the roof
+                    float bw = R(3f, 6f), bx = a + R(1f, w - 7f), bh = R(2f, 4.5f);
+                    if (alongX ? !NearScraper(a, c, w, d, 4f) : !NearScraper(c, a, d, w, 4f))
                     {
-                        float bw = R(3f, 6f), bx = a + R(1f, w - 7f);
-                        var top = alongX ? RE4Streets.Box(bx, c + 3f, bw, 4f, R(2f, 4.5f), mats[0], h, false, 60f)
-                                         : RE4Streets.Box(c + 3f, bx, 4f, bw, R(2f, 4.5f), mats[0], h, false, 60f);
-                        top.name = "Skyline";
-                        RE4Surfaces.NoShadows(top.GetComponent<Renderer>());
-                        RE4Buildings.AddDecor(top);
+                        if (alongX) FarBlock(a, c, w, d, h, m); else FarBlock(c, a, d, w, h, m);
+                        if (top && alongX) FarBlock(bx, c + 3f, bw, 4f, bh, mats[0], h);
+                        else if (top) FarBlock(c + 3f, bx, 4f, bw, bh, mats[0], h);
                     }
                     a += w + R(1f, 9f);
                 }
         }
+        // Beyond them, for whoever sees over: the city going on into the haze. Solid as far out as anyone can fly.
+        RE4Kit.InSquaresOf(220f, () =>
+        {
+            foreach (var (off, deep, lo, hi) in new[] { (104f, 26f, 18f, 58f), (168f, 40f, 16f, 70f), (260f, 70f, 20f, 90f), (400f, 110f, 25f, 120f), (600f, 160f, 30f, 150f) })
+                for (int side = 0; side < 4; side++)
+                {
+                    bool alongX = side >= 2;
+                    float len = alongX ? Width : Depth, run = alongX ? off + deep : off;
+                    for (float a = -run; a < len + run;)
+                    {
+                        float size = off < 200f ? 1f : off < 500f ? 1.7f : 2.6f;
+                        float w = R(14f, 30f) * size, d = R(14f, 24f) * size, h = R(lo, hi) * R(0.6f, 1f), o = off + R(0f, deep - 10f);
+                        float c = side == 0 || side == 2 ? -o - d : alongX ? Depth + o : Width + o;
+                        float x = alongX ? a : c, s = alongX ? c : a, bw = alongX ? w : d, bd = alongX ? d : w;
+                        var m = mats[rng.Next(3)];
+                        if (!NearScraper(x, s, bw, bd, 5f))
+                        {
+                            if (off < 200f) Outside(x, s, bw, bd, h, m);
+                            FarLook(x, s, bw, bd, h, m);
+                        }
+                        a += w + R(4f, 16f) * size;
+                    }
+                }
+        });
+    }
+
+    /// <summary>A plain block over the wall, solid.</summary>
+    static void FarBlock(float x, float s, float w, float d, float h, Material m, float y = 0f)
+    {
+        Outside(x, s, w, d, h, m, y);
+        FarLook(x, s, w, d, h, m, y);
+    }
+
+    /// <summary>Its sides, and a roof without windows in it (they're looked down on from the spire).</summary>
+    static void FarLook(float x, float s, float w, float d, float h, Material m, float y = 0f)
+    {
+        RE4Kit.Box(x, s, w, d, h, m, y, 24f, false, false, RE4Kit.Side.Bottom | RE4Kit.Side.Top);
+        RE4Kit.Box(x, s, w, d, 0.05f, RE4Buildings.RoofMat, y + h - 0.05f, 8f, false, false, ~RE4Kit.Side.Top);
     }
 
     /// <summary>A far facade: 8 × 8 windows a repeat (3 m each at 24 m); <paramref name="glow"/> has the few that are lit.</summary>
@@ -1162,17 +1211,24 @@ public static partial class RE4CityBlock
             RE4Buildings.Arch(false, x0, true, a, 4f, archH, 1.2f, t, mid);
         }
 
-        // Roof with skylight strips, and the lantern (grapple G3)
-        Solid(x0, s0, x1 - x0, s1 - s0, 0.4f, mid, h - 0.4f);
-        for (int i = 0; i < 3; i++)
-            RE4Kit.Box(x0 + skin + i * 14.87f, s0 + skin, 14.87f, s1 - s0 - 2f * skin, 0.4f, mid, h - 0.4f, Tile(mid), false, true,
-                       RE4Kit.Side.North | RE4Kit.Side.South | RE4Kit.Side.East | RE4Kit.Side.West);
+        // Roof with skylight strips, and the lantern (grapple G3). The spire comes up through a hole in the middle.
+        foreach (var (a, c, w, d) in new[] { (x0, s0, x1 - x0, SpireS0 - s0), (x0, SpireS1, x1 - x0, s1 - SpireS1),
+                                             (x0, SpireS0, SpireX0 - x0, SpireS1 - SpireS0), (SpireX1, SpireS0, x1 - SpireX1, SpireS1 - SpireS0) })
+        {
+            Solid(a, c, w, d, 0.4f, mid, h - 0.4f);
+            float a0 = Mathf.Max(a, x0 + skin), a1 = Mathf.Min(a + w, x1 - skin), c0 = Mathf.Max(c, s0 + skin), c1 = Mathf.Min(c + d, s1 - skin);
+            int n = Mathf.CeilToInt((a1 - a0) / 15f);
+            for (int i = 0; i < n; i++)
+                RE4Kit.Box(a0 + (a1 - a0) * i / n, c0, (a1 - a0) / n, c1 - c0, 0.4f, mid, h - 0.4f, Tile(mid), false, true,
+                           RE4Kit.Side.North | RE4Kit.Side.South | RE4Kit.Side.East | RE4Kit.Side.West);
+            RE4Buildings.Roof(a, c, w, d, h, false);
+        }
         foreach (float sx in new[] { 42.5f, 53.75f, 65f }) Skylight(sx, 56f, 8.75f, 3.75f, h);
-        Lantern(58.5f, 48.5f, 3f, 2f, h);
+        Lantern(41f, 44.5f, 3f, 2f, h);
 
         // Facade: cornice, roofing and a row of high windows on the long walls
         RE4Buildings.Trim(x0, s0, x1 - x0, s1 - s0, h, hasPlinth: false, bands: false, cornice: RE4Buildings.Cornice.Full);
-        RE4Buildings.Roof(x0, s0, x1 - x0, s1 - s0, h);
+        RE4Buildings.Roof(x0, s0, x1 - x0, s1 - s0, h, true, false);
         RE4Plaques.Place("C", false, x0, true, 44.7f, 1.35f);                 // plaza side, between arches
         for (float a = x0 + 3f; a + 1.4f < x1 - 2f; a += 4.5f)
         {
@@ -1196,23 +1252,25 @@ public static partial class RE4CityBlock
         Stall(44f, 41f, 6f, 2f, 0);
         Stall(44f, 55f, 6f, 2f, 1);
         Stall(54f, 52f, 2f, 6f, 2);
-        Stall(66f, 41f, 6f, 2f, 3);
+        Stall(69f, 41f, 4f, 2f, 3);
         Stall(66f, 55f, 6f, 2f, 4);
         Stall(74f, 42f, 2f, 3f, 5);
 
         // Iron trusses and hanging lamps under the roof
         for (float x = x0 + 5f; x < x1 - 3f; x += 7f)
         {
-            Box(x - 0.09f, s0 + t, 0.18f, s1 - s0 - 2f * t, 0.22f, steel, h - 0.75f, false);
-            Box(x - 0.06f, s0 + t, 0.12f, s1 - s0 - 2f * t, 0.12f, steel, h - 1.6f, false);
-            for (float s = s0 + 2f; s < s1 - 1f; s += 3f)
+            bool cut = x > SpireX0 && x < SpireX1;      // the spire's in the way: just the length south of it
+            float from = cut ? SpireS1 : s0 + t;
+            Box(x - 0.09f, from, 0.18f, s1 - t - from, 0.22f, steel, h - 0.75f, false);
+            Box(x - 0.06f, from, 0.12f, s1 - t - from, 0.12f, steel, h - 1.6f, false);
+            for (float s = cut ? SpireS1 + 1f : s0 + 2f; s < s1 - 1f; s += 3f)
             {
                 Box(x - 0.04f, s, 0.08f, 0.08f, 0.8f, steel, h - 1.55f, false);
                 RE4Kit.Tube(P(x, s, h - 1.5f), P(x, s + 1.5f, h - 0.75f), 0.03f, steel, 5, false);
                 if (s + 3f < s1 - 0.5f) RE4Kit.Tube(P(x, s + 3f, h - 1.5f), P(x, s + 1.5f, h - 0.75f), 0.03f, steel, 5, false);
             }
         }
-        foreach (float x in new[] { 45f, 59f, 73f }) HallLamp(x, 50f, h);
+        foreach (var (x, s) in new[] { (45f, 50f), (62.5f, 54f), (73f, 50f) }) HallLamp(x, s, h);
     }
 
     /// <summary>

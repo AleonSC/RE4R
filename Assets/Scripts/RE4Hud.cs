@@ -145,11 +145,15 @@ public static class RE4Hud
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetIntro() { introEnd = -1f; open = false; text = null; }
 
+    /// <summary>Put the control list up again for a few seconds (the keys have changed).</summary>
+    public static void ShowControls() => introEnd = Time.unscaledTime + IntroTime;
+
     /// <summary>
     /// The control list: up for the first few seconds, then only a one-line reminder that fades too; F1 brings it back.
     /// Until the mouse is captured, just the line that says how.
     /// </summary>
-    public static void Controls(bool playing)
+    /// <param name="own">Rows to show instead (the suit's keys).</param>
+    public static void Controls(bool playing, (string key, string what)[] own = null)
     {
         if (RE4PauseMenu.IsPaused) return;
         float s = Scale;
@@ -177,7 +181,7 @@ public static class RE4Hud
         }
         string L(GameAction g) => KeyBindings.Label(g);
         string move = L(GameAction.MoveForward) + L(GameAction.MoveLeft) + L(GameAction.MoveBack) + L(GameAction.MoveRight);
-        var rows = new[]
+        var rows = own ?? new[]
         {
             (move, "move"), (L(GameAction.Sprint), "sprint"), (L(GameAction.Jump), "jump · vault · climb · through windows"), ("hold " + L(GameAction.Jump), "catch ledges, vault on the run"),
             (L(GameAction.Crouch), "crouch · dodge · slide when sprinting"), ("hold " + L(GameAction.Crouch), "in the air: land sliding"), ("hold " + L(GameAction.Grapple), "grappling hook"), (L(GameAction.Dash), "dash · twice: turn round"),

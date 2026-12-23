@@ -536,7 +536,6 @@ public static partial class RE4CityBlock
         // Market hall: a run of low ducts down the long roof, and the way up to the tenements
         var hall = new Strip(true, 37.5f, 37.5f);
         Hurdle(hall, 13.5f, 3f, 6f, 8f);
-        SlideUnder(hall, 26f, 3f, 6.5f, 8f);
         Hurdle(hall, 34f, 6f, 6f, 8f);
         foreach (float x in new[] { 40.5f, 70f }) RoofVent(x, 52f, 8f);
 

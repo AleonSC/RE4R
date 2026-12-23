@@ -30,10 +30,29 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 | Tab / I | Open the case (inventory) |
 | G | Take a weapon from a weapon case / trade with the trader |
 | B | Barricade the door or window in front of you / take the barricade down |
+| X | Stormglass suit off / call it back (once you've claimed it at the top of the spire) |
 | Esc | Pause menu (rebind keys, mouse sensitivity, invert Y) |
 | Click | Recapture mouse (e.g. after alt-tab) |
 
 Defaults listed; every key except Esc can be rebound.
+
+## Stormglass Spire & suit
+- **Spire:** a 92 m glass tower (142 m to the tip) through the market hall's roof. **On foot:** from the hall roof, seven legs of 12 m wind up the outside, each about a different move: ledges, wall run and pole, swing bars, zipline and wall climbs, paraglider in an updraft, leaps between holds, wall to wall. Anything to hold on to has a violet edge. **Lift:** in the lobby on the hall floor, **G** to ride.
+- **Suit:** on its stand in the glass room at the top. **G** puts it on (hold **Space** to skip the show). From then on **X** calls it down anywhere, even while you're falling, and sends it away again. Dying takes it off.
+
+| In the suit | |
+|---|---|
+| WASD | Walk; in the air, fly where you look |
+| Space / C | Take off, up / down, land |
+| Shift | Run; boost (~150 km/h). Fly through zombies to send them flying |
+| LMB (hold) | Lightning: aims itself a little, jumps to up to 3 more zombies |
+| RMB (hold, let go) | Lightning strike from the sky where the ring is |
+| F | Shock everyone round you; from more than 4 m up, dive and slam |
+| V | Third person / from inside |
+
+- Attacks use charge (bottom right), which comes back by itself. Hits do 30%, falls nothing. No weapons, hook or case while it's on.
+- **Skyscrapers:** a dozen towers (58–150 m) stand beyond the walls, with roofs to land on and supplies on each. The walls open upwards only for the suit, and it won't come off out there. The storm turns you back about 270 m out and 230 m up.
+- Code: `RE4Spire` (tower and climb), `RE4Lift`, `RE4SuitStand`, `RE4Suit` (flight, attacks, camera, HUD; numbers to tune at the top), `RE4SuitFigure` (looks), `RE4Lightning`, `RE4Skyscrapers`, `SfxStorm`.
 
 ## Case (inventory) & weapon cases
 - **Start**: handgun (200 spare rounds), knife, 3 frag, 3 flash and 3 incendiary grenades. Every other weapon lies in a **weapon case** (glowing hard case) with a box of its ammo: TMP on Mill Lane, shotgun in the plaza, bolt thrower in the market hall, magnum on the warehouse dock, rifle on tenement B3's roof, sniper on the clock tower roof, rocket launcher on top of the container stack.
@@ -200,10 +219,10 @@ Built from the level design mockup, 125 × 90 m. This is the whole map: you spaw
 - **Street crossings:** a broken truss bridge over Mill Lane (jump the gap), a signal gantry over the north street (bar → catwalk → bar), a pipe bridge over the east street (vault the valve chest, slide under the pipe) and a pedestrian overpass with stairs over Canal Road. Scaffold decks climb from the market hall to tenement B2, and stone ledges climb the clock tower's east wall from B1's roof.
 - **Street props** (`RE4StreetProps`): cars, vans and a stranded bus to climb and vault, concrete barriers, sandbags, trees, benches, bus shelters, phone boxes, a kiosk, crates, pallets, barrels, skips and board fences. The back alleys are a hurdle course.
 - **Interiors:** 9 outer-ring buildings are enterable (front door on the street, back door on the alley, and smashed windows on the front, back and one end). Inside: a floor every ~4 m, lamps, tables/shelves/counters as cover, a zombie on the ground floor, and switchback ramps up the back wall to a roof hatch. The space under each ramp is walled in, so nothing gets stuck beneath it.
-- **Walls:** a quarantine wall stands behind the back alley, with the rest of the city over the top. You see 15 m of it, but it stops you up to 50 m. Too tall to climb, and you can't grapple or wall-run on them, so you can't leave. Zombies never spawn outside them.
+- **Walls:** a quarantine wall stands behind the back alley, with the rest of the city over the top. You see 15 m of it, but it stops you up to 260 m. Too tall to climb, and you can't grapple or wall-run on them, so only the Stormglass suit gets you out. Zombies never spawn outside them.
 - **Combat route (beats 1–4):** zombies on Mill Lane (west street) → zombie ambush in the plaza (fountain + barricades for cover) → market hall interior through the west arches (stalls as cover) → service yard crates. Enemies only wake when you get within 14 m, so each beat triggers in turn.
 - **Up top (beats 5–7):** climb the fire-escape stack in the 4 m wall-run alley to the tenement roofs (12 m, 3 m gaps), then grapple the clock tower lip (24 m) for a sniper perch over the plaza.
-- **Shortcut:** from Canal Road climb dumpster → crate → shop roofs, grapple the market hall lantern (G3), then the B2 water tower (G2).
+- **Shortcut:** from Canal Road climb dumpster → crate → shop roofs, grapple the market hall lantern (G3, on the west end of the roof), then the B2 water tower (G2).
 - **Construction site:** container stairs (2.2 / 4.4 / 6.6 m) and a crane jib (G4) to swing from.
   Detail (`RE4ConstructionSite`): containers drawn as stacked corrugated units with rails, corner castings and door bars; a lattice tower crane with ladder, cab, apex ties, counterweights, trolley, hook and red warning lights; a half-built concrete frame (climb brick pallet → formwork stack → 3.9 m slab) with props, rebar and starter bars; scaffolding; site cabin with a door light, portable toilet, skip, sand and gravel heaps, brick and cement pallets, rebar, pipes, planks, cable drum, wheelbarrow, cones, barriers, puddles, a mesh fence with warning signs, and two floodlight towers with real spotlights. The original colliders (container stairs, crane, fence) are unchanged, so climbing and grapple G4 work as before.
 - **Streets:** procedural textures at real-world scale (cracked asphalt, 60 cm paving slabs, a cobbled plaza, concrete service yard and hall floor, a dirt construction site). Kerbstones, gutters with storm drains, worn lane paint (double yellow / dashed white), zebra crossings with stop lines, manholes, asphalt repair patches, lamp posts every 20 m, corner bollards, hydrants and bins. Code: `RE4Streets`.
@@ -334,6 +353,7 @@ Every building has a plaque at eye height on its street side (the outer ring's a
 | B2 | Corbett Tenement | Inner block, north (middle) |
 | B3 | Dunmore Tenement | Inner block, north (east) |
 | C | Market Hall | Inner block, centre |
+| — | Stormglass Spire | Up through the market hall |
 | D | Kessler Warehouse | Inner block, east |
 | E1 | Rosa Bakery | Inner block, south (west) |
 | E2 | Pike Hardware | Inner block, south |

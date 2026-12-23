@@ -767,7 +767,7 @@ public class RE4Knife : MonoBehaviour
 
         float cx = Screen.width * 0.5f, cy = Screen.height * 0.5f;
 
-        if (stabTarget && !stabbing && !player.BuildMode)
+        if (stabTarget && !stabbing && !player.BuildMode && !player.Suited)
         {
             GUI.color = IsBroken ? new Color(0.65f, 0.65f, 0.65f) : new Color(1f, 0.9f, 0.3f);
             GUI.Label(new Rect(cx - 150f, cy + 60f, 300f, 40f), IsBroken ? "KNIFE BROKEN" : $"[{KeyBindings.Label(GameAction.Melee)}]  STAB", promptStyle);

@@ -227,7 +227,7 @@ public class RE4Inventory : MonoBehaviour
         if (open) { UpdateOpen(); return; }
         prompt = null;
         atTrader = false;
-        if (RE4PauseMenu.IsPaused || RE4MapEditor.WantsCursor) return;
+        if (RE4PauseMenu.IsPaused || RE4MapEditor.WantsCursor || player.Suited) return;
         atTrader = RE4Trader.InReach(player.transform.position, player.Cam.transform.forward);
         if (!atTrader) prompt = RE4WeaponCase.Nearest(player.transform.position, player.Cam.transform.forward);
         if (GameInput.InventoryPressed) Open();

@@ -15,6 +15,8 @@ public class RE4Flashlight : MonoBehaviour
     [Tooltip("How fast the beam catches up with where you look (higher = stiffer).")]
     public float follow = 18f;
     public bool startOn = true;
+    /// <summary>Shine from here rather than from the camera (looking on from behind the suit).</summary>
+    [System.NonSerialized] public Transform from;
 
     Light beam;
     AudioSource click;
@@ -61,7 +63,7 @@ public class RE4Flashlight : MonoBehaviour
         }
 
         // held at the right shoulder, slightly below the eye, lagging the aim a touch
-        Vector3 pos = transform.position + transform.right * 0.18f - transform.up * 0.12f;
+        Vector3 eye = from ? from.position : transform.position, pos = eye + transform.right * 0.18f - transform.up * 0.12f;
         float k = 1f - Mathf.Exp(-follow * Time.deltaTime);
         beam.transform.rotation = Quaternion.Slerp(beam.transform.rotation, transform.rotation, k);
 
@@ -69,10 +71,10 @@ public class RE4Flashlight : MonoBehaviour
         beam.transform.position = pos + beam.transform.forward * Mathf.Min(0.42f, reach);
 
         // Ease off when the hotspot is on something close, so walls at arm's length don't burn out to white
-        float d = Physics.SphereCast(transform.position, 0.15f, beam.transform.forward, out var hit, dimFar, ~0, QueryTriggerInteraction.Ignore)
+        float d = Physics.SphereCast(eye, 0.15f, beam.transform.forward, out var hit, dimFar, ~0, QueryTriggerInteraction.Ignore)
                 ? hit.distance : dimFar;
         for (int side = -1; side <= 1; side += 2)   // someone standing in the edge of the beam counts too, a bit less
-            if (Physics.Raycast(transform.position, beam.transform.rotation * Quaternion.Euler(0f, side * 8f, 0f) * Vector3.forward, out var near, dimFar, ~0, QueryTriggerInteraction.Ignore))
+            if (Physics.Raycast(eye, beam.transform.rotation * Quaternion.Euler(0f, side * 8f, 0f) * Vector3.forward, out var near, dimFar, ~0, QueryTriggerInteraction.Ignore))
                 d = Mathf.Min(d, near.distance * 1.3f);
         float want = Mathf.Lerp(0.16f, 1f, Mathf.Pow(Mathf.InverseLerp(dimNear, dimFar, d), 0.8f));
         reach = Mathf.Max(0f, d - 0.25f);

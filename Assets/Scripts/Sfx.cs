@@ -8,7 +8,7 @@ using UnityEngine;
 /// Each sound is rendered several times with different noise and small tuning changes
 /// (<see cref="Bank"/>), which sounds more natural than pitch-shifting one clip.
 /// </summary>
-public static class Sfx
+public static partial class Sfx
 {
     public const int Rate = 44100;
 
