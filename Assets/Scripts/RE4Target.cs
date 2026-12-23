@@ -4,8 +4,8 @@ using UnityEngine;
 /// <summary>
 /// Shootable / stabbable enemy.
 /// - Villagers (chasePlayer) walk up, raise their arms (telegraph, glowing orange), flash white as the blow comes down, and hit.
-/// - The swing can be parried with the knife. A perfect parry leaves them open for a melee kick.
-/// - Headshots stagger hard (also melee-able). Body shots / knife flinch, but not during a windup (super armor).
+/// - The swing can be parried with the knife. A perfect parry leaves them open: a knife in the head finishes them.
+/// - Headshots stagger hard (also open). Body shots / knife flinch, but not during a windup (super armor).
 /// - Falls over on death and respawns.
 /// Zombie brain: sees (cone + line of sight, worse when you crouch), hears gunshots and sprinting, remembers and searches,
 /// paths around buildings (ZombieNav), flanks and surrounds you, takes turns to attack, and sidesteps when you aim at its head.
@@ -102,20 +102,24 @@ public class RE4Target : MonoBehaviour
     public float parryStagger = 1.1f;
     public float perfectParryStagger = 2.8f;
     public float knockdownTime = 2f;
-    [Tooltip("Leg hits (bullets) that drop the enemy to one knee, open for a kick. Hits of 3+ damage count double.")]
+    [Tooltip("Leg hits (bullets) that drop the enemy to one knee, open to be stabbed. Hits of 3+ damage count double.")]
     public int legShotsToKneel = 2;
     public float kneelTime = 2.2f;
 
     public bool IsAlive => state != State.Dead;
-    /// <summary>True when a melee kick prompt should appear.</summary>
-    public bool CanBeMeleed => state == State.Stagger && vulnerable;
+    /// <summary>Stunned and wide open (glowing yellow): a knife in the head kills it outright (<see cref="StabHead"/>).</summary>
+    public bool CanBeStabbed => state == State.Stagger && vulnerable;
+    /// <summary>On your level, with no wall or barricade in between.</summary>
+    public bool WithinReach => SameLevel() && CanTouchPlayer();
+    /// <summary>The middle of its head, wherever the body is just now.</summary>
+    public Vector3 HeadPoint => skull ? skull.transform.TransformPoint(skullAt) : transform.position + Vector3.up * 1.65f;
     public bool DodgePromptActive => state == State.Windup && isGrab && stateUntil - Time.time <= dodgePromptWindow;
 
     // Read by custom bodies (ZombieBody) to animate.
     public State CurrentState => state;
     public bool IsGrabAttack => isGrab;
     public bool IsOpen => vulnerable;
-    /// <summary>Down on one knee after leg shots (a Stagger that is open for a kick).</summary>
+    /// <summary>Down on one knee after leg shots (a Stagger that leaves it open).</summary>
     public bool IsKneeling => state == State.Stagger && kneeling;
     /// <summary>Lost a leg (ZombieGore): crawls after you on its belly.</summary>
     public bool Crawling { get; private set; }
@@ -181,6 +185,10 @@ public class RE4Target : MonoBehaviour
     public Vector3 LastDropKick { get; private set; }
     /// <summary>The last drop kick was a slide tackle: legs swept out, it topples over head first.</summary>
     public bool LastHitSweep { get; private set; }
+    /// <summary>The hit that landed last was the knife going into its head.</summary>
+    public bool LastHitStab { get; private set; }
+    /// <summary>Sent flying by a drop kick, or by a body that was: it takes the ones it flies into along (<see cref="ZombieBody"/>).</summary>
+    public bool Bowls { get; private set; }
     /// <summary>Kicked or blown off its feet: the body is a live physics ragdoll until ZombieBody stands it back up (EndRagdoll).</summary>
     public bool Ragdolled { get; private set; }
     /// <summary>Raised when a kick or blast sends it flying as a ragdoll (alive), with the launch velocity.</summary>
@@ -201,6 +209,8 @@ public class RE4Target : MonoBehaviour
     Renderer[] rends;
     Color[] baseColors;
     Collider[] hitboxes;
+    TargetHitbox skull;
+    Vector3 skullAt; // the middle of the head, in its space
     float flash, tilt, fall, armAngle;
     RE4Player player;
     ZombieBody body;
@@ -211,6 +221,7 @@ public class RE4Target : MonoBehaviour
     RE4Opening climbing;                   // the window it's halfway through
     bool atWay;                            // standing at `way`, ready to climb or swing
     bool clearWay;                         // nothing low (a wall, a counter, a window sill) between it and the player
+    bool straightWay;                      // clearWay, and it can walk that way: neither is up on some stairs with a drop between them
     float climbT, climbTime, climbSide, climbFrom, climbTo, climbY0, climbY1;
     Vector3 slip;                          // still to slide, knocked off a sill
     /// <summary>How many can beat on one barricade at once.</summary>
@@ -343,7 +354,7 @@ public class RE4Target : MonoBehaviour
         var rot = Quaternion.Euler(0f, yaw, 0f);
         transform.SetPositionAndRotation(pos, rot);
         float timeOffset = SetupZombie(variant, spr);
-        LastDamage = 0; LastHitKnockdown = false; LastDropKick = Vector3.zero; Ragdolled = false;
+        LastDamage = 0; LastHitKnockdown = false; LastDropKick = Vector3.zero; Ragdolled = Bowls = false;
         spawnPos = pos;
         spawnRot = rot;
         state = State.Active;
@@ -399,6 +410,8 @@ public class RE4Target : MonoBehaviour
         baseColors = new Color[rends.Length];
         for (int i = 0; i < rends.Length; i++) baseColors[i] = rends[i].material.color;
         hitboxes = visual.GetComponentsInChildren<Collider>();
+        foreach (var c in hitboxes)
+            if (c.TryGetComponent<TargetHitbox>(out var box) && box.isHead) { skull = box; skullAt = c is SphereCollider s ? s.center : Vector3.zero; }
 #if UNITY_2023_1_OR_NEWER
         player = FindAnyObjectByType<RE4Player>();
 #else
@@ -425,6 +438,7 @@ public class RE4Target : MonoBehaviour
         flash = 1f;
         Notice();
         LastDamage = damage; LastHitKnockdown = false; LastDropKick = Vector3.zero;
+        LastHitStab = head && type == HitType.Knife;
         Damaged?.Invoke(head, dir);
         if (hp <= 0) { Die(); return; }
         if (state == State.Knockdown) return;
@@ -440,7 +454,7 @@ public class RE4Target : MonoBehaviour
             if (leg && !Crawling && !IsKneeling && (legHits += damage >= 3 ? 2 : 1) >= legShotsToKneel)
             {
                 legHits = 0;
-                Stagger(kneelTime, true); // RE4-style: shot in the leg, drops to a knee, open for a kick
+                Stagger(kneelTime, true); // RE4-style: shot in the leg, drops to a knee, wide open
                 kneeling = true;
                 return;
             }
@@ -448,6 +462,20 @@ public class RE4Target : MonoBehaviour
             else Stagger(flinchTime, false);
             Shove(flat * (type == HitType.Knife ? 0.12f : 0.08f));
         }
+    }
+
+    /// <summary>The knife is on its way: it stays stunned at least this long, so it can't recover under the blade.</summary>
+    public void HoldOpen(float seconds)
+    {
+        if (CanBeStabbed) stateUntil = Mathf.Max(stateUntil, Time.time + seconds);
+    }
+
+    /// <summary>The knife goes into its head: dead on the spot, however healthy it was.</summary>
+    public void StabHead(Vector3 dir)
+    {
+        if (!IsAlive) return;
+        if (skull) HitLimb(skull, hp, dir, HeadPoint - dir * 0.1f); // leaves a wound where the blade went in
+        TakeHit(hp, true, dir, HitType.Knife);
     }
 
     /// <summary>Called by the knife when this enemy's swing is parried.</summary>
@@ -481,7 +509,7 @@ public class RE4Target : MonoBehaviour
         Vector3 step = shove * (1f - Mathf.Exp(-ShoveRate * dt));
         shove -= step;
         float len = step.magnitude;
-        if (WallHit(transform.position + Vector3.up * 0.6f, step / len, len + 0.35f) || BoardedOff(step / len, len + 0.35f)) shove = Vector3.zero;
+        if (WallHit(transform.position + Vector3.up * Knee, step / len, len + 0.35f) || BoardedOff(step / len, len + 0.35f)) shove = Vector3.zero;
         else transform.position += step;
     }
 
@@ -495,7 +523,7 @@ public class RE4Target : MonoBehaviour
         if (body) body.Jolt(push, 1.2f);
     }
 
-    /// <summary>Called by a melee kick, a point-blank blast or an explosion. force: 1 = a kick.</summary>
+    /// <summary>Called by a point-blank blast or an explosion. force: 1 = just off its feet.</summary>
     public void Knockdown(Vector3 dir, int damage, float force = 1f)
     {
         if (!IsAlive) return;
@@ -521,17 +549,19 @@ public class RE4Target : MonoBehaviour
     /// <summary>
     /// Drop kick, or anything else that takes it off its feet: the body flies as a live physics ragdoll (ZombieBody),
     /// then gets back up where it lands. Kills launch the corpse the same way. Fliers and simple bodies just get knocked down.
+    /// <paramref name="bowl"/>: whoever it flies into is swept away too.
     /// </summary>
-    public void DropKick(Vector3 launch, int damage, bool sweep = false)
+    public void DropKick(Vector3 launch, int damage, bool sweep = false, bool bowl = false)
     {
         if (!IsAlive) return;
         LastHitSweep = sweep;
         if (!customBody || Flies || Ragdolled) { Knockdown(launch, damage); return; }
+        Bowls = bowl;
         hp -= damage;
         flash = 1f;
         Notice();
         LastDamage = damage; LastHitKnockdown = true; LastDropKick = launch;
-        Damaged?.Invoke(false, launch);
+        if (damage > 0) Damaged?.Invoke(false, launch); // (only swept along: no wound)
         if (hp <= 0) { Die(); return; } // ZombieBody launches the corpse with LastDropKick
         diving = false;
         kneeling = false;
@@ -548,7 +578,7 @@ public class RE4Target : MonoBehaviour
     /// the knockdown carries on from lying on its back, getting up over <paramref name="getUpTime"/>.</summary>
     public void EndRagdoll(Vector3 rootPos, Vector3 forward, float getUpTime)
     {
-        Ragdolled = false;
+        Ragdolled = Bowls = false;
         forward.y = 0f;
         if (forward.sqrMagnitude < 1e-4f) forward = transform.forward;
         transform.SetPositionAndRotation(rootPos, Quaternion.LookRotation(forward.normalized));
@@ -559,7 +589,7 @@ public class RE4Target : MonoBehaviour
         stateUntil = Time.time + getUpTime;
     }
 
-    /// <summary>Flash grenade: stunned and open for a kick for the given time, even mid-windup.
+    /// <summary>Flash grenade: stunned and wide open for the given time, even mid-windup.
     /// Like any stagger, a flier caught in it falls out of the air.</summary>
     public void Blind(float seconds)
     {
@@ -568,7 +598,7 @@ public class RE4Target : MonoBehaviour
         flash = 1f;
     }
 
-    /// <summary>Shotgun-style stagger: ignores windup super armor and leaves the enemy open for a kick.</summary>
+    /// <summary>Shotgun-style stagger: ignores windup super armor and leaves the enemy wide open.</summary>
     public void HeavyStagger(Vector3 dir)
     {
         if (!IsAlive || state == State.Knockdown) return;
@@ -637,7 +667,7 @@ public class RE4Target : MonoBehaviour
     void Respawn()
     {
         state = State.Active;
-        Ragdolled = false;
+        Ragdolled = Bowls = false;
         LastDropKick = Vector3.zero;
         fall = tilt = armAngle = 0f;
         shove = Vector3.zero;
@@ -709,7 +739,8 @@ public class RE4Target : MonoBehaviour
         return !Occluded(eye, tgt);
     }
 
-    static bool Occluded(Vector3 a, Vector3 b)
+    /// <summary>A wall stands between two points.</summary>
+    public static bool Occluded(Vector3 a, Vector3 b)
     {
         Vector3 d = b - a; float len = d.magnitude;
         return WallHit(a, d / len, len);
@@ -731,6 +762,8 @@ public class RE4Target : MonoBehaviour
         seesPlayer = CanSee(dist);
         clearWay = dist < 9f && !Occluded(transform.position + Vector3.up * 0.6f, Flat(player.transform.position, transform.position.y + 0.6f))
                    && RE4Opening.Between(transform.position, player.transform.position) == null;
+        // One of us part-way up some stairs: a clear view isn't a way there (it can be in under them, or off the side)
+        straightWay = clearWay && (LevelWithPlayer() || ZombieNav.StraightToPlayer(transform.position));
         if (huntsPlayer || seesPlayer) { Notice(); return; }
         if (player.IsSprinting && dist < 9f) Hear(player.transform.position, 9f); // heavy footsteps
         if (Mind == Awareness.Alert && Time.time - lastSeen > memoryTime)
@@ -792,12 +825,13 @@ public class RE4Target : MonoBehaviour
             // reachable: they're right here on our level, close enough to go straight for them.
             bool routable = ZombieNav.CanReachPlayer(pos);
             bool reachable = routable && SameLevel();
-            bool direct = seesPlayer && clearWay && dist < 9f && reachable;
+            bool direct = seesPlayer && straightWay && dist < 9f && reachable;
+            bool room = LevelWithPlayer(); // to spread out: on the stairs they queue
             bool atGoal = false;
             if (direct)
             {
                 dir = toP.normalized;
-                if (dist > 3.5f)
+                if (dist > 3.5f && room)
                 {
                     // flank: curve in toward a spot beside the player instead of walking up the barrel
                     Vector3 spot = player.transform.position + Quaternion.Euler(0f, flankAngle, 0f) * (-toP.normalized) * Mathf.Min(dist * 0.6f, 4f);
@@ -823,7 +857,7 @@ public class RE4Target : MonoBehaviour
             {
                 face = toP;
                 bool myTurn = ActiveAttackers() < MaxAttackers && now >= nextAttack - 0.4f;
-                if (!myTurn)
+                if (!myTurn && room)
                 {
                     // wait for a turn: hold at arm's length and circle, so they surround you instead of queueing
                     if (now >= nextCircleFlip) { nextCircleFlip = now + Random.Range(2.5f, 6f); if (Random.value < 0.4f) circleSign = -circleSign; }
@@ -986,7 +1020,7 @@ public class RE4Target : MonoBehaviour
     void LeaveWays()
     {
         way = smashing = climbing = null;
-        atWay = clearWay = false;
+        atWay = clearWay = straightWay = false;
         slip = Vector3.zero;
     }
 
@@ -1061,6 +1095,8 @@ public class RE4Target : MonoBehaviour
         return push;
     }
 
+    const float Knee = ZombieNav.Knee;
+
     static readonly float[] StepAngles = { 0f, 45f, -45f, 90f, -90f };
 
     /// <summary>Walk forward, sliding around walls instead of through them (no navmesh in the demo).</summary>
@@ -1077,11 +1113,13 @@ public class RE4Target : MonoBehaviour
 
     bool Blocked(Vector3 dir)
     {
-        return WallHit(transform.position + Vector3.up * 0.6f, dir, 0.7f) || BoardedOff(dir, 0.5f); // a wall, not an enemy body part
+        return WallHit(transform.position + Vector3.up * Knee, dir, 0.7f) || BoardedOff(dir, 0.5f); // a wall, not an enemy body part
     }
 
     /// <summary>Can't hit a player standing on a rooftop.</summary>
     bool SameLevel() => player && Mathf.Abs(player.transform.position.y - transform.position.y) < 1.2f;
+    /// <summary>On the same floor, near enough: not one of us part-way up some stairs.</summary>
+    bool LevelWithPlayer() => player && Mathf.Abs(player.transform.position.y - transform.position.y) < 0.5f;
 
     void BeginWindup(bool grab, float now)
     {
@@ -1170,7 +1208,7 @@ public class RE4Target : MonoBehaviour
                         dir.Normalize();
                         // walking where it faces is full speed; shuffling sideways or back is slower
                         if (face == Vector3.zero) speed *= Mathf.Lerp(0.35f, 1f, Mathf.Clamp01(Vector3.Dot(transform.forward, dir)));
-                        bool holdingOff = Mind == Awareness.Alert && dist <= stopDistance && clearWay;
+                        bool holdingOff = Mind == Awareness.Alert && dist <= stopDistance && clearWay && SameLevel(); // (not from the floor above or below you)
                         if (!holdingOff || Vector3.Dot(dir, toP) < 0f) StepAround(dir, speed * m * dt);
                         sway = Mathf.Sin(now * 3f + spawnPos.x) * 4f;
                     }
@@ -1295,7 +1333,7 @@ public class RE4Target : MonoBehaviour
     float GroundY()
     {
         float best = float.NegativeInfinity;
-        int n = Physics.RaycastNonAlloc(transform.position + Vector3.up * 0.5f, Vector3.down, RayBuf, 120f, ~(1 << 2),
+        int n = Physics.RaycastNonAlloc(transform.position + Vector3.up * Knee, Vector3.down, RayBuf, 120f, ~(1 << 2),
                                         QueryTriggerInteraction.Ignore);
         for (int i = 0; i < n; i++)
             if (!RayBuf[i].collider.TryGetComponent<TargetHitbox>(out _) && RayBuf[i].point.y > best) best = RayBuf[i].point.y;
@@ -1405,7 +1443,7 @@ public class RE4Target : MonoBehaviour
         float step = diveSpeed * dt;
         if (transform.position.y + diveDir.y * step <= groundY + 0.05f || FlyBlocked(diveDir, step + 0.5f))
         {
-            // Slammed into the ground (or a wall): stunned, open for a kick.
+            // Slammed into the ground (or a wall): stunned, wide open.
             transform.position = new Vector3(transform.position.x, groundY, transform.position.z);
             Stagger(crashStagger, true);
             flash = 0.8f;

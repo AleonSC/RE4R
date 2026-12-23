@@ -76,6 +76,37 @@ public static class RE4Kit
     public static GameObject Solid(float x, float s, float w, float d, float h, float y, Material surface) =>
         Solid(RE4CityBlock.P(x + w * 0.5f, s + d * 0.5f, y + h * 0.5f), new Vector3(w, h, d), Quaternion.identity, surface);
 
+    /// <summary>An unseen solid of any (outward-bulging) section, placed like <see cref="Prism"/>.</summary>
+    public static GameObject SolidPrism(Vector3 a, Vector3 b, Vector3 right, Vector3 up, Material surface, params Vector2[] outline)
+    {
+        int n = outline.Length;
+        var v = new Vector3[n * 2];
+        for (int i = 0; i < n; i++)
+        {
+            Vector3 p = right * outline[i].x + up * outline[i].y;
+            v[i] = p;
+            v[n + i] = b - a + p;
+        }
+        var tri = new List<int>();
+        for (int i = 0; i < n; i++)
+        {
+            int j = (i + 1) % n;
+            tri.AddRange(new[] { i, j, n + j, i, n + j, n + i });
+            if (i > 0 && j > 0) tri.AddRange(new[] { 0, i, j, n, n + j, n + i });
+        }
+        var mesh = new Mesh { name = "Solid", vertices = v, triangles = tri.ToArray() };
+        mesh.RecalculateBounds();
+        var go = new GameObject("Solid");
+        go.transform.position = a;
+        var c = go.AddComponent<MeshCollider>();
+        c.convex = true;                           // (its hull: which way round the triangles go doesn't matter)
+        c.sharedMesh = mesh;
+        var r = go.AddComponent<MeshRenderer>();   // never drawn: footsteps look here for the material
+        r.sharedMaterial = surface;
+        r.enabled = false;
+        return go;
+    }
+
     // ------------------------------------------------------------------ Faces
 
     /// <summary>Which way a texture runs over a face, in world space: level and up on walls, east and north on floors.</summary>

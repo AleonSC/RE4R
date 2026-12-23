@@ -521,6 +521,7 @@ public static partial class RE4CityBlock
             RE4Kit.Box(mid, plate, rot, steel);
             for (float r = 0.3f; r < dir.magnitude - 0.1f; r += 0.36f)                 // treads
                 RE4Kit.Box(bot + dir.normalized * r + rot * Vector3.up * 0.008f, new Vector3(rampW - 0.14f, 0.016f, 0.05f), rot, dark, 1.5f, false);
+            UnderStairs(LP(a0, t, yBot), LP(a1, t, yBot) - LP(a0, t, yBot), LP(a0, t + rampW - 0.04f, yBot) - LP(a0, t, yBot), yTop - yBot);
 
             // Handrail on the ramp's open side (decor), and a guard rail round the hole it rises through
             Vector3 side = (LP(0f, 1f, 0f) - LP(0f, 0f, 0f)) * (rampW * 0.5f - 0.05f);
@@ -565,10 +566,23 @@ public static partial class RE4CityBlock
         return shell;
     }
 
+    /// <summary>
+    /// The space under a flight of stairs, plastered in from the floor to the ramp: nothing can get in there and stand
+    /// with its head through the steps. From the corner at the foot of the ramp: along it, across it, and how far it rises.
+    /// </summary>
+    static void UnderStairs(Vector3 foot, Vector3 along, Vector3 across, float rise)
+    {
+        const float sunk = 0.15f;                           // its top edge is hidden in the thickness of the ramp
+        float run = along.magnitude, from = run * sunk / rise;
+        var outline = new[] { new Vector2(from, 0f), new Vector2(run, 0f), new Vector2(run, rise - sunk) };
+        RE4Kit.Prism(foot, foot + across, along / run, Vector3.up, low, Tile(low), true, outline);
+        RE4Kit.SolidPrism(foot, foot + across, along / run, Vector3.up, low, outline).name = "CityBlock";
+    }
+
     // ------------------------------------------------------------------ Boundary walls
 
     /// <summary>Quarantine wall: how much of the 50 m barrier you can see.</summary>
-    const float WallSeen = 15f;
+    public const float WallSeen = 15f;
 
     /// <summary>
     /// The way out is blocked behind the outer ring's service alley: a concrete quarantine wall, 15 m tall to look at.

@@ -8,7 +8,7 @@ using UnityEngine;
 ///          semi-auto, 10-round mag, timed reload.
 /// Shotgun – pump action, 9 pellets inside a wide reticle, damage falls off with range,
 ///           close blasts knock enemies down and interrupt attacks, mid-range blasts leave them open
-///           for a melee kick, shell-by-shell reload (aim to interrupt).
+///           to be stabbed, shell-by-shell reload (aim to interrupt).
 ///
 /// Sniper – bolt action, scope with 2 zoom levels (mouse wheel), scope sway, can't move while scoped,
 ///          huge damage, bullet pierces up to 3 enemies in a line.
@@ -1424,7 +1424,7 @@ public class RE4Gun : MonoBehaviour
             else
             {
                 tgt.TakeHit(dmg, e.head, flatFwd, RE4Target.HitType.Bullet, e.leg && !e.head);
-                if (staggerPellets > 0 && e.count >= staggerPellets) tgt.HeavyStagger(flatFwd); // open for a kick
+                if (staggerPellets > 0 && e.count >= staggerPellets) tgt.HeavyStagger(flatFwd); // wide open
             }
         }
 

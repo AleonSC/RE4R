@@ -174,6 +174,8 @@ public partial class RE4Parkour
         State = p.Upright ? Move.PoleClimbing : Move.BarHanging;
         cc.enabled = false;
         launching = false;
+        leapTo.hang = false;                    // never mind the hold you were leaping for
+        leaptFrom = Vector3.zero;
         wallClimbUsed = false;
         carrySpeed = 0f;
         jumpPressedAt = -10f;

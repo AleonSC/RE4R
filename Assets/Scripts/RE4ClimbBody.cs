@@ -7,7 +7,8 @@ using UnityEngine;
 /// - Hanging: fingers hooked over the hold; shimmying moves the hands one at a time; a hop throws the lead hand to the
 ///   new hold, open, and the other follows. Feet brace on the wall and step along it, or dangle and swing.
 /// - Mantling: palms flat on the ledge, pushing down as you rise past them, one knee up first. Vaulting: one hand plants.
-/// - Wall runs: the hand on that side skims the wall. Running up a wall: the hands slap up it in turn.
+/// - Wall runs: the hand on that side skims the wall. Running up a wall: the hands slap up it in turn. Sliding down one:
+///   the left palm drags on it, unless it's busy with the gun.
 /// - Zipline, swing bar, paraglider, grappling hook: hands round the handle, the bar, the steering lines, the launcher.
 /// - Poles: hand over hand, thumbs up, boots gripping it from both sides. Bars: like a hold, fingers right round.
 /// - Slides and drop kicks: boots first.
@@ -238,14 +239,12 @@ public class RE4ClimbBody : MonoBehaviour
     float StateTime => Time.time - stateAt;
 
     RE4Gun[] guns;
-    bool Scoped
+    bool Scoped => GunIs(g => g.IsScoped);
+    bool GunIs(System.Predicate<RE4Gun> what)
     {
-        get
-        {
-            if (guns == null || guns.Length == 0) guns = GetComponentsInChildren<RE4Gun>(true);
-            foreach (var g in guns) if (g && g.isActiveAndEnabled && g.IsScoped) return true;
-            return false;
-        }
+        if (guns == null || guns.Length == 0) guns = GetComponentsInChildren<RE4Gun>(true);
+        foreach (var g in guns) if (g && g.isActiveAndEnabled && what(g)) return true;
+        return false;
     }
 
     /// <summary>The way the body faces: square to the wall or along the ride, else the way you look.</summary>
@@ -357,6 +356,22 @@ public class RE4ClimbBody : MonoBehaviour
     {
         Vector3 up = Vector3.up, eye = player.Cam.transform.position;
         float s = a.side, p = parkour.MoveProgress;
+        if (parkour.WallSliding)
+        {
+            // Palm flat on the wall, fingers up, dragging. Only where the left arm can get to it, and not off a gun in use.
+            Vector3 n = parkour.WallNormal;
+            if (s > 0f || player.IsAiming || GunIs(gun => gun.IsReloading)
+                || Vector3.Dot(fwd, -n) < 0.3f && Vector3.Dot(right, n) < 0.5f) return false;
+            float judder = (Mathf.PerlinNoise(Time.time * 11f, 0.6f) - 0.5f) * 0.02f;
+            Vector3 from = eye + up * (0.10f + judder) + Vector3.ProjectOnPlane(fwd * 0.30f - right * 0.19f, n);
+            Vector3 on = Physics.Raycast(from, -n, out var h, 1f, Mask, QueryTriggerInteraction.Ignore) ? h.point : from - n * 0.43f;
+            g.rot = Quaternion.LookRotation(Quaternion.AngleAxis(8f, n) * up, n);
+            g.pos = on + n * 0.027f - g.rot * new Vector3(0f, 0f, 0.09f);
+            g.pole = -right * 0.7f - up;
+            g.time = 0.16f; g.arc = n * 0.06f; g.open = 0.5f;
+            pose = HandPose.Flat;
+            return true;
+        }
         switch (state)
         {
             case RE4Parkour.Move.Hanging:
@@ -445,7 +460,7 @@ public class RE4ClimbBody : MonoBehaviour
             {
                 // Slap, slap, slap: each hand stays where it hit while the body goes up past it
                 const float beat = 0.15f;
-                int n = Mathf.FloorToInt(StateTime / beat), mine = s > 0f ? 0 : 1;
+                int n = Mathf.FloorToInt(parkour.WallClimbTime / beat), mine = s > 0f ? 0 : 1;
                 int hit = n % 2 == mine ? n : n - 1;
                 Vector3 wall = parkour.WallNormal;
                 if (hit >= 0 && (last != state || a.plants != hit + 1))
@@ -698,7 +713,7 @@ public class RE4ClimbBody : MonoBehaviour
                 case RE4Parkour.Move.WallClimbing:
                 {
                     const float beat = 0.15f;
-                    int n = Mathf.FloorToInt(StateTime / beat), mine = s > 0f ? 1 : 0, hit = n % 2 == mine ? n : n - 1;
+                    int n = Mathf.FloorToInt(parkour.WallClimbTime / beat), mine = s > 0f ? 1 : 0, hit = n % 2 == mine ? n : n - 1;
                     if (last != state || l.plants != hit + 1)
                     {
                         l.plants = hit + 1;
@@ -762,22 +777,8 @@ public class RE4ClimbBody : MonoBehaviour
                     break;
                 }
                 default:
-                {
-                    // Melee kick: knee up, boot out, back down
-                    float k = s > 0f && player.Knife ? player.Knife.Kick : -1f;
-                    on = k >= 0f;
-                    if (!on) break;
-                    fwd = transform.forward;
-                    float raise = Mathf.SmoothStep(0f, 1f, k / 0.16f) - Mathf.SmoothStep(0f, 1f, (k - 0.62f) / 0.38f);
-                    float kick = Mathf.SmoothStep(0f, 1f, (k - 0.10f) / 0.20f) - Mathf.SmoothStep(0f, 1f, (k - 0.44f) / 0.26f);
-                    hip = eye - up * 0.62f + right * 0.09f + fwd * 0.05f * kick;
-                    Vector3 rest = hip - up * 0.86f, chamber = hip + fwd * 0.42f - up * 0.10f, hit = hip + fwd * 0.88f + up * 0.24f;
-                    g.pos = Vector3.Lerp(Vector3.Lerp(rest, chamber, raise), hit, kick);
-                    g.pole = up + fwd * 0.4f + right * 0.15f;
-                    g.rot = Quaternion.Slerp(Quaternion.LookRotation(fwd, up), Quaternion.LookRotation(up - fwd * 0.12f, -fwd), Mathf.Max(raise * 0.6f, kick));
-                    g.time = 0.08f;
+                    on = false;
                     break;
-                }
             }
             if (!on) { l.rig.Shown = false; continue; }
             if (!l.rig.Shown) { l.glide.pos = hip - up * 0.82f + fwd * 0.05f - moved; l.glide.rot = g.rot; }

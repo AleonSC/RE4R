@@ -2,7 +2,8 @@ using UnityEngine;
 
 /// <summary>
 /// What sliding sounds and looks like (see <see cref="RE4Parkour"/>): the kick into it, a scrape that rises with speed
-/// and belongs to whatever is underneath, and dust thrown up from your heels. Added automatically by RE4Player.
+/// and belongs to whatever is underneath, and dust thrown up from your heels. Sliding down a wall gets the same, off the
+/// wall. Added automatically by RE4Player.
 /// </summary>
 [RequireComponent(typeof(RE4Player))]
 public class RE4SlideFx : MonoBehaviour
@@ -69,26 +70,28 @@ public class RE4SlideFx : MonoBehaviour
     {
         if (RE4PauseMenu.IsPaused) { loop.Pause(); return; }
         var parkour = player.Parkour;
-        float speed = parkour ? parkour.SlideSpeed : 0f;
-        bool now = speed > 0f && player.IsGrounded;
+        bool wall = parkour && parkour.WallSliding;
+        float speed = wall ? parkour.WallSlideFall : parkour ? parkour.SlideSpeed : 0f;
+        bool now = wall || speed > 0f && player.IsGrounded;
         if (now)
         {
             Vector3 feet = transform.position;
-            if (Physics.Raycast(feet + Vector3.up * 0.4f, Vector3.down, out var h, 1f, ~(1 << 2), QueryTriggerInteraction.Ignore))
+            if (Physics.Raycast(feet + Vector3.up * 0.4f, wall ? -parkour.WallNormal : Vector3.down, out var h, 1f, ~(1 << 2), QueryTriggerInteraction.Ignore))
             {
                 var on = Sfx.SurfaceOf(h.collider, h.point);
                 if (on != surface || !loop.clip) { surface = on; loop.clip = scrape[(int)on]; loop.Play(); }
                 if (!sliding) shots.PlayOneShot(scuff.Next(), Mathf.Lerp(0.6f, 1f, speed / 10f));
                 if (Time.time >= nextPuff)
                 {
-                    nextPuff = Time.time + Mathf.Lerp(0.09f, 0.045f, speed / 12f);
-                    Puff(h.point + parkour.SlideDir * 0.9f, h.normal, parkour.SlideDir * speed, speed);
+                    nextPuff = Time.time + Mathf.Lerp(0.09f, 0.045f, speed / 12f) * (wall ? 2f : 1f);
+                    if (wall) Puff(h.point, h.normal, Vector3.down * speed, speed);
+                    else Puff(h.point + parkour.SlideDir * 0.9f, h.normal, parkour.SlideDir * speed, speed);
                 }
             }
             if (!loop.isPlaying) loop.Play();
         }
         sliding = now;
-        float want = now ? Mathf.InverseLerp(1.5f, 11f, speed) * 0.85f + 0.15f : 0f;
+        float want = now ? Mathf.InverseLerp(1.5f, 11f, speed) * 0.85f + (wall ? 0.35f : 0.15f) : 0f; // (slow, but right by your ear)
         loop.volume = Mathf.MoveTowards(loop.volume, want, Time.deltaTime * (now ? 8f : 5f));
         loop.pitch = Mathf.Lerp(0.78f, 1.28f, speed / 15f);
         if (loop.volume <= 0f && loop.isPlaying) loop.Stop();

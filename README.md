@@ -19,10 +19,11 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 | R | Reload (bolt thrower, loaded: swap bolt / mine bolt) |
 | 1 / 2 / 3 / 5 / 6 / 7 / 8 / 9 / 0 / - / = / 4 / mouse wheel | Switch pistol / shotgun / sniper / TMP / bolt thrower / rocket launcher / grenade / flash grenade / incendiary grenade / magnum / semi-auto rifle / knife (wheel zooms while scoped) |
 | LMB (knife equipped) | Knife slash (tap up to 3× for a combo) |
-| V (hold) | Knife guard / parry (works with any weapon) |
+| RMB (hold, knife equipped) | Knife guard / parry |
+| V (hold) | Knife guard / parry with any weapon |
 | Space | Jump / climb / vault (parkour); hold it to grab ledges, poles and bars |
 | E (hold) | Grappling hook |
-| F | Melee kick (when prompted) |
+| F | Stab a stunned (yellow) enemy in the head: instant kill / drop kick while sprinting |
 | C / Ctrl | Crouch (hold) / dodge (tap) |
 | Left Alt | Dash (RE3R-style) |
 | T | Flashlight on / off |
@@ -53,7 +54,7 @@ Defaults listed; every key except Esc can be rebound.
 - **Esc** pauses (time and audio freeze) and frees the mouse; the game also pauses when the window loses focus.
 - **Controls**: each action has a primary and secondary slot. Click a slot, then press a key or mouse button (Backspace clears, Esc cancels). A key already used elsewhere is moved, with a notice.
 - Look sensitivity slider, invert Y and **Attack markers** on/off; **Reset to defaults** restores everything.
-- Saved in PlayerPrefs. HUD prompts (`[F] KICK`, the control list) show your current keys. The control list is up for the first few seconds; **F1** brings it back.
+- Saved in PlayerPrefs. HUD prompts (`[F] STAB`, the control list) show your current keys. The control list is up for the first few seconds; **F1** brings it back.
 - Code: `KeyBindings` (map + save), `GameInput` (reads it), `RE4PauseMenu` (UI, auto-added to the player).
 
 ## Night
@@ -66,7 +67,7 @@ Defaults listed; every key except Esc can be rebound.
 - Street lamps cast a pool of light under the head, and a few flicker; interior lamps light a few metres. Muzzle flashes and glowing zombie eyes show in the dark.
 
 ## Map editor (build mode)
-- Turn on in **Esc → Controls → GAME → Map editor** (saved). While it's on, weapons are holstered and every gameplay action is off (fire, aim, reload, guard, kick, grapple, crouch / dodge, dash, case, interact, weapon keys), and nothing can hurt you. The flashlight still works.
+- Turn on in **Esc → Controls → GAME → Map editor** (saved). While it's on, weapons are holstered and every gameplay action is off (fire, aim, reload, guard, stab, grapple, crouch / dodge, dash, case, interact, weapon keys), and nothing can hurt you. The flashlight still works.
 - **Fly** (default): noclip camera — WASD along where you look, Space up, C down, Shift fast. **F** switches to walking (Space jumps / parkour) and back.
 - **Ghost placement**: a see-through copy of the mesh follows the crosshair and sits flush on any surface (floors, walls, roofs, other built meshes).
 - **Meshes**: Cube, Sphere, Cylinder, Capsule, Wedge, Pyramid, Cone, Stairs, Hex prism, Arch.
@@ -98,12 +99,12 @@ Defaults listed; every key except Esc can be rebound.
 - Reticle starts wide and **focuses** while you hold still; moving, turning and firing widen it. Shots land randomly inside the circle. It turns red when fully focused.
 - Laser sight with a wobbling dot, camera recoil, 10-round mag.
 - Headshots stagger targets; body shots flinch.
-- **Leg shots**: two hits to the legs (one from the sniper) drop an enemy to one knee for 2.2 s, open for a kick. Leg shots don't break a windup's super armor.
+- **Leg shots**: two hits to the legs (one from the sniper) drop an enemy to one knee for 2.2 s, open for a head stab. Leg shots don't break a windup's super armor.
 
 ## Shotgun (W-870 style)
 - Pump action (~1 shot/s), 5 shells, reloads one shell at a time — aim to interrupt the reload.
 - 9 pellets land inside the wide reticle; damage falls off hard past ~4 m.
-- Point-blank (5+ pellets within 4.5 m) **knocks enemies down**. 2+ pellets **staggers them open** for a kick, even mid-windup.
+- Point-blank (5+ pellets within 4.5 m) **knocks enemies down**. 2+ pellets **staggers them open** for a head stab, even mid-windup.
 - No laser; reticle is centered.
 
 ## Sniper rifle (SR M1903 style)
@@ -126,14 +127,14 @@ Defaults listed; every key except Esc can be rebound.
 
 ## Magnum
 - **Key -** (the key after 0). Six-shot revolver: 0.75 s between shots, 12 spare rounds, 2.4 s reload (cylinder out, cases rain down, speed loader, snap shut).
-- 6 body / 18 head: a body shot nearly drops a walker, a headshot kills anything. Every hit **staggers** (open for a kick, even mid-windup), and the bullet **pierces 2 enemies**.
+- 6 body / 18 head: a body shot nearly drops a walker, a headshot kills anything. Every hit **staggers** (open for a head stab, even mid-windup), and the bullet **pierces 2 enemies**.
 - Heavy recoil and bloom: wait for the reticle to settle between shots. No laser. Heard 60 m away.
 - Ammo is rare: magnum boxes drop less than half as often as regular ammo (rockets are rarer still).
 
 ## Bolt thrower
 - **Key 6.** One bolt on the rail, re-cocked after every shot (1.1 s). Laser sight. 10 bolts + 3 mine bolts.
 - Bolts are real projectiles: fast (60 m/s) with a little drop, so lead and hold high at range.
-- 4 body / 12 head (a headshot kills a walker). A bolt **pierces 2 enemies** and staggers them open for a kick, even mid-windup.
+- 4 body / 12 head (a headshot kills a walker). A bolt **pierces 2 enemies** and staggers them open for a head stab, even mid-windup.
 - **Near silent**: only zombies within ~8 m hear the shot (guns pull them in from 45 m).
 - **Pick bolts back up**: walk over bolts stuck in walls, floors or corpses (not living zombies). Quiver holds 20.
 - **Mine bolts**: press **R** with a bolt loaded to swap types. A mine sticks to whatever it hits, arms after 0.6 s and blinks red. A zombie within 2.6 m sets it off (fast beep, 0.3 s): knockdown within 3 m, stagger out to 4.5 m, corpses thrown. It hurts you too if you're within 3 m. Up to 6 armed at once.
@@ -157,7 +158,7 @@ Defaults listed; every key except Esc can be rebound.
 
 ## Flash grenade
 - **Key 9.** 1 in hand, 3 on the belt. Thrown exactly like the hand grenade (arc preview, bounces, 2.5 s fuse). Grey canister with a pale band.
-- **No damage.** Every zombie within 12 m that has a clear line to the flash is **stunned for 2.5–4.5 s** (longer the closer) and left open for a kick, even mid-windup. Fliers drop out of the sky.
+- **No damage.** Every zombie within 12 m that has a clear line to the flash is **stunned for 2.5–4.5 s** (longer the closer) and left open for a head stab, even mid-windup. Fliers drop out of the sky.
 - **Don't look at it**: within 15 m with a clear line, your screen whites out, up to ~3.5 s when you're close and facing it, much less if it's behind you. Your ears ring up close.
 - Quieter than a frag (zombies within 40 m come to look).
 - Drops: loose flash grenades share the grenade drop (about 1 in 3 when you carry both).
@@ -182,7 +183,7 @@ Defaults listed; every key except Esc can be rebound.
 `RE4ZombieSpawner` keeps zombies coming forever. They appear on open street-level ground 18–32 m away (behind or beside you when possible) and head straight for you.
 - Starts at 6 alive, one spawn every 3 s. Every 30 s is a new wave: +1 max alive (up to 24) and spawns 10% faster (down to one every 0.8 s).
 - **Sprinters** join from wave 2 (10% of spawns, +5% a wave, up to 35%). Gaunt, red eyes, a shriek when they spot you, then a full sprint at ~5 m/s, just under your own sprint. Only 5 HP and a quicker swing (0.6 s windup), so drop them before they close or parry the swing. Spawn one yourself with `RE4Target.CreateZombie(pos, yaw, variant, sprinter: true)`.
-- **Fliers** join from wave 3 (8% of spawns, +4% a wave, up to 25%); two also perch on the clock tower. Bat-winged, they take off with a shriek and circle ~6 m above you. When one hovers and glows **orange** it's about to dive-bomb (25 dmg). **Parry** it (V) to knock it out of the air, or **dodge/dash** late so it misses and slams into the ground, stunned and open for a kick. Any stagger in the air (headshot, shotgun) drops it too. 6 HP. Spawn one with `RE4Target.CreateZombie(pos, yaw, variant, flier: true)`.
+- **Fliers** join from wave 3 (8% of spawns, +4% a wave, up to 25%); two also perch on the clock tower. Bat-winged, they take off with a shriek and circle ~6 m above you. When one hovers and glows **orange** it's about to dive-bomb (25 dmg). **Parry** it (RMB with the knife, or V) to knock it out of the air, or **dodge/dash** late so it misses and slams into the ground, stunned and open for a head stab. Any stagger in the air (headshot, shotgun) drops it too. 6 HP. Spawn one with `RE4Target.CreateZombie(pos, yaw, variant, flier: true)`.
 - Spawned bodies disappear 6 s after death and are pooled for reuse; corpses count toward the max, so the scene never holds more bodies than the slider allows. The hand-placed zombies still respawn where they started.
 - Top-right shows wave, zombies alive / max, and kills. All numbers are tunable on the spawner.
 - **Ammo drops**: any enemy has a 40% chance to drop an ammo box for a random gun you carry (colour-coded: brass pistol, red shotgun, green sniper, blue TMP, grey bolts, olive rocket — rockets are 5× rarer than the rest). Walk over it to pick it up; it blinks then vanishes after 60 s. Code: `RE4AmmoBox` (hooks `RE4Target.AnyDied`).
@@ -198,7 +199,7 @@ Built from the level design mockup, 125 × 90 m. This is the whole map: you spaw
 - **Slide loop** (`RE4Slopes`): the street edge of the ring is a slide lane. Clockwise or not, sheet-metal chutes (yellow hoops and arrows mark the top) run down from every tall roof to the next lower one, plank ramps fly you up to the higher ones, slate humps are there to pump over, and a ski jump goes from the west row's 16 m roof across to the 11 m one. More chutes drop from tenement B2 over the market hall to the shops, from the warehouse into the construction site, down to Canal Road's corner, and over the bus. Sprint onto a chute and you slide by yourself. You can run up them; zombies can't (`RE4Slick`).
 - **Street crossings:** a broken truss bridge over Mill Lane (jump the gap), a signal gantry over the north street (bar → catwalk → bar), a pipe bridge over the east street (vault the valve chest, slide under the pipe) and a pedestrian overpass with stairs over Canal Road. Scaffold decks climb from the market hall to tenement B2, and stone ledges climb the clock tower's east wall from B1's roof.
 - **Street props** (`RE4StreetProps`): cars, vans and a stranded bus to climb and vault, concrete barriers, sandbags, trees, benches, bus shelters, phone boxes, a kiosk, crates, pallets, barrels, skips and board fences. The back alleys are a hurdle course.
-- **Interiors:** 9 outer-ring buildings are enterable (front door on the street, back door on the alley, and smashed windows on the front, back and one end). Inside: a floor every ~4 m, lamps, tables/shelves/counters as cover, a zombie on the ground floor, and switchback ramps up the back wall to a roof hatch.
+- **Interiors:** 9 outer-ring buildings are enterable (front door on the street, back door on the alley, and smashed windows on the front, back and one end). Inside: a floor every ~4 m, lamps, tables/shelves/counters as cover, a zombie on the ground floor, and switchback ramps up the back wall to a roof hatch. The space under each ramp is walled in, so nothing gets stuck beneath it.
 - **Walls:** a quarantine wall stands behind the back alley, with the rest of the city over the top. You see 15 m of it, but it stops you up to 50 m. Too tall to climb, and you can't grapple or wall-run on them, so you can't leave. Zombies never spawn outside them.
 - **Combat route (beats 1–4):** zombies on Mill Lane (west street) → zombie ambush in the plaza (fountain + barricades for cover) → market hall interior through the west arches (stalls as cover) → service yard crates. Enemies only wake when you get within 14 m, so each beat triggers in turn.
 - **Up top (beats 5–7):** climb the fire-escape stack in the 4 m wall-run alley to the tenement roofs (12 m, 3 m gaps), then grapple the clock tower lip (24 m) for a sniper perch over the plaza.
@@ -215,15 +216,22 @@ Built from the level design mockup, 125 × 90 m. This is the whole map: you spaw
 ## Parkour (Dying Light 2 style)
 Use the city's roofs, alleys, fire escapes and containers.
 - **Jump** (Space) with coyote time and input buffering; sprint-jumps carry momentum, air control is low.
+- **Lunge:** press **Space** while moving forward with an edge less than ~1.4 m ahead (a drop of 1 m or more) and the jump becomes a lunge: about 5.5 m at a sprint (a sprint-jump goes 4 m), 3.5 m from a walk or standing (instead of 2 m). Let go of forward in the air to come down shorter. No lunge while aiming or crouching, or when a plain jump would reach a swing bar or cable.
 - **Climb / mantle:** jump at a ledge up to ~2.3 m above your feet. Holding Space in the air grabs ledges as they come into reach. **Ledge assist:** in the air, ledges and holds a little further/higher (+0.4 m / +0.35 m) still count, and falling while pushing forward at a ledge you came up short of pulls you up anyway. A running climb is quicker, reaches further the faster you go, and comes over the top still moving. Every scripted move starts at your current speed and hands its end speed back to your run.
 - **Vault:** sprint + Space at a low, thin wall to hop over without losing speed. **Holding Space** while sprinting vaults low obstacles by itself as you reach them. **Space again during (or right after) the vault — or any climb / mantle, including from hanging** — for a **vault launch**: a high leap about 5.5 m forward (and it can chain into a wall run).
-- **Vertical wall run:** jump head-on at a tall wall holding Space + forward to run up it (once per jump), then mantle the top or grab the highest handhold in reach. Hold **Shift** too so it runs past low holds instead of grabbing them. Space mid-run kicks off the wall. **Shift + Space while hanging** pulls you up into a shorter run to the next hold or ledge above.
-- **Free climb (Assassin's Creed style):** jump at a wall holding Space + forward (or fall pushing into it) to grab any handhold: window sills, lintels, AC units, flower boxes, balconies, drainpipe brackets, floor bands, cornices, crate lips, wall tops (anything sticking out ~5 cm). While hanging: **W** climb up to the next hold (or mantle onto the top), **S** climb down, **A/D** shimmy (wraps round inside and outside corners, turning the view with the wall), **Space** leap further up (or sideways with A/D), **Space while looking away** jump off the wall, **crouch** let go. Shimmy eases in and out. **Hold crouch and walk off an edge** to drop, turn round and hang from it. Facade ledges are solid from 1.8 m up (street level is unchanged).
+- **Vertical wall run:** jump head-on at a tall wall holding Space + forward to run up it (once per jump), then mantle the top or grab the highest handhold in reach. Hold **Shift** too so it runs past low holds instead of grabbing them. Space mid-run kicks off the wall (see **Aimed leap**). **Shift + Space while hanging** pulls you up into a shorter run to the next hold or ledge above.
+- **Free climb (Assassin's Creed style):** jump at a wall holding Space + forward (or fall pushing into it) to grab any handhold: window sills, lintels, AC units, flower boxes, balconies, drainpipe brackets, floor bands, cornices, crate lips, wall tops (anything sticking out ~5 cm). While hanging: **W** climb up to the next hold (or mantle onto the top), **S** climb down, **A/D** shimmy (wraps round inside and outside corners, turning the view with the wall), **Space** leap to the hold you're looking at, else further up (or sideways with A/D), **Space while looking away** jump to what you're looking at, **crouch** let go. Shimmy eases in and out. **Hold crouch and walk off an edge** to drop, turn round and hang from it. Facade ledges are solid from 1.8 m up (street level is unchanged).
 - **Your body** (`RE4ClimbBody`): detailed hands in fingerless gloves, jacket sleeves, jeans and boots, all built at startup (`RE4BodyMesh`, `RE4ArmRig`).
   - *Weapons:* fingers are fitted to each grip when it's built (`RE4Grip`). The trigger finger pulls, and the left hand swaps magazines, loads shells and works the pump.
   - *Climbing:* fingers hook over the hold and move along it one hand at a time, the lead hand reaches first on a hop, feet step along the wall or dangle, palms push down when you mantle, and one hand plants on a vault.
-  - *Everything else:* hands hold the zipline trolley, swing bar, paraglider handles and grapple launcher, skim or slap the wall on wall runs, and boots lead slides, drop kicks and the melee kick. The gun is put away whenever its hand is needed.
-- **Wall run:** hold **Shift** + forward and jump at a wall (at an angle, not head-on). **Space** to wall-jump off. **Chaining:** catch another wall within 1.2 s of a wall jump (no cooldown, not the one you left) — each link is a bit faster (up to 11 m/s) and gets some lift, so you can zig-zag up a 3–4 m alley ("WALL RUN x3").
+  - *Everything else:* hands hold the zipline trolley, swing bar, paraglider handles and grapple launcher, skim or slap the wall on wall runs, and boots lead slides and drop kicks. The gun is put away whenever its hand is needed.
+- **Aimed leap:** hanging, running up or along a wall, or sliding down one, look away from it and press **Space** to jump to what you're looking at: a ledge or hold (you catch it by yourself), a wall, a roof, the ground. A pale blue diamond marks where you'll end up. No diamond means it's out of reach, and you jump as far as you can that way.
+  - Reaches about 6 m across, or 1.4 m up (`leapSpeed`, `leapUp`).
+  - Look round while running up a wall and you cling to it for 0.7 s at the top of the run (`wallClingTime`), so there's time to pick a jump. Turning round on a wall slide holds on as long. A quick turn (double-tap **Q**) works on walls too.
+  - Hold **Space + forward** and you run straight up the wall you land on, so you can go up between two walls. The wall you left doesn't give you a second run.
+  - While you look away from a ledge, **W** doesn't climb and **A/D** go by your view.
+- **Wall run:** hold **Shift** + forward and jump at a wall (at an angle, not head-on). **Space** to wall-jump off (looking away from the wall: an aimed leap). **Chaining:** catch another wall within 1.2 s of a wall jump (no cooldown, not the one you left) — each link is a bit faster (up to 11 m/s) and gets some lift, so you can zig-zag up a 3–4 m alley ("WALL RUN x3").
+- **Wall slide:** falling, push against a smooth wall (any direction, even backwards) to brake and slide slowly down it (2 m/s). Ledges and handholds still win if you're facing them. You can shoot on the way down; **hold crouch** or stop pushing to drop.
 - **Vault over zombies:** run at a standing zombie and press **Space** to spring off its shoulders over its head; it's knocked down behind you and you land just past it. (Space again mid-vault for a vault launch.)
 - **Slide tackle:** slide into zombies to sweep their legs: they topple over as ragdolls and get back up.
 - **Ziplines:** cables from the clock tower to the market hall, from B3 to the hall, from the warehouse to shop E4, and four on the outer ring. The posts stand to one side, so run straight at the cable. Jump at the cable to grab it; you ride it the way you're looking (faster downhill). **Space** jumps off with your speed, **C** drops.
@@ -231,10 +239,11 @@ Use the city's roofs, alleys, fire escapes and containers.
   - *Poles:* **W/S** climb, with **Shift** faster up and sliding down, **A/D** go round. If a deck is in the way you swing round to a clear side. At the top, or with **Space** beside a deck, you climb onto it; at the top of a swing bar's pole you go out onto the bar, and on a lamp post up onto the lamp.
   - *Level bars:* you hang from them. **A/D** shimmy (round corners too), **W** pulls up onto what's behind, else to the next bar up, else onto a pole; **S** goes down.
   - **Space** leaps the way you look (with A/D, to a pole on that side); **Crouch** lets go.
+  - Jumping off a wall at the blue marker, a quick press takes you to it past any poles; keep **Space** held to grab one on the way.
   - They have no colliders, so they don't block walking, bullets or zombies. To make another tube climbable, add `RE4Pipe.Add(a, b, radius)` where it's built (`Strip.Bar` draws and registers in one go).
 - **Swing bars:** scaffold bars over the tenement gaps from shop E3 up to the market hall roof, over seven of the outer ring's side streets and on the north street's gantry. Jump at a bar to grab it, **W** pumps the swing, **Space** lets go and flings you forward and up, **C** drops.
 - **Feel:** the view widens at high speed and kicks on launches; hits, hard landings and drop kicks shake the camera.
-- **Drop kick:** **F while sprinting**. You leap feet-first; zombies you hit fly off as ragdolls and get back up where they land (unless it killed them). Corpses and loose props get booted too. You land on your back and spring up.
+- **Drop kick:** **F while sprinting**. You leap feet-first; zombies you hit fly off as ragdolls and get back up where they land (unless it killed them). A flying body **bowls over the zombies it hits**: they ragdoll and fly on into the next ones, until the speed is gone (no damage, just knocked flying). Corpses and loose props get booted too. You land on your back and spring up.
 - **Slide:** C/Ctrl while sprinting, or **hold it in the air** (or through a vault, climb or roll) to **land sliding**.
   - *Boosts:* landing in a slide and jumping out of one (Space) each add a little speed, so slide → jump → slide keeps building up to 10.5 m/s (you run at 5.5). Sliding again and again without a jump between gives less.
   - *Slopes:* downhill you speed up (to 15 m/s); ramps throw you into the air off their lip, higher if you jump there. Holding crouch, a drop onto a slope turns into speed instead of a hard landing.
@@ -248,11 +257,11 @@ Use the city's roofs, alleys, fire escapes and containers.
 
 ## Knife & parry
 - **Reading a swing:** a growl and an **orange** glow as the arm goes up, a shaking hold, then a **white flash** as the arm comes at you. White = press now.
-- Hold **V** when the swing lands = **parry** (pushes you back, costs knife durability).
-- Press V during the white flash (the last **0.2 s**) = **perfect parry**: slow-mo, little durability lost, and the enemy is left wide open. The knife's edge gleams while a perfect parry would count.
+- Hold **RMB** (knife equipped) or **V** (any weapon) when the swing lands = **parry** (pushes you back, costs knife durability).
+- Press it during the white flash (the last **0.2 s**) = **perfect parry**: slow-mo, little durability lost, and the enemy is left wide open. The knife's edge gleams while a perfect parry would count.
 - **Attack markers** (`RE4AttackCues`): an orange circle over each attacker with a ring closing on it, white when it's time; a red diamond for a grab. Attackers off screen get one at the edge with an arrow; grey means the knife is broken. Turn them off in the pause menu (Controls → GAME).
 - Body shots won't interrupt a windup.
-- Open enemies (after a perfect parry or a headshot) glow yellow and show **[F] KICK**. The kick knocks down everyone in front of you.
+- **Head stab:** stunned enemies (after a perfect parry, a headshot, leg shots, a flash...) glow yellow and show **[F] STAB**. You step in and drive the knife into their head: an **instant kill**, whatever health they had left. Works with any weapon out and costs no durability, but not while the knife is broken.
 - The knife bar turns amber, then blinks red before it breaks at 0 durability. In this demo it repairs itself after 10 s.
 
 ## Crouch dodge
@@ -274,10 +283,10 @@ The villagers wear zombie bodies generated entirely in code: `ZombieBuilder` scu
 - Loose, spring-driven joints: limbs lag, overshoot and settle; it leans into turns with the head trailing. Head and eyes follow you once it has noticed you, and scan around while it searches.
 - Hits push the body the way the shot was going and twist it to the side that was hit; leg shots buckle the hips.
 - Swing windup: rears back with both arms overhead, or draws one claw back to rake from the left or right (the same timing, damage and parry for all three); eyes and body glow **orange**. The arm strains, coils, then travels during the perfect-parry window (glowing **white**, claws trailing a streak) and lands with the damage. Grab windup: hunches and reaches out low, glowing **red**, then lunges, and stumbles on past if it misses.
-- Leg shots: drops to one knee, hunched forward, glowing **yellow** (kickable).
+- Leg shots: drops to one knee, hunched forward, glowing **yellow** (open for a head stab).
 - Parried: the attacking arm is flung back the way it came, harder on a perfect parry.
-- Stagger: thrown the way it was hit, then reels, wide open; glows **yellow** when open for a kick.
-- Knockdown (kick / point-blank shotgun / blast): a live **ragdoll**. It flies, flails and lands by physics, knocks others off balance if it hits them, then gets up from where it lies: sits up if it's on its back, pushes itself up if it's on its front. Still shootable while down.
+- Stagger: thrown the way it was hit, then reels, wide open; glows **yellow** when open for a head stab.
+- Knockdown (drop kick / point-blank shotgun / blast): a live **ragdoll**. It flies, flails and lands by physics, knocks others off balance if it hits them (off a drop kick it takes them along: `BowlOver` in `ZombieBody`), then gets up from where it lies: sits up if it's on its back, pushes itself up if it's on its front. Still shootable while down.
 - **Dismemberment** (`ZombieGore`): damage is tracked per limb segment. One hit from any gun shoots it off (toughness is set in `ZombieGore.Init`). The piece flies off as a physics gib, leaving a stump that pumps blood. Losing a leg drops the zombie into a slow **belly crawl** (it rears up and claws at you). Losing an arm stops its grabs, and with both arms gone it can't attack. A flier's wings grow from its arms, so shooting off an arm brings it down: it tumbles out of the sky and fights on foot. Corpses can be dismembered too. Respawning zombies grow their limbs back.
 - Death: **ragdoll** (`ZombieRagdoll`). Physics bodies and joints are built at spawn and stay kinematic until needed. The dying body keeps its momentum, is pushed at the exact spot the shot landed, and its strength drains away so the knees buckle and it crumples; headshots drop it on the spot, kicks and blasts launch it. Some twitch. Shooting or slashing a corpse shoves the limb you hit; you walk through corpses.
 - Blood (`ZombieBlood`): drops that stretch as they fly and splat on floors and walls, bullet holes where you hit, torn stumps with bone, and a pool spreading under corpses. Synthesised groans (no audio assets).
@@ -297,7 +306,7 @@ Spawn more with `RE4Target.CreateZombie(position, yaw, variant)`; `variant` pick
 - **Hearing**: every gunshot pulls in zombies within 45 m (70 m for the sniper) to investigate; sprinting near them is heard too. Hurting one always gives you away.
 - **Memory**: lose them and they keep hunting for ~7 s, then walk to where they last saw you, search around, and eventually give up and loiter there. Unaware zombies shuffle around their spot.
 - **Horde calls**: when one spots you it groans, and unaware zombies within 14 m come to look.
-- **Pathfinding**: they route around buildings, through doorways and windows and up stairs (`ZombieNav`: a multi-level 0.5 m grid of the city scanned at startup — every floor, stair ramp and roof with standing room, joined where you could step between them — plus a shared flow field toward you). On a roof with stairs up to it, they come up after you; on one without, they crowd the street below and stare up.
+- **Pathfinding**: they route around buildings, through doorways and windows and up stairs (`ZombieNav`: a multi-level 0.5 m grid of the city scanned at startup — every floor, stair ramp and roof with standing room, joined where you could step between them — plus a shared flow field toward you). They only cut a corner if they can walk the whole way straight, so they go round to the foot of the stairs, and on the stairs they queue instead of circling. On a roof with stairs up to it, they come up after you; on one without, they crowd the street below and stare up.
 - **Tactics**: only 2 attack at once; the rest hover at arm's length and circle, so they **surround** you instead of queueing. In the open they **flank**, curving in from your sides.
 - **Aim dodge**: aim at a walker's head from 5–30 m and it may juke sideways (sprinters don't bother).
 - The endless spawner's horde always knows where you are. Tuning: `RE4Target` (Senses / Tactics), `RE4Target.MaxAttackers`.
