@@ -46,6 +46,8 @@ public static class RE4Explosion
             else { t.TakeHit(dmg, false, flat, RE4Target.HitType.Bullet); t.HeavyStagger(flat); }
         }
 
+        RE4Barricade.Blast(c, s.radius * 0.7f);
+
         // Ragdolls, gibs and loose props get thrown.
         bodies.Clear();
         int n = Physics.OverlapSphereNonAlloc(c, s.radius, cols, ~0, QueryTriggerInteraction.Ignore);

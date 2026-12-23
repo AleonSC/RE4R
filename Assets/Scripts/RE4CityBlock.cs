@@ -70,6 +70,7 @@ public static partial class RE4CityBlock
 
     public static void Build()
     {
+        RE4Opening.Clear();
         RE4Streets.CreateMaterials();
         road = RE4Streets.Asphalt;
         pavement = RE4Streets.Paving;
@@ -195,9 +196,9 @@ public static partial class RE4CityBlock
         // (start, length, height, interior)
         Row(Side.North, new[] { (-4f, 24f, 10f, false), (26f, 22f, 10f, true), (54f, 30f, 7f, true), (90f, 39f, 18f, false) });
         // South row (faces north onto Canal Road)
-        Row(Side.South, new[] { (-4f, 18f, 6f, false), (20f, 26f, 11f, true), (52f, 20f, 16f, true), (78f, 24f, 8f, false), (108f, 21f, 12f, false) });
+        Row(Side.South, new[] { (-4f, 18f, 6f, false), (20f, 26f, 11f, true), (52f, 20f, 16f, true), (78f, 24f, 8f, true), (108f, 21f, 12f, false) });
         // West row (faces east onto Mill Lane)
-        Row(Side.West, new[] { (-4f, 30f, 11f, true), (32f, 20f, 11f, false), (58f, 14f, 6f, false), (78f, 16f, 16f, false) });
+        Row(Side.West, new[] { (-4f, 30f, 11f, true), (32f, 20f, 11f, true), (58f, 14f, 6f, false), (78f, 16f, 16f, false) });
         // East row (faces west onto the east street)
         Row(Side.East, new[] { (-4f, 22f, 14f, false), (24f, 28f, 8f, true), (58f, 18f, 12f, true), (82f, 12f, 5f, false) });
 
@@ -281,14 +282,17 @@ public static partial class RE4CityBlock
         int id = ring.Count;
         bool corner = Mathf.Abs(w - d) < 0.01f && w > 13.9f && w < 14.1f && (x < -RingNear || x > Width) && (s < -RingNear || s > Depth);
         bool shop = !interior && !fireEscape && !corner;
-        if (interior) { Interior(x, s, w, d, h, m, face); RE4Buildings.Walls(x, s, w, d, h, m, id); }
+        RE4Interiors.Shell shell = null;
+        if (interior) { shell = Interior(x, s, w, d, h, m, face); RE4Buildings.Walls(x, s, w, d, h, m, id); }
         else RE4Buildings.Body(x, s, w, d, h, m, id);
         ring.Add(new RingInfo { x = x, s = s, w = w, d = d, h = h, face = face, fireEscape = fireEscape, interior = interior, shop = shop });
-        int floors = Mathf.Max(1, Mathf.FloorToInt((h - 1f) / 3f));
+        // Windows are 3 m apart up a solid building; on a hollow one they line up with the real floors inside.
+        int floors = interior ? shell.storeys : Mathf.Max(1, Mathf.FloorToInt((h - 1f) / 3f));
         int first = interior || shop ? 1 : 0; // shop windows at street level instead
+        float storey = interior ? shell.storey : 3f, sill = interior ? RE4Interiors.Sill : 1f;
 
         // Facade: render/brick trim, roofing, a front door (solid buildings), drainpipes at the street corners
-        RE4Buildings.Trim(x, s, w, d, h, hasPlinth: true, bands: true, cornice: RE4Buildings.Cornice.Full);
+        RE4Buildings.Trim(x, s, w, d, h, hasPlinth: true, bands: true, cornice: RE4Buildings.Cornice.Full, storey: storey);
         RE4Buildings.Roof(x, s, w, d, h, true, !interior);
         bool alongX = face == Side.North || face == Side.South;
         bool outNeg = face == Side.North || face == Side.West;
@@ -304,9 +308,23 @@ public static partial class RE4CityBlock
             RE4Buildings.Portal(alongX, fc, outNeg, front, doorW, doorH);
             RE4Buildings.Doorway(alongX, back, !outNeg, rear, doorW, 0f, doorH, 0.2f);
             RE4Buildings.Portal(alongX, back, !outNeg, rear, doorW, doorH);
-            float left = len * 0.5f - 3.95f - 1.5f, right = len - 1.5f - (len * 0.5f + 2f);
-            RE4Buildings.Shopfront(alongX, fc, outNeg, a0 + 1.5f, left, 0.15f, 2.5f);
-            RE4Buildings.Shopfront(alongX, fc, outNeg, a0 + len * 0.5f + 2f, right, 0.15f, 2.5f);
+            // A pane at the near end of the left one and two in the middle of the right one are smashed: ways in
+            float left = RE4Interiors.LeftShop(len), right = RE4Interiors.RightShop(len), riser = RE4Interiors.ShopSill - 0.15f;
+            RE4Buildings.Shopfront(alongX, fc, outNeg, a0 + 1.5f, left, 0.15f, 2.5f, riser, RE4Buildings.Panes(left) - 1, 1);
+            RE4Buildings.Shopfront(alongX, fc, outNeg, a0 + len * 0.5f + 2f, right, 0.15f, 2.5f, riser, RE4Buildings.Panes(right) / 2 - 1, 2);
+            shell.EachWindow((wall, o) =>
+            {
+                if (wall == 0 && o.y0 < 2f) return;    // (a shop pane)
+                if (wall == 0) RE4Buildings.OpenWindow(alongX, fc, outNeg, a0 + o.a0, o.y0, o.a1 - o.a0, o.y1 - o.y0);
+                else if (wall == 1) RE4Buildings.OpenWindow(alongX, back, !outNeg, a0 + o.a0, o.y0, o.a1 - o.a0, o.y1 - o.y0);
+                else
+                {
+                    // Measured from the back wall inside, from the north or west corner outside
+                    bool backFirst = face == Side.South || face == Side.East;
+                    float from = alongX ? s : x, deep = alongX ? d : w;
+                    RE4Buildings.OpenWindow(!alongX, wall == 2 ? a0 : a0 + len, wall == 2, backFirst ? from + o.a0 : from + deep - o.a1, o.y0, o.a1 - o.a0, o.y1 - o.y0);
+                }
+            });
             RE4Buildings.AwningOn(alongX, fc, outNeg, a0 + 1.35f, left + 0.3f, 1.3f, 2.72f);
             RE4Buildings.AwningOn(alongX, fc, outNeg, a0 + len * 0.5f + 1.95f, right + 0.2f, 1.3f, 2.72f);
         }
@@ -336,17 +354,18 @@ public static partial class RE4CityBlock
             case Side.West: RE4Streets.Sidewalk(x - 2f, s, 2f, d, RE4Streets.Edge.W); break;
             case Side.East: RE4Streets.Sidewalk(x + w, s, 2f, d, RE4Streets.Edge.E); break;
         }
-        RE4Buildings.WindowRows(alongX, fc, outNeg, a0, len, floors, first, balconies: fireEscape ? 0f : 0.22f);
+        RE4Buildings.WindowRows(alongX, fc, outNeg, a0, len, floors, first, balconies: fireEscape ? 0f : 0.22f, storey: storey, sill: sill,
+                                tall: interior ? RE4Interiors.Tall : 1.6f);
 
-        // The other three sides: windows (some long since bricked up), and the odd painted advert
-        RE4Buildings.BackWindows(alongX, back, !outNeg, a0, len, h);
+        // The other three sides: windows (some long since bricked up, the ones at street level barred), and the odd painted advert
+        RE4Buildings.BackWindows(alongX, back, !outNeg, a0, len, h, ground: true, storey: storey, sill: sill + 0.1f);
         float b0 = alongX ? s : x, dep = alongX ? d : w;
         for (int end = 0; end < 2; end++)
         {
             float at = end == 0 ? a0 : a0 + len;
             bool advert = h >= 10f && (id + end) % 3 == 0;
             if (advert) RE4Buildings.Advert(!alongX, at, end == 0, b0 + 2.4f, 8.8f, Mathf.Min(4.4f, h - 6.6f), 5.5f, id / 3);
-            RE4Buildings.BackWindows(!alongX, at, end == 0, b0, dep, h, advert ? b0 + 0.1f : 0f, advert ? b0 + dep : 0f);
+            RE4Buildings.BackWindows(!alongX, at, end == 0, b0, dep, h, advert ? b0 + 0.1f : 0f, advert ? b0 + dep : 0f, true, storey, sill + 0.1f);
         }
 
         // Rooftop clutter: AC unit, vent, and a water tank on the taller ones
@@ -421,15 +440,16 @@ public static partial class RE4CityBlock
     /// <summary>
     /// A hollow outer-ring building you can walk into: front door on the street, back door on the alley,
     /// a floor every ~4 m, switchback ramps up the back wall (alternating between two bays) and a roof hatch.
-    /// Each storey gets a lamp and some cover; the ground floor has a zombie.
+    /// Each storey gets a lamp and some cover; the ground floor has a zombie. Some of the windows are open (see
+    /// <see cref="RE4Interiors.Shell"/>): those and the doors go on the list of ways in (<see cref="RE4Opening"/>).
     /// Needs a length (along the street) of at least 18 m.
     /// Local frame: a = metres along the street face, c = metres in from the back (alley) wall.
     /// </summary>
-    static void Interior(float x, float s, float w, float d, float h, Material m, Side face)
+    static RE4Interiors.Shell Interior(float x, float s, float w, float d, float h, Material m, Side face)
     {
         bool alongX = face == Side.North || face == Side.South;
         float len = alongX ? w : d, dep = alongX ? d : w;
-        const float t = 0.4f, slab = 0.3f, rampW = 2f, run = 6f, doorW = 2.4f, doorH = 3f, floor0 = 0.15f;
+        const float t = 0.4f, slab = 0.3f, rampW = 2f, run = 6f, floor0 = 0.15f;
 
         // Local rect → Box
         GameObject L(float a, float c, float la, float lc, float hh, Material mat, float y = 0f, bool collide = true) =>
@@ -445,32 +465,39 @@ public static partial class RE4CityBlock
             ? P(x + a, face == Side.South ? s + c : s + d - c, y)
             : P(face == Side.East ? x + c : x + w - c, s + a, y);
 
-        // A wall along the street axis at depth c, with a door between a0 and a0 + doorW. The outer half of its
-        // thickness is drawn with the rest of the facade (RE4Buildings.Walls); this is the inner half, from cv.
-        const float half = 0.2f;
-        void DoorWall(float c, float cv, float a0)
-        {
-            Hard(0f, c, a0, t, h, m);
-            Hard(a0 + doorW, c, len - a0 - doorW, t, h, m);
-            Hard(a0, c, doorW, t, h - doorH, m, doorH);
-            L(half, cv, a0 - half, t - half, h, m, 0f, false);
-            L(a0 + doorW, cv, len - a0 - doorW - half, t - half, h, m, 0f, false);
-            L(a0, cv, doorW, t - half, h - doorH, m, doorH, false);
-        }
-
-        // Shell
-        DoorWall(dep - t, dep - t, len * 0.5f - doorW * 0.5f);   // front, onto the street
-        DoorWall(0f, half, len - doorW - 1f);                    // back, onto the alley
-        foreach (float end in new[] { 0f, len - t })             // ends
-        {
-            Hard(end, t, t, dep - 2f * t, h, m);
-            L(end == 0f ? half : end, t, t - half, dep - 2f * t, h, m, 0f, false);
-        }
-        L(t, t, len - 2f * t, dep - 2f * t, floor0, pavement); // ground floor
-
         // Storeys: n levels above the ground, the last being the roof.
         int n = Mathf.Max(1, Mathf.RoundToInt(h / 4f));
         float storey = h / n;
+
+        // The four walls, built round the doors and the open windows. The outer half of their thickness is drawn with
+        // the rest of the facade (RE4Buildings.Walls); this is the inner half.
+        const float half = 0.2f;
+        var shell = RE4Interiors.Shell.Plan(len, dep, n, storey);
+        for (int wall = 0; wall < 4; wall++)
+        {
+            bool street = wall < 2;                    // front or back; the ends fit in between
+            float from = street ? 0f : t, to = street ? len : dep - t, inset = street ? half : 0f;
+            foreach (var (a0, a1, y0, y1) in shell.Solid(wall, from, to, 0f, h))
+            {
+                if (street) Hard(a0, wall == 0 ? dep - t : 0f, a1 - a0, t, y1 - y0, m, y0);
+                else Hard(wall == 2 ? 0f : len - t, a0, t, a1 - a0, y1 - y0, m, y0);
+            }
+            foreach (var (a0, a1, y0, y1) in shell.Solid(wall, from + inset, to - inset, 0f, h))
+            {
+                if (street) L(a0, wall == 0 ? dep - t : half, a1 - a0, t - half, y1 - y0, m, y0, false);
+                else L(wall == 2 ? half : len - t, a0, t - half, a1 - a0, y1 - y0, m, y0, false);
+            }
+            foreach (var o in shell.walls[wall])
+            {
+                if (!o.open) continue;
+                float mid = (o.a0 + o.a1) * 0.5f, foot = o.door ? 0.02f : o.y0;
+                Vector3 at = wall == 0 ? LP(mid, dep - t * 0.5f, foot) : wall == 1 ? LP(mid, t * 0.5f, foot) : LP(wall == 2 ? t * 0.5f : len - t * 0.5f, mid, foot);
+                Vector3 inward = wall == 0 ? LP(0f, 0f, 0f) - LP(0f, 1f, 0f) : wall == 1 ? LP(0f, 1f, 0f) - LP(0f, 0f, 0f)
+                               : (LP(1f, 0f, 0f) - LP(0f, 0f, 0f)) * (wall == 2 ? 1f : -1f);
+                RE4Opening.Add(at, inward, o.a1 - o.a0, o.y1 - foot, t, !o.door);
+            }
+        }
+        L(t, t, len - 2f * t, dep - 2f * t, floor0, pavement); // ground floor
         (float a0, float a1) Bay(int k) => (k % 2 == 1) ? (1.5f, 1.5f + run) : (2.5f + run, 2.5f + 2f * run);
 
         for (int k = 1; k <= n; k++)
@@ -512,7 +539,7 @@ public static partial class RE4CityBlock
         RE4Interiors.Furnish(new RE4Interiors.Frame
         {
             x = x, s = s, w = w, d = d, alongX = alongX, south = face == Side.South, east = face == Side.East,
-        }, len, dep, h, n, storey, interiorVariant);
+        }, shell, interiorVariant);
 
         // Per storey: lamp + cover (kept off the ramp strip and the door lines)
         for (int k = 0; k < n; k++)
@@ -520,7 +547,7 @@ public static partial class RE4CityBlock
             float y = k == 0 ? floor0 : k * storey;
             L(len * 0.3f, dep * 0.55f, 2.5f, 1.2f, 0.9f, crate, y);         // table
             L(len * 0.65f, dep * 0.4f, 0.6f, 3f, 2f, dark, y);              // shelving
-            if (k == 0) L(len * 0.15f, dep - t - 1.6f, 3f, 0.8f, 1.1f, mid2, y); // counter by the front
+            if (k == 0) L(RE4Interiors.CounterAt, dep - t - 1.6f, RE4Interiors.Counter(len), 0.8f, 1.1f, mid2, y); // counter by the front
 
             var lamp = new GameObject("InteriorLamp").AddComponent<Light>();
             lamp.type = LightType.Point;
@@ -534,6 +561,7 @@ public static partial class RE4CityBlock
         // Something waiting inside
         var z = RE4Target.CreateZombie(LP(len * 0.75f, dep * 0.6f, floor0), Random.Range(0f, 360f), interiorVariant++);
         z.aggroRange = 10f;
+        return shell;
     }
 
     // ------------------------------------------------------------------ Boundary walls
@@ -1073,19 +1101,37 @@ public static partial class RE4CityBlock
         const float skin = 0.2f;
         void Wall(float x, float s, float w, float d, float hh, float y = 0f)
         {
+            if (w < 0.01f || d < 0.01f) return;
             Solid(x, s, w, d, hh, mid, y);
             float a = Mathf.Max(x, x0 + skin), b = Mathf.Min(x + w, x1 - skin), c = Mathf.Max(s, s0 + skin), e = Mathf.Min(s + d, s1 - skin);
             RE4Kit.Box(a, c, b - a, e - c, hh, mid, y, Tile(mid));
         }
         RE4Buildings.Walls(x0, s0, x1 - x0, s1 - s0, h, mid, 4);
-        Wall(x0, s0, x1 - x0, t, h);          // north wall
-        Wall(x0, s1 - t, x1 - x0, t, h);      // south wall
+        // Long walls: two of the nine bays on each side have lost their window, and you can climb through
+        const float bay = 4.5f, bay0 = x0 + 1.95f, bayW = 2.5f, sill = 0.95f, bayTop = 3.9f;
+        bool Broken(bool north, int k) => north ? k == 1 || k == 7 : k == 2 || k == 6;
+        foreach (bool north in new[] { true, false })
+        {
+            float s = north ? s0 : s1 - t, from = x0;
+            for (int k = 0; k < 9; k++)
+            {
+                if (!Broken(north, k)) continue;
+                float a = bay0 + bay * k;
+                Wall(from, s, a - from, t, h);
+                Wall(a, s, bayW, t, sill);
+                Wall(a, s, bayW, t, h - bayTop, bayTop);
+                from = a + bayW;
+                RE4Opening.Add(P(a + bayW * 0.5f, s + t * 0.5f, sill), north ? Vector3.back : Vector3.forward, bayW, bayTop - sill, t, true);
+            }
+            Wall(from, s, x1 - from, t, h);
+        }
 
         // East wall with a 6 m opening onto the service yard
         Wall(x1 - t, s0, t, 9.5f, h);
         Wall(x1 - t, 53f, t, s1 - 53f, h);
         Wall(x1 - t, 47f, t, 6f, h - archH, archH);
         RE4Buildings.Doorway(false, x1, false, 47f, 6f, 0f, archH, skin);
+        RE4Opening.Add(P(x1 - t * 0.5f, 50f, 0.15f), Vector3.left, 6f, archH - 0.15f, t, false);
         RE4Buildings.Arch(false, x1, false, 47f, 6f, archH, 0.9f, t, mid);
 
         // West wall with three arches onto the plaza
@@ -1096,6 +1142,7 @@ public static partial class RE4CityBlock
         {
             Wall(x0, a, t, 4f, h - archH, archH);
             RE4Buildings.Doorway(false, x0, true, a, 4f, 0f, archH, skin);
+            RE4Opening.Add(P(x0 + t * 0.5f, a + 2f, 0.15f), Vector3.right, 4f, archH - 0.15f, t, false);
             RE4Buildings.Arch(false, x0, true, a, 4f, archH, 1.2f, t, mid);
         }
 
@@ -1116,13 +1163,17 @@ public static partial class RE4CityBlock
             RE4Buildings.Window(true, s0, true, a, 5f, 1.4f, 1.5f);
             RE4Buildings.Window(true, s1, false, a, 5f, 1.4f, 1.5f);
         }
-        // Long walls: a pier between each pair of windows, and a blind arch under each
-        for (float a = x0 + 0.65f; a < x1; a += 4.5f)
+        // Long walls: a pier between each pair of windows, and an arch under each, blind but for the broken ones
+        for (int k = 0; k < 10; k++)
             foreach (bool north in new[] { true, false })
             {
-                float face = north ? s0 : s1;
-                RE4Buildings.Pilaster(true, face, north, a, 0.6f, 0f, h - 0.8f, mid);
-                if (a + 4f < x1) RE4Buildings.Recess(true, face, north, a + 1.3f, 2.5f, 0.75f, 3.9f, 1.05f, low);
+                float face = north ? s0 : s1, a = bay0 + bay * k;
+                RE4Buildings.Pilaster(true, face, north, a - 1.3f, 0.6f, 0f, h - 0.8f, mid);
+                if (k == 9) continue;
+                if (!Broken(north, k)) { RE4Buildings.Recess(true, face, north, a, bayW, 0.75f, bayTop, 1.05f, low); continue; }
+                RE4Buildings.Doorway(true, face, north, a, bayW, sill, bayTop - sill, skin);
+                RE4Buildings.Arch(true, face, north, a, bayW, bayTop, 1.05f, t, mid);
+                RE4Buildings.Sill(true, face, north, a, bayW, sill, t);
             }
 
         // Market stalls: cover in the aisles

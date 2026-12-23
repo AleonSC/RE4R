@@ -9,6 +9,9 @@ using UnityEngine;
 /// height), so the stair ramps inside the buildings join the floors up to the roof hatch.
 /// A flow field toward the player is refreshed a few times a second and shared by every zombie: each one just
 /// follows it downhill, so they route round buildings, through doorways and up the stairs onto the roofs.
+/// Windows with no glass (<see cref="RE4Opening"/>) join the ground on either side of them too, at the price of the
+/// climb. A barricade doesn't close a way in, it makes it very dear: they go round by any other opening, and when there
+/// is none they're led to the nearest barricade, to break it down (RE4Target).
 /// If the player is somewhere they can't walk to (a roof with no stairs, hanging off a wall), a second field
 /// leads to the street below them, where the horde crowds and waits.
 /// </summary>
@@ -16,7 +19,10 @@ public static class ZombieNav
 {
     public const float Cell = 0.5f;
     const int Unreached = int.MaxValue;
-    const int MaxCost = 1600;              // fields reach ~80 m of walking from the target
+    const int ClimbCost = 60;              // a window is worth going 3 m out of the way to avoid
+    // A barricade on the way counts as 120 m of walking: they'd sooner go right round to any side of the building that's
+    // still open, but not up through the house next door and over the roofs.
+    const int Barred = 2400;
     const int ColumnsPerFrame = 2500;
     const int LinksPerFrame = 40000;
     const int MaxLayers = 8;
@@ -40,10 +46,16 @@ public static class ZombieNav
     static int[] comp;                     // connected component of each node
     static int mainComp = -1;              // the biggest one: the streets and everything joined to them
 
+    // Ways into buildings. Nodes in a doorway know which one it is; nodes under a window know what's on the other side.
+    struct Hop { public int to, next; public RE4Opening through; }
+    static int[] gate;                     // per node: 1 + index in RE4Opening.All of the doorway it's in, or 0
+    static int[] hop;                      // per node: 1 + index of its first hop, or 0
+    static readonly List<Hop> hops = new List<Hop>();
+    static readonly Dictionary<int, float> sills = new Dictionary<int, float>();   // columns in a window: its sill's height
+    static int seenVersion = -1;
+
     // Field A leads to the player; field B (only while they're out of reach) to the street below them.
-    static int[] costA, costB;
-    static int targetA = -1, targetB = -1;
-    static bool fieldB;
+    static readonly Field A = new Field(), B = new Field();
     static float nextRefresh;
 
     static readonly Collider[] buf = new Collider[16];
@@ -51,6 +63,8 @@ public static class ZombieNav
     static readonly List<float> surf = new List<float>();
 
     public static bool Ready => phase == 2;
+    /// <summary>The routes allow for every barricade put up or taken down so far (they take a moment to catch up).</summary>
+    public static bool UpToDate => Ready && A.Version == RE4Opening.Version && B.Version == RE4Opening.Version;
 
     static readonly int[] DX = { 1, -1, 0, 0, 1, 1, -1, -1 };
     static readonly int[] DZ = { 0, 0, 1, -1, 1, -1, 1, -1 };
@@ -69,16 +83,18 @@ public static class ZombieNav
         if (phase == 0) { ScanColumns(); return; }
         if (phase == 1) { Link(); return; }
 
+        if (A.Busy) { A.Run(); return; }
+        if (B.Busy) { B.Run(); return; }
         if (Time.time < nextRefresh) return;
-        int a = FindNode(playerPos, 1.6f, 0.45f, 6);
+        int a = OwnSide(FindNode(playerPos, 1.6f, 0.45f, 6), playerPos);
         // On a roof with no way up (or hanging off a wall): also lead the horde to the street below.
         bool needB = a < 0 || comp[a] != mainComp;
         int b = needB ? GroundBelow(playerPos) : -1;
         nextRefresh = Time.time + 0.35f;
-        if (a == targetA && b == targetB) return; // nothing moved: the grid is static
-        if (a != targetA) { if (a >= 0) Flood(a, costA); else Clear(costA); targetA = a; }
-        if (b != targetB) { if (b >= 0) Flood(b, costB); else Clear(costB); targetB = b; }
-        fieldB = b >= 0;
+        bool changed = seenVersion != RE4Opening.Version;     // a barricade went up or came down
+        seenVersion = RE4Opening.Version;
+        if (a != A.Target || changed) A.Aim(a);               // (nothing moved: nothing to do, the grid is static)
+        if (b != B.Target || changed) B.Aim(b);
     }
 
     static void Begin()
@@ -98,7 +114,18 @@ public static class ZombieNav
         nodeYList.Clear();
         nodeColList.Clear();
         scanCursor = linkCursor = 0;
-        targetA = targetB = -1;
+        // Nobody walks along a window sill: leave those columns' sills out of the grid
+        sills.Clear();
+        foreach (var o in RE4Opening.All)
+        {
+            if (!o.Window) continue;
+            for (float side = -o.Width * 0.5f; side <= o.Width * 0.5f; side += 0.2f)
+                for (float depth = -o.Wall * 0.5f - 0.1f; depth <= o.Wall * 0.5f + 0.1f; depth += 0.1f)
+                {
+                    int c = ToCell(o.At(side, depth, 0f));
+                    if (c >= 0 && o.Foot.y < 3f) sills[c] = o.Foot.y;
+                }
+        }
         phase = 0;
     }
 
@@ -128,6 +155,7 @@ public static class ZombieNav
             {
                 if (last - y < 0.3f) continue; // the same floor twice (touching boxes)
                 last = y;
+                if (sills.TryGetValue(c, out float sill) && Mathf.Abs(y - sill) < 0.2f) continue;
                 if (!Clear(Center(c) + Vector3.up * (y + 1.12f), half)) continue;
                 nodeYList.Add(y);
                 nodeColList.Add(c);
@@ -142,10 +170,8 @@ public static class ZombieNav
         nodeCol = nodeColList.ToArray();
         links = new int[nodeY.Length * 8];
         comp = new int[nodeY.Length];
-        costA = new int[nodeY.Length];
-        costB = new int[nodeY.Length];
-        Clear(costA);
-        Clear(costB);
+        A.Reset(nodeY.Length);
+        B.Reset(nodeY.Length);
         phase = 1;
     }
 
@@ -178,8 +204,57 @@ public static class ZombieNav
         }
         linkCursor = end;
         if (linkCursor < count) return;
+        FindWays();
         Label();
         phase = 2;
+    }
+
+    /// <summary>Mark the nodes in each doorway, and join the nodes either side of each window you could climb through.</summary>
+    static void FindWays()
+    {
+        gate = new int[nodeY.Length];
+        hop = new int[nodeY.Length];
+        hops.Clear();
+        for (int k = 0; k < RE4Opening.All.Count; k++)
+        {
+            var o = RE4Opening.All[k];
+            float half = o.Width * 0.5f;
+            if (!o.Window)
+            {
+                // One cell deep, right across: there's no stepping over it
+                for (float side = -half - 0.25f; side <= half + 0.25f; side += 0.2f)
+                    for (float depth = -0.25f; depth <= 0.26f; depth += 0.1f)
+                    {
+                        int c = ToCell(o.At(side, depth, 0f));
+                        if (c < 0) continue;
+                        for (int j = colStart[c]; j < colStart[c + 1]; j++)
+                            if (Mathf.Abs(nodeY[j] - o.Foot.y) < 0.6f && Mathf.Abs(o.Depth(NodePos(j))) < 0.26f) gate[j] = k + 1;
+                    }
+                continue;
+            }
+            int lanes = Mathf.Max(1, Mathf.FloorToInt((o.Width - 0.8f) / Cell) + 1);
+            for (int l = 0; l < lanes; l++)
+            {
+                float side = (l - (lanes - 1) * 0.5f) * Cell;
+                int a = Beside(o, side, -1f), b = Beside(o, side, 1f);
+                if (a < 0 || b < 0) continue;
+                hops.Add(new Hop { to = b, next = hop[a], through = o });
+                hop[a] = hops.Count;
+                hops.Add(new Hop { to = a, next = hop[b], through = o });
+                hop[b] = hops.Count;
+            }
+        }
+    }
+
+    /// <summary>The node to climb from outside (way −1) or inside (1) a window, or -1.</summary>
+    static int Beside(RE4Opening o, float side, float way)
+    {
+        for (float out_ = 0.4f; out_ < 1f; out_ += 0.2f)
+        {
+            int n = FindNode(o.At(side, way * (o.Wall * 0.5f + out_), 0f), 1.3f, 0.2f, 0);
+            if (n >= 0 && o.Depth(NodePos(n)) * way > o.Wall * 0.5f) return n;
+        }
+        return -1;
     }
 
     /// <summary>The node in column (x, z) within a step of node i's height (the closest), or -1.</summary>
@@ -216,31 +291,111 @@ public static class ZombieNav
                     int n = links[i * 8 + k];
                     if (n >= 0 && comp[n] < 0) { comp[n] = id; stack.Push(n); }
                 }
+                for (int h = hop[i]; h > 0; h = hops[h - 1].next)
+                {
+                    int n = hops[h - 1].to;
+                    if (comp[n] < 0) { comp[n] = id; stack.Push(n); }
+                }
             }
             if (size > bestSize) { bestSize = size; mainComp = id; }
         }
     }
 
-    static void Clear(int[] cost) { for (int i = 0; i < cost.Length; i++) cost[i] = Unreached; }
-
-    static void Flood(int start, int[] cost)
+    /// <summary>
+    /// The walking distance from everywhere to one node (10 per cell, 14 on the diagonal). Working it out again takes
+    /// a few frames, so a big one never makes the game stutter; until it's done everyone goes by the last one.
+    /// </summary>
+    sealed class Field
     {
-        Clear(cost);
-        var heap = new MinHeap(4096);
-        cost[start] = 0;
-        heap.Push(0, start);
-        while (heap.Count > 0)
+        const int PerFrame = 9000;
+        /// <summary>By node: what it costs from there, or <see cref="Unreached"/>.</summary>
+        public int[] Cost;
+        /// <summary>The node it leads to, or -1.</summary>
+        public int Target = -1;
+        /// <summary>The barricades it allows for (<see cref="RE4Opening.Version"/> when it was worked out).</summary>
+        public int Version = -1;
+        public bool Busy { get; private set; }
+        int[] next;
+        int goal, startedAt;
+        readonly MinHeap heap = new MinHeap(4096);
+
+        public void Reset(int nodes) { Cost = new int[nodes]; next = new int[nodes]; Aim(-1); }
+
+        public void Aim(int node)
         {
-            heap.Pop(out int cc, out int i);
-            if (cc > cost[i] || cc > MaxCost) continue;
-            for (int k = 0; k < 8; k++)
-            {
-                int n = links[i * 8 + k];
-                if (n < 0) continue;
-                int nc = cc + DC[k];
-                if (nc < cost[n]) { cost[n] = nc; heap.Push(nc, n); }
-            }
+            goal = node;
+            startedAt = RE4Opening.Version;
+            Busy = node >= 0;
+            Clear(Busy ? next : Cost);
+            if (!Busy) { Target = -1; Version = startedAt; return; }
+            heap.Count = 0;
+            next[node] = 0;
+            heap.Push(0, node);
         }
+
+        public void Run()
+        {
+            for (int left = PerFrame; left > 0 && heap.Count > 0; left--)
+            {
+                heap.Pop(out int cc, out int i);
+                if (cc > next[i]) continue;
+                for (int k = 0; k < 8; k++)
+                {
+                    int n = links[i * 8 + k];
+                    if (n >= 0) Reach(n, (Boards(i, n) != null ? Past(cc) : cc) + DC[k]);
+                }
+                for (int h = hop[i]; h > 0; h = hops[h - 1].next)
+                    Reach(hops[h - 1].to, hops[h - 1].through.Blocked ? Past(cc) : cc + ClimbCost);
+            }
+            if (heap.Count > 0) return;
+            (Cost, next) = (next, Cost);
+            Target = goal;
+            Version = startedAt;
+            Busy = false;
+        }
+
+        void Reach(int n, int cost)
+        {
+            if (cost >= next[n]) return;
+            next[n] = cost;
+            heap.Push(cost, n);
+        }
+
+        static void Clear(int[] cost) { for (int i = 0; i < cost.Length; i++) cost[i] = Unreached; }
+    }
+
+    /// <summary>
+    /// The cost on the far side of a barricade. The same for each one round a building, however far it is from the
+    /// player inside: from out there, the way to go is to the nearest.
+    /// </summary>
+    static int Past(int cost) => (cost / Barred + 1) * Barred;
+
+    /// <summary>The barricaded doorway that a step from one node to the next one goes through, if any.</summary>
+    static RE4Opening Boards(int a, int b)
+    {
+        int g = gate[a] > 0 ? gate[a] : gate[b];
+        if (g == 0) return null;
+        var o = RE4Opening.All[g - 1];
+        return o.Blocked && o.Depth(NodePos(a)) > 0f != o.Depth(NodePos(b)) > 0f ? o : null;
+    }
+
+    /// <summary>Someone in a barricaded doorway is on one side of the boards or the other: the node on theirs.</summary>
+    static int OwnSide(int i, Vector3 p)
+    {
+        if (i < 0 || gate[i] == 0) return i;
+        var o = RE4Opening.All[gate[i] - 1];
+        bool inside = o.Depth(p) > 0f;
+        if (!o.Blocked || o.Depth(NodePos(i)) > 0f == inside) return i;
+        int best = i;
+        float bestD = float.MaxValue;
+        for (int k = 0; k < 8; k++)
+        {
+            int n = links[i * 8 + k];
+            if (n < 0 || o.Depth(NodePos(n)) > 0f != inside) continue;
+            float d = (NodePos(n) - p).sqrMagnitude;
+            if (d < bestD) { bestD = d; best = n; }
+        }
+        return best;
     }
 
     public static int ToCell(Vector3 p)
@@ -256,7 +411,8 @@ public static class ZombieNav
     /// <summary>
     /// The node someone at p is standing on: in p's column, the highest surface from <paramref name="below"/>
     /// under the feet to <paramref name="above"/> over them; failing that, the nearest such node in a column
-    /// up to <paramref name="radius"/> cells away. -1 if none.
+    /// up to <paramref name="radius"/> cells away (the nearest: hard up against a wall or a fence, the wrong one
+    /// is on the far side of it). -1 if none.
     /// </summary>
     static int FindNode(Vector3 p, float below, float above, int radius)
     {
@@ -266,7 +422,7 @@ public static class ZombieNav
         for (int r = 0; r <= radius; r++)
         {
             int best = -1;
-            float bestY = float.MinValue;
+            float bestD = float.MaxValue;
             for (int dz = -r; dz <= r; dz++)
                 for (int dx = -r; dx <= r; dx++)
                 {
@@ -274,11 +430,16 @@ public static class ZombieNav
                     int x = cx + dx, z = cz + dz;
                     if (x < 0 || z < 0 || x >= W || z >= H) continue;
                     int c = z * W + x;
+                    Vector3 mid = Center(c);
+                    float d = (mid.x - p.x) * (mid.x - p.x) + (mid.z - p.z) * (mid.z - p.z), bestY = float.MinValue;
+                    if (d >= bestD) continue;
                     for (int j = colStart[c]; j < colStart[c + 1]; j++)
                     {
                         float y = nodeY[j];
-                        if (y > p.y + above || y < p.y - below) continue;
-                        if (y > bestY) { bestY = y; best = j; }
+                        if (y > p.y + above || y < p.y - below || y <= bestY) continue;
+                        bestY = y;
+                        best = j;
+                        bestD = d;
                     }
                 }
             if (best >= 0) return best;
@@ -312,7 +473,7 @@ public static class ZombieNav
     }
 
     /// <summary>The node a zombie at p is on (or just next to).</summary>
-    static int Here(Vector3 p) => FindNode(p, 1f, 0.6f, 3);
+    static int Here(Vector3 p) => OwnSide(FindNode(p, 1f, 0.6f, 3), p);
 
     /// <summary>True if p is on open ground you can walk to from the streets.</summary>
     public static bool OnStreets(Vector3 p)
@@ -327,7 +488,7 @@ public static class ZombieNav
     {
         if (!Ready) return true;
         int i = Here(from);
-        return i >= 0 && targetA >= 0 && costA[i] != Unreached;
+        return i >= 0 && A.Target >= 0 && A.Cost[i] != Unreached;
     }
 
     /// <summary>
@@ -335,31 +496,46 @@ public static class ZombieNav
     /// if they're out of reach, looking a few cells ahead to smooth corners.
     /// Zero if there is no route (or the grid isn't ready yet).
     /// </summary>
-    public static Vector3 FlowDir(Vector3 from, out bool atGoal)
+    /// <param name="via">A window to climb through or a barricade to break down, just ahead on the way.</param>
+    public static Vector3 FlowDir(Vector3 from, out bool atGoal, out RE4Opening via)
     {
         atGoal = false;
+        via = null;
         if (!Ready) return Vector3.zero;
         int i = Here(from);
         if (i < 0) return Vector3.zero;
         int[] cost;
         int target;
-        if (targetA >= 0 && costA[i] != Unreached) { cost = costA; target = targetA; }
-        else if (fieldB && costB[i] != Unreached) { cost = costB; target = targetB; }
+        if (A.Target >= 0 && A.Cost[i] != Unreached) { cost = A.Cost; target = A.Target; }
+        else if (B.Target >= 0 && B.Cost[i] != Unreached) { cost = B.Cost; target = B.Target; }
         else return Vector3.zero;
         if (i == target) { atGoal = true; return Vector3.zero; }
 
         int cur = i;
         for (int step = 0; step < 4; step++)
         {
+            // The next node is the one this one got its cost from
             int best = cur, bestCost = cost[cur];
             for (int k = 0; k < 8; k++)
             {
                 int n = links[cur * 8 + k];
                 if (n < 0 || cost[n] >= bestCost) continue;
+                if (Boards(cur, n) != null && Past(cost[n]) > cost[cur]) continue; // (through the boards, when the way is round)
                 best = n;
                 bestCost = cost[n];
             }
+            RE4Opening way = null;
+            for (int h = hop[cur]; h > 0; h = hops[h - 1].next)
+            {
+                var w = hops[h - 1];
+                // (unlike a step, a climb is only worth it if it really is the way)
+                if ((w.through.Blocked ? Past(cost[w.to]) : cost[w.to] + ClimbCost) > cost[cur]) continue;
+                way = w.through;
+                best = w.to;
+            }
             if (best == cur) break;
+            if (way == null) way = Boards(cur, best);
+            if (way != null) { via = way; break; }
             cur = best;
         }
         Vector3 d = NodePos(cur) - from;
@@ -367,13 +543,13 @@ public static class ZombieNav
         return d.sqrMagnitude < 1e-4f ? Vector3.zero : d.normalized;
     }
 
-    /// <summary>Walking distance to the player in metres, or -1 if unknown/unreachable.</summary>
+    /// <summary>Walking distance to the player in metres (more if there's a barricade on the way), or -1 if unknown/unreachable.</summary>
     public static float PathDistance(Vector3 from)
     {
-        if (!Ready || targetA < 0) return -1f;
+        if (!Ready || A.Target < 0) return -1f;
         int i = Here(from);
-        if (i < 0 || costA[i] == Unreached) return -1f;
-        return costA[i] * 0.1f * Cell;
+        if (i < 0 || A.Cost[i] == Unreached) return -1f;
+        return A.Cost[i] * 0.1f * Cell;
     }
 
     class MinHeap

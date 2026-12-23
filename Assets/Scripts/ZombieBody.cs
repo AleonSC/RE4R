@@ -28,7 +28,7 @@ public class ZombieBody : MonoBehaviour
     static AudioClip[] groanClips, shriekClips;
     AudioClip myGroan, myShriek; // each zombie keeps one voice
     AudioSource feet;            // made the first time this zombie is close enough to be heard walking
-    static Sfx.Bank dragSfx, crawlSfx, swingSfx, lungeSfx, tellSfx, grabTellSfx, bodyFallSfx;
+    static Sfx.Bank dragSfx, crawlSfx, swingSfx, lungeSfx, tellSfx, grabTellSfx, bodyFallSfx, scuffSfx, landSfx;
     const float FeetRange = 18f;
     static MaterialPropertyBlock mpb;
 
@@ -41,8 +41,9 @@ public class ZombieBody : MonoBehaviour
     float t, crawlPhase, stateT, flinch, nextGroan;
     float wRun, vRun, wFly, vFly, wDive, vDive, flapPh;
     bool eyesSet, shrieked;
-    float wWalk, wSwing, wGrab, wStagger, wKneel, wFall, wCrawl, wReach, wLook, wPlant;
-    float vWalk, vSwing, vGrab, vStagger, vKneel, vFall, vCrawl, vReach, vLook, vPlant;
+    float wWalk, wSwing, wGrab, wStagger, wKneel, wFall, wCrawl, wReach, wLook, wPlant, wClimb;
+    float vWalk, vSwing, vGrab, vStagger, vKneel, vFall, vCrawl, vReach, vLook, vPlant, vClimb;
+    float climbK;                 // how far through a window it is, 0–1
     ZombieGore gore;
     ZombieRagdoll ragdoll;
     Vector3 moveVel;
@@ -209,8 +210,8 @@ public class ZombieBody : MonoBehaviour
     {
         lastState = RE4Target.State.Active;
         stateT = flinch = crawlPhase = pendingDt = stepUp = fallT = 0f;
-        wRun = vRun = wFly = vFly = wDive = vDive = wWalk = wSwing = wGrab = wStagger = wKneel = wFall = wCrawl = wReach = wLook = 0f;
-        vWalk = vSwing = vGrab = vStagger = vKneel = vFall = vCrawl = vReach = vLook = vPlant = 0f;
+        wRun = vRun = wFly = vFly = wDive = vDive = wWalk = wSwing = wGrab = wStagger = wKneel = wFall = wCrawl = wReach = wLook = wClimb = climbK = 0f;
+        vWalk = vSwing = vGrab = vStagger = vKneel = vFall = vCrawl = vReach = vLook = vPlant = vClimb = 0f;
         wPlant = 1f;
         System.Array.Clear(O, 0, N);
         System.Array.Clear(Vel, 0, N);
@@ -677,7 +678,8 @@ public class ZombieBody : MonoBehaviour
         // ---- how the root moved
         Vector3 d = transform.position - lastPos;
         lastPos = transform.position;
-        if (Mathf.Abs(d.y) > 0.03f && Mathf.Abs(d.y) < 0.6f && d.y > -9f * gone) stepUp -= d.y; // up a kerb: rise smoothly
+        bool climb = target.Climbing;
+        if (!climb && Mathf.Abs(d.y) > 0.03f && Mathf.Abs(d.y) < 0.6f && d.y > -9f * gone) stepUp -= d.y; // up a kerb: rise smoothly
         stepUp = Mathf.Clamp(stepUp * Mathf.Exp(-9f * dt), -0.45f, 0.45f);
         d.y = 0f;
         bool jumped = d.sqrMagnitude > 2f * 2f; // teleported
@@ -690,8 +692,8 @@ public class ZombieBody : MonoBehaviour
         accel = Mathf.Lerp(accel, dt > 0f ? (speed - lastSpeed) / dt : 0f, 1f - Mathf.Exp(-8f * dt));
         lastSpeed = speed;
         bool flying = target.IsFlying, crawl = target.Crawling;
-        bool walking = !flying && st == RE4Target.State.Active && speed > 0.12f && speed < 2.5f;
-        bool running = !flying && st == RE4Target.State.Active && speed >= 2.5f;
+        bool walking = !flying && !climb && st == RE4Target.State.Active && speed > 0.12f && speed < 2.5f;
+        bool running = !flying && !climb && st == RE4Target.State.Active && speed >= 2.5f;
 
         if (!eyesSet)
         {
@@ -711,7 +713,7 @@ public class ZombieBody : MonoBehaviour
 
         // ---- legs: work out where the feet are before posing the body over them
         bool down = st == RE4Target.State.Knockdown, kneel = target.IsKneeling;
-        bool onFeet = !flying && !crawl && !kneel && !down && wFall < 0.35f && target.IsAlive;
+        bool onFeet = !flying && !climb && !crawl && !kneel && !down && wFall < 0.35f && target.IsAlive;
         if (onFeet && wPlant <= 0.01f) legs.PlantHere();
         W(ref wPlant, ref vPlant, onFeet, 9f, 14f, dt);
         var stride = running ? RunStride : gait.stride;
@@ -808,6 +810,40 @@ public class ZombieBody : MonoBehaviour
             Q[ElA] = -34f - Mathf.Max(0f, sp) * 38f; Q[ElB] = -30f - Mathf.Max(0f, -sp) * 40f;
             Q[NkX] = -14f; Q[HdX] = -14f + 6f * Mathf.Cos(2f * ph - 1f); Q[HdZ] = 8f + Nz(1.5f, 60) * 12f; Q[Jaw] = 30f + Mathf.Abs(sp) * 9f; Q[Curl] = 22f + 14f * sp;
             Blend(P, Q, wRun);
+        }
+
+        // through a window: hands on the sill, one knee up and then the other, across it folded double, and down
+        if (climb)
+        {
+            float was = climbK;
+            climbK = target.ClimbProgress;
+            if (climbK < was) was = 0f;
+            if (d2 < 25f * 25f)
+            {
+                if (was < 0.2f && climbK >= 0.2f) Sfx.PlayAt((scuffSfx ??= Sfx.Scuff()).Next(), transform.position + Vector3.up, 1f, 3f);
+                if (was < 0.94f && climbK >= 0.94f) Sfx.PlayAt((landSfx ??= Sfx.Land()).Next(), transform.position, 0.5f, 2f);
+            }
+        }
+        else climbK = 0f;
+        W(ref wClimb, ref vClimb, climb, 9f, 6f, dt);
+        if (wClimb > 0f)
+        {
+            System.Array.Copy(P, Q, N);
+            float k = climb ? climbK : 1f;
+            float S(float a, float b) => Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(a, b, k));
+            float off = S(0.64f, 0.9f), fold = S(0.1f, 0.4f) * (1f - off);
+            float legA = S(0.06f, 0.3f) * (1f - S(0.58f, 0.84f)), legB = S(0.22f, 0.46f) * (1f - S(0.7f, 0.94f));
+            float give = S(0.86f, 0.95f) * (1f - S(0.95f, 1f) * 0.6f);          // knees take the landing
+            Q[HipsY] = Mathf.Lerp(0.93f, 0.47f, fold) - 0.14f * give; Q[HipsX] = 14f * fold; Q[HipsF] = 0.05f * fold; Q[HipsS] = 0f;
+            Q[HipsZ] = 6f * (legA - legB); Q[HipsYaw] = 10f * (legB - legA);
+            Q[HpAX] = Mathf.Lerp(-4f, -96f, legA) - 34f * give; Q[KnA] = Mathf.Lerp(8f, 126f, legA) + 60f * give; Q[AnA] = Mathf.Lerp(0f, -30f, legA) - 20f * give; Q[HpAZ] = 8f * legA;
+            Q[HpBX] = Mathf.Lerp(4f, -92f, legB) - 24f * give; Q[KnB] = Mathf.Lerp(14f, 126f, legB) + 50f * give; Q[AnB] = Mathf.Lerp(10f, -30f, legB) - 18f * give; Q[HpBZ] = -8f * legB;
+            Q[SpX] = 14f + 34f * fold + 16f * give; Q[SpY] = 12f * (legA - legB); Q[SpZ] = -6f * (legA - legB);
+            Q[NkX] = -8f - 14f * fold; Q[HdX] = -6f - 20f * fold; Q[Jaw] = 16f + 12f * fold;
+            Q[ShAX] = Mathf.Lerp(-56f, -72f, fold) + 26f * off; Q[ShAZ] = 10f + 14f * off; Q[ElA] = -22f - 12f * fold;
+            Q[ShBX] = Mathf.Lerp(-60f, -84f, fold) + 20f * off; Q[ShBZ] = -12f - 22f * fold; Q[ElB] = -16f - 20f * fold;
+            Q[HaA] = Q[HaB] = -20f * (1f - off); Q[Curl] = 30f;
+            Blend(P, Q, wClimb);
         }
 
         Attacks(st, dt, flying);
@@ -909,6 +945,13 @@ public class ZombieBody : MonoBehaviour
             }
             if (st == RE4Target.State.Stagger) { Q[HdX] -= 25f; Q[SpX] -= 10f + 14f * knocked; Q[Jaw] = 35f; int c = attack == 2 ? ShBX : ShAX; Q[c] = Mathf.Lerp(Q[c], -200f, knocked); } // head snaps back
             Blend(P, Q, wCrawl);
+            if (wClimb > 0f)
+            {   // drags itself up over a window sill, and slithers down the other side head first
+                float S(float a, float b) => Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(a, b, climbK));
+                float rear = S(0f, 0.18f) * (1f - S(0.34f, 0.48f)), dive = S(0.6f, 0.76f) * (1f - S(0.86f, 1f));
+                P[HipsX] += (-48f * rear + 32f * dive) * wCrawl * wClimb; P[HipsY] += (0.22f * rear + 0.1f * dive) * wCrawl * wClimb;
+                P[ShAX] -= 30f * rear * wClimb; P[ShBX] -= 30f * rear * wClimb;
+            }
         }
 
         // the wince when a shot lands (on top of the springs being kicked)

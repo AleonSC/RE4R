@@ -115,6 +115,26 @@ public static class RE4Hud
              broken || last ? Alarm : low ? c : Dim, TextAnchor.MiddleLeft);
     }
 
+    /// <summary>Barricades carried, over the knife.</summary>
+    public static void Barricades(int n)
+    {
+        float s = Scale, x = 44f * s, y = Screen.height - 116f * s;
+        for (int i = 0; i < 3; i++) Fill(new Rect(x + i % 2 * 2f * s, y + (1f + i * 7f) * s, 24f * s, 4.5f * s), new Color(0.72f, 0.55f, 0.34f));
+        Text(new Rect(x + 34f * s, y - 2f * s, 300f * s, 26f * s), "× " + n, 19f, Bone, TextAnchor.MiddleLeft, true);
+        Text(new Rect(x + 76f * s, y - 2f * s, 300f * s, 26f * s), "BARRICADES  " + KeyBindings.Label(GameAction.Barricade), 13f, Dim, TextAnchor.MiddleLeft);
+    }
+
+    /// <summary>What a key would do right now, under the crosshair.</summary>
+    public static void Prompt(string what) =>
+        Text(new Rect(0f, Screen.height * 0.66f, Screen.width, 30f * Scale), what, 20f, new Color(1f, 0.92f, 0.7f), TextAnchor.MiddleCenter, true);
+
+    /// <summary>Bar under the prompt: how sound the barricade in front of you is.</summary>
+    public static void Gauge(float frac)
+    {
+        float s = Scale;
+        Bar(new Rect(Screen.width * 0.5f - 80f * s, Screen.height * 0.66f + 36f * s, 160f * s, 6f * s), frac, frac > 0.6f ? Good : frac > 0.3f ? Amber : Alarm);
+    }
+
     // ------------------------------------------------------------------ Controls
 
     const float IntroTime = 14f;
@@ -159,11 +179,11 @@ public static class RE4Hud
         string move = L(GameAction.MoveForward) + L(GameAction.MoveLeft) + L(GameAction.MoveBack) + L(GameAction.MoveRight);
         var rows = new[]
         {
-            (move, "move"), (L(GameAction.Sprint), "sprint"), (L(GameAction.Jump), "jump · vault · climb"), ("hold " + L(GameAction.Jump), "catch ledges, vault on the run"),
+            (move, "move"), (L(GameAction.Sprint), "sprint"), (L(GameAction.Jump), "jump · vault · climb · through windows"), ("hold " + L(GameAction.Jump), "catch ledges, vault on the run"),
             (L(GameAction.Crouch), "crouch · dodge · slide when sprinting"), ("hold " + L(GameAction.Crouch), "in the air: land sliding"), ("hold " + L(GameAction.Grapple), "grappling hook"), (L(GameAction.Dash), "dash · twice: turn round"),
             ("", ""),
             (L(GameAction.Aim) + " + " + L(GameAction.Fire), "aim and shoot"), (L(GameAction.Reload), "reload"), (L(GameAction.Weapon4), "knife"), (L(GameAction.Guard), "guard · parry"),
-            (L(GameAction.Melee), "kick"), ("wheel", "change weapon"), (L(GameAction.Inventory), "case"), (L(GameAction.Interact), "take · trade"),
+            (L(GameAction.Melee), "kick"), ("wheel", "change weapon"), (L(GameAction.Inventory), "case"), (L(GameAction.Interact), "take · trade"), (L(GameAction.Barricade), "barricade a door or window"),
             ("", ""),
             ("Esc", "pause, all keys"), ("F1", open ? "close" : "show this again"),
         };

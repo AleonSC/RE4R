@@ -14,7 +14,7 @@ using UnityEngine;
 public static partial class RE4Buildings
 {
     public static Texture Brick, Plaster;
-    static Material stone, plinth, roof, pipe, door, acUnit, planter, leaves, stripes, iron, timber, flashing, infill, voussoir, voussoir2;
+    static Material shard, stone, plinth, roof, pipe, door, acUnit, planter, leaves, stripes, iron, timber, flashing, infill, voussoir, voussoir2;
     static Material[] glass, litGlass, signs, frames, blooms, shopGlass, shopLit, adverts;
     static readonly List<GameObject> decor = new List<GameObject>();
     static System.Random rng = new System.Random(42);
@@ -43,6 +43,8 @@ public static partial class RE4Buildings
         iron = Prims.Lit(new Color(0.09f, 0.095f, 0.1f));
         RE4Streets.SetGloss(iron, 0.45f);
         timber = RE4Streets.Textured(RE4Surfaces.Planks(), new Color(0.46f, 0.36f, 0.25f), 0.3f);
+        shard = Prims.Lit(new Color(0.5f, 0.58f, 0.6f));
+        RE4Streets.SetGloss(shard, 0.95f);
         flashing = Prims.Lit(new Color(0.42f, 0.43f, 0.43f));
         RE4Streets.SetGloss(flashing, 0.5f);
         infill = RE4Streets.Textured(Brick, new Color(0.62f, 0.55f, 0.48f), 0.08f);

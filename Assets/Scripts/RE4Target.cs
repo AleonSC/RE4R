@@ -9,6 +9,8 @@ using UnityEngine;
 /// - Falls over on death and respawns.
 /// Zombie brain: sees (cone + line of sight, worse when you crouch), hears gunshots and sprinting, remembers and searches,
 /// paths around buildings (ZombieNav), flanks and surrounds you, takes turns to attack, and sidesteps when you aim at its head.
+/// Gets into buildings by the nearest opening: walks in at the doors, climbs in at the windows, and when every way in is
+/// barricaded beats on the nearest barricade until it gives.
 /// </summary>
 public class RE4Target : MonoBehaviour
 {
@@ -139,12 +141,12 @@ public class RE4Target : MonoBehaviour
     public const float CoilTime = 0.16f;
     /// <summary>The blow is on its way. For a swing: guard now and it's a perfect parry.</summary>
     public bool BlowComing => state == State.Windup && !Flies && WindupLeft <= StrikeLead;
-    /// <summary>Winding up close enough, and level enough, that it could land.</summary>
+    /// <summary>Winding up at you (not at a barricade), close enough, and level enough, that it could land.</summary>
     public bool Threatens
     {
         get
         {
-            if (state != State.Windup || Flies || !SameLevel()) return false;
+            if (state != State.Windup || Flies || smashing != null || !SameLevel()) return false;
             Vector3 to = player.transform.position - transform.position;
             to.y = 0f;
             return to.magnitude <= attackReach + 0.8f;
@@ -202,6 +204,23 @@ public class RE4Target : MonoBehaviour
     float flash, tilt, fall, armAngle;
     RE4Player player;
     ZombieBody body;
+
+    // ways in
+    RE4Opening way;                        // the window to climb or barricade to break, just ahead (set by Steer)
+    RE4Opening smashing;                   // the barricade this swing is aimed at (null: at the player)
+    RE4Opening climbing;                   // the window it's halfway through
+    bool atWay;                            // standing at `way`, ready to climb or swing
+    bool clearWay;                         // nothing low (a wall, a counter, a window sill) between it and the player
+    float climbT, climbTime, climbSide, climbFrom, climbTo, climbY0, climbY1;
+    Vector3 slip;                          // still to slide, knocked off a sill
+    /// <summary>How many can beat on one barricade at once.</summary>
+    const int MaxSmashers = 4;
+    /// <summary>The window it is climbing through, or null.</summary>
+    public RE4Opening ClimbingThrough => climbing;
+    public bool Climbing => climbing != null;
+    public float ClimbProgress => climbing != null ? climbT : 0f;
+    /// <summary>Winding up or swinging at a barricade, not at the player.</summary>
+    public bool Smashing => smashing != null && (state == State.Windup || state == State.Recover);
 
     // brain
     Vector3 lastKnown, home, wanderGoal, stuckDir, progressPos;
@@ -344,6 +363,7 @@ public class RE4Target : MonoBehaviour
         // brain
         Mind = huntsPlayer ? Awareness.Alert : Awareness.Unaware;
         seesPlayer = wantsMove = false;
+        LeaveWays();
         home = wanderGoal = progressPos = lastKnown = pos;
         lastSeen = searchUntil = nextWander = nextJuke = jukeUntil = stuckUntil = nextCircleFlip = 0f;
         nextThink = Time.time + Random.Range(0f, 0.2f);
@@ -394,6 +414,7 @@ public class RE4Target : MonoBehaviour
     }
 
     static Vector3 Flat(Vector3 v) { v.y = 0f; return v.normalized; }
+    static Vector3 Flat(Vector3 v, float y) { v.y = y; return v; }
 
     // ------------------------------------------------------------------ damage
 
@@ -414,7 +435,7 @@ public class RE4Target : MonoBehaviour
             Stagger(headStagger, true);
             Shove(flat * 0.35f);
         }
-        else if (state != State.Windup) // super armor while winding up: you need a headshot or a parry
+        else if (state != State.Windup && climbing == null) // super armor while winding up or climbing in: you need a headshot or a parry
         {
             if (leg && !Crawling && !IsKneeling && (legHits += damage >= 3 ? 2 : 1) >= legShotsToKneel)
             {
@@ -449,11 +470,18 @@ public class RE4Target : MonoBehaviour
 
     void TickShove(float dt)
     {
+        if (slip.sqrMagnitude > 1e-5f)
+        {
+            Vector3 s = slip * (1f - Mathf.Exp(-ShoveRate * dt));
+            slip -= s;
+            transform.position += s;
+        }
+        if (climbing != null) shove = Vector3.zero;
         if (shove.sqrMagnitude < 1e-6f) return;
         Vector3 step = shove * (1f - Mathf.Exp(-ShoveRate * dt));
         shove -= step;
         float len = step.magnitude;
-        if (WallHit(transform.position + Vector3.up * 0.6f, step / len, len + 0.35f)) shove = Vector3.zero;
+        if (WallHit(transform.position + Vector3.up * 0.6f, step / len, len + 0.35f) || BoardedOff(step / len, len + 0.35f)) shove = Vector3.zero;
         else transform.position += step;
     }
 
@@ -481,6 +509,7 @@ public class RE4Target : MonoBehaviour
         Damaged?.Invoke(false, dir);
         if (hp <= 0) { Die(); return; } // a ragdoll gets launched instead of shoved
         if (Crawling) { Shove(flat * 0.6f); Stagger(headStagger, false); return; } // already on the ground
+        LeaveWays();
         transform.position += flat * 1.2f;
         transform.rotation = Quaternion.LookRotation(-flat); // fall away from the player
         state = State.Knockdown;
@@ -508,6 +537,7 @@ public class RE4Target : MonoBehaviour
         kneeling = false;
         vulnerable = false;
         shove = Vector3.zero;
+        LeaveWays();
         state = State.Knockdown;
         stateUntil = Time.time + 30f; // ZombieBody ends it (EndRagdoll) once the body settles
         Ragdolled = true;
@@ -582,7 +612,9 @@ public class RE4Target : MonoBehaviour
 
     void Stagger(float time, bool open)
     {
+        if (climbing != null) FallOffSill();
         diving = false;
+        smashing = null;
         state = State.Stagger;
         stateUntil = Time.time + time;
         vulnerable = open;
@@ -591,6 +623,7 @@ public class RE4Target : MonoBehaviour
 
     void Die()
     {
+        LeaveWays();
         Ragdolled = false;
         state = State.Dead;
         diving = false;
@@ -608,6 +641,7 @@ public class RE4Target : MonoBehaviour
         LastDropKick = Vector3.zero;
         fall = tilt = armAngle = 0f;
         shove = Vector3.zero;
+        LeaveWays();
         hp = maxHealth;
         legHits = 0;
         kneeling = false;
@@ -695,6 +729,8 @@ public class RE4Target : MonoBehaviour
     void Think(float dist)
     {
         seesPlayer = CanSee(dist);
+        clearWay = dist < 9f && !Occluded(transform.position + Vector3.up * 0.6f, Flat(player.transform.position, transform.position.y + 0.6f))
+                   && RE4Opening.Between(transform.position, player.transform.position) == null;
         if (huntsPlayer || seesPlayer) { Notice(); return; }
         if (player.IsSprinting && dist < 9f) Hear(player.transform.position, 9f); // heavy footsteps
         if (Mind == Awareness.Alert && Time.time - lastSeen > memoryTime)
@@ -718,9 +754,24 @@ public class RE4Target : MonoBehaviour
         {
             attackersFrame = Time.frameCount;
             attackersCount = 0;
-            foreach (var t in All) if (t.state == State.Windup || t.state == State.Recover) attackersCount++;
+            foreach (var t in All) if ((t.state == State.Windup || t.state == State.Recover) && t.smashing == null) attackersCount++;
         }
         return attackersCount;
+    }
+
+    /// <summary>Nothing between it and the player to stop a swing: a wall, or boards across a door or window.</summary>
+    bool CanTouchPlayer()
+    {
+        Vector3 pos = transform.position, to = player.transform.position;
+        float from = Crawling ? 0.5f : 1.3f;
+        return RE4Opening.Between(pos, to) == null && !Occluded(pos + Vector3.up * from, to + Vector3.up * (player.IsCrouching || Crawling ? 0.6f : 1.2f));
+    }
+
+    static int Smashers(RE4Opening o)
+    {
+        int n = 0;
+        foreach (var t in All) if (t.smashing == o && t.IsAlive) n++;
+        return n;
     }
 
     // ------------------------------------------------------------------ steering
@@ -732,6 +783,8 @@ public class RE4Target : MonoBehaviour
         face = Vector3.zero;
         Vector3 dir = Vector3.zero;
         Vector3 pos = transform.position;
+        way = null;
+        atWay = false;
 
         if (Mind == Awareness.Alert)
         {
@@ -739,7 +792,7 @@ public class RE4Target : MonoBehaviour
             // reachable: they're right here on our level, close enough to go straight for them.
             bool routable = ZombieNav.CanReachPlayer(pos);
             bool reachable = routable && SameLevel();
-            bool direct = seesPlayer && dist < 9f && reachable;
+            bool direct = seesPlayer && clearWay && dist < 9f && reachable;
             bool atGoal = false;
             if (direct)
             {
@@ -754,11 +807,12 @@ public class RE4Target : MonoBehaviour
             }
             else
             {
-                dir = ZombieNav.FlowDir(pos, out atGoal);
-                if (dir == Vector3.zero && !atGoal) dir = toP.normalized; // no grid yet / off-grid: head straight over
+                dir = ZombieNav.FlowDir(pos, out atGoal, out way);
+                if (way != null) dir = ToWay(pos, out face);
+                else if (dir == Vector3.zero && !atGoal) dir = toP.normalized; // no grid yet / off-grid: head straight over
             }
 
-            if (!routable && (atGoal || dist < 4f))
+            if (!routable && way == null && (atGoal || dist < 4f))
             {
                 // you're up on a roof: crowd underneath, shuffle about and look up at you
                 dir = Quaternion.Euler(0f, 90f * circleSign, 0f) * toP.normalized * 0.3f;
@@ -804,8 +858,9 @@ public class RE4Target : MonoBehaviour
             if (toK.magnitude > 1.5f)
             {
                 bool nearPlayer = player && (lastKnown - player.transform.position).sqrMagnitude < 36f;
-                dir = nearPlayer ? ZombieNav.FlowDir(pos, out _) : Vector3.zero;
-                if (dir == Vector3.zero) dir = toK.normalized;
+                dir = nearPlayer ? ZombieNav.FlowDir(pos, out _, out way) : Vector3.zero;
+                if (way != null) dir = ToWay(pos, out face);
+                else if (dir == Vector3.zero) dir = toK.normalized;
                 speed *= 0.8f;
             }
             else
@@ -817,14 +872,14 @@ public class RE4Target : MonoBehaviour
         else dir = Wander(now, pos, out speed);
 
         // keep a little personal space so a crowd spreads out (spatial hash: O(n), not O(n²))
-        dir += Separation(pos) * 2.5f;
+        dir += Separation(pos) * (atWay ? 0.8f : 2.5f);
 
         // stuck on something the grid didn't know about: try another way for a moment
         wantsMove = dir.sqrMagnitude > 0.01f && speed > 0.1f;
         if (now >= nextProgress)
         {
             float moved = Vector3.Distance(new Vector3(pos.x, 0f, pos.z), new Vector3(progressPos.x, 0f, progressPos.z));
-            if (wantsMove && moved < 0.2f && now > stuckUntil + 1f)
+            if (wantsMove && !atWay && moved < 0.2f && now > stuckUntil + 1f)
             {
                 stuckUntil = now + 0.7f;
                 stuckDir = Quaternion.Euler(0f, (Random.value < 0.5f ? -1f : 1f) * Random.Range(60f, 110f), 0f) * dir.normalized;
@@ -836,6 +891,108 @@ public class RE4Target : MonoBehaviour
 
         return dir;
     }
+
+    // ------------------------------------------------------------------ windows and barricades
+
+    /// <summary>
+    /// Walk up to the opening ahead (<see cref="way"/>) and face it. Once there: zero, and <see cref="atWay"/> is set
+    /// (the climb or the first blow starts from Update).
+    /// </summary>
+    Vector3 ToWay(Vector3 pos, out Vector3 face)
+    {
+        face = Vector3.zero;
+        float depth = way.Depth(pos), sign = depth < 0f ? -1f : 1f, half = Mathf.Max(0f, way.Width * 0.5f - 0.45f);
+        float side = Mathf.Clamp(way.Side(pos), -half, half), stand = way.Wall * 0.5f + (way.Blocked ? 0.7f : 0.55f);
+        Vector3 to = way.At(side, sign * stand, 0f) - pos;
+        to.y = 0f;
+        float d = to.magnitude;
+        if (d < 1.2f) face = way.In * -sign;
+        atWay = Mathf.Abs(depth) < stand + 0.3f && Mathf.Abs(way.Side(pos) - side) < 0.25f;
+        return atWay || d < 0.05f ? Vector3.zero : to / d;
+    }
+
+    /// <summary>At a window: start through it if nobody is in the way. At a barricade: start a swing at it.</summary>
+    void UseWay(float now)
+    {
+        float depth = way.Depth(transform.position), sign = depth < 0f ? -1f : 1f;
+        if (Vector3.Angle(transform.forward, way.In * -sign) > 35f) return;
+        if (way.Blocked)
+        {
+            if (now < nextAttack || Smashers(way) >= MaxSmashers || !ZombieNav.UpToDate) return; // (just boarded up: is there another way in?)
+            smashing = way;
+            BeginWindup(false, now);
+            return;
+        }
+        if (!way.Window) return;
+        float half = Mathf.Max(0f, way.Width * 0.5f - 0.45f), side = Mathf.Clamp(way.Side(transform.position), -half, half);
+        if (!way.RoomAt(side)) return;
+        climbing = way;
+        climbing.Climb(this);
+        climbT = 0f;
+        climbTime = Crawling ? 2.8f : sprinter ? 0.95f : 1.9f;
+        climbSide = way.Side(transform.position);
+        climbFrom = depth;
+        climbTo = -sign * (way.Wall * 0.5f + 0.6f);
+        climbY0 = transform.position.y;
+        climbY1 = Footing(way.At(side, climbTo, 0.35f), climbY0);
+        smashing = null;
+    }
+
+    /// <summary>The ground under a point just above a window sill (or <paramref name="fallback"/>).</summary>
+    static float Footing(Vector3 from, float fallback)
+    {
+        float best = float.NegativeInfinity;
+        int n = Physics.RaycastNonAlloc(from, Vector3.down, RayBuf, 4f, ~(1 << 2), QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < n; i++)
+            if (!RayBuf[i].collider.TryGetComponent<TargetHitbox>(out _) && RayBuf[i].point.y > best) best = RayBuf[i].point.y;
+        return float.IsNegativeInfinity(best) ? fallback : best;
+    }
+
+    static float Ease(float a, float b, float t) => Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(a, b, t));
+
+    /// <summary>Hands on the sill, up onto it, through, and down the other side (ZombieBody does the limbs).</summary>
+    void TickClimb(float dt)
+    {
+        var o = climbing;
+        climbT = Mathf.Min(1f, climbT + dt / climbTime);
+        float t = climbT, sign = climbFrom < 0f ? -1f : 1f, edge = o.Wall * 0.5f + 0.1f, half = Mathf.Max(0f, o.Width * 0.5f - 0.45f);
+        // In to the wall while the feet come up, across the sill, then away from it on the way down
+        float depth = Mathf.Lerp(climbFrom, sign * edge, Ease(0.08f, 0.42f, t));
+        depth = Mathf.Lerp(depth, -sign * edge, Ease(0.42f, 0.68f, t));
+        depth = Mathf.Lerp(depth, climbTo, Ease(0.68f, 1f, t));
+        float y = Mathf.Lerp(climbY0, o.Foot.y + 0.02f, Ease(0.12f, 0.42f, t));
+        y = Mathf.Lerp(y, climbY1, Mathf.Pow(Mathf.InverseLerp(0.66f, 0.95f, t), 1.6f));
+        Vector3 p = o.At(Mathf.Lerp(climbSide, Mathf.Clamp(climbSide, -half, half), Ease(0f, 0.3f, t)), depth, 0f);
+        p.y = y;
+        transform.position = p;
+        Turn(o.In * -sign, turnRate * 2f);
+        if (t < 1f) return;
+        climbing = null;
+        airVy = 0f;
+        progressPos = p;
+        nextProgress = Time.time + 1f;
+        nextAttack = Mathf.Max(nextAttack, Time.time + 0.4f); // finding its feet
+    }
+
+    /// <summary>Hit hard halfway through a window: it comes down on whichever side it was still on.</summary>
+    void FallOffSill()
+    {
+        float depth = climbing.Depth(transform.position), sign = climbT < 0.55f ? (climbFrom < 0f ? -1f : 1f) : (climbTo < 0f ? -1f : 1f);
+        slip = climbing.In * (sign * (climbing.Wall * 0.5f + 0.45f) - depth);
+        climbing = null;
+        airVy = 0f;
+    }
+
+    void LeaveWays()
+    {
+        way = smashing = climbing = null;
+        atWay = clearWay = false;
+        slip = Vector3.zero;
+    }
+
+    /// <summary>A barricade stands across that step (shots go between the boards, so rays can miss it).</summary>
+    bool BoardedOff(Vector3 dir, float len) =>
+        RE4Opening.AnyBlocked && RE4Opening.Between(transform.position, transform.position + dir * len) != null;
 
     Vector3 Wander(float now, Vector3 pos, out float speed)
     {
@@ -920,7 +1077,7 @@ public class RE4Target : MonoBehaviour
 
     bool Blocked(Vector3 dir)
     {
-        return WallHit(transform.position + Vector3.up * 0.6f, dir, 0.7f); // a wall, not an enemy body part
+        return WallHit(transform.position + Vector3.up * 0.6f, dir, 0.7f) || BoardedOff(dir, 0.5f); // a wall, not an enemy body part
     }
 
     /// <summary>Can't hit a player standing on a rooftop.</summary>
@@ -939,7 +1096,7 @@ public class RE4Target : MonoBehaviour
     /// <summary>Announces the windup's beats, each once and in order.</summary>
     void Beat(int upTo)
     {
-        if (windupBeat < 1 && upTo >= 1) { windupBeat = 1; Coiled?.Invoke(isGrab); }
+        if (windupBeat < 1 && upTo >= 1) { windupBeat = 1; if (smashing == null) Coiled?.Invoke(isGrab); } // (the warning is for you, not for a barricade)
         if (windupBeat < 2 && upTo >= 2) { windupBeat = 2; Striking?.Invoke(isGrab); }
     }
 
@@ -949,12 +1106,19 @@ public class RE4Target : MonoBehaviour
         Beat(2); // (if a slow frame skipped it)
         state = State.Recover;
         stateUntil = Time.time + recoverTime;
+        if (smashing != null)
+        {
+            armAngle = 35f;
+            nextAttack = Time.time + recoverTime + 0.15f; // nothing to be wary of: keeps at it
+            if (smashing.Blocked) smashing.Barricade.Hit(1, transform.position);
+            return;
+        }
         nextAttack = Time.time + attackCooldown;
         if (isGrab)
         {
             armAngle = 0f; // lunge with arms out
             Shove(transform.forward * 0.5f);
-            if (player && dist <= attackReach + 0.5f && SameLevel() && Vector3.Angle(transform.forward, toPlayer) < 60f)
+            if (player && dist <= attackReach + 0.5f && SameLevel() && Vector3.Angle(transform.forward, toPlayer) < 60f && CanTouchPlayer())
             {
                 var r = player.ReceiveAttack(this, grabDamage, blockable: false, dodgeable: true);
                 if (r == RE4Player.AttackResult.Dodged) stateUntil = Time.time + whiffRecoverTime; // whiffed, off balance
@@ -963,7 +1127,7 @@ public class RE4Target : MonoBehaviour
         else
         {
             armAngle = 35f; // snap the arms down: the swing
-            if (player && dist <= attackReach && SameLevel() && Vector3.Angle(transform.forward, toPlayer) < 60f)
+            if (player && dist <= attackReach && SameLevel() && Vector3.Angle(transform.forward, toPlayer) < 60f && CanTouchPlayer())
                 player.ReceiveAttack(this, attackDamage); // may call OnParried and change our state
         }
     }
@@ -989,6 +1153,8 @@ public class RE4Target : MonoBehaviour
         {
             case State.Active:
                 if (Flies) { FlyActive(now, dt, toP, dist); break; }
+                smashing = null;
+                if (climbing != null) { TickClimb(dt); break; }
                 if (chasePlayer && player)
                 {
                     ZombieNav.Tick(player.transform.position);
@@ -1004,23 +1170,25 @@ public class RE4Target : MonoBehaviour
                         dir.Normalize();
                         // walking where it faces is full speed; shuffling sideways or back is slower
                         if (face == Vector3.zero) speed *= Mathf.Lerp(0.35f, 1f, Mathf.Clamp01(Vector3.Dot(transform.forward, dir)));
-                        bool holdingOff = Mind == Awareness.Alert && dist <= stopDistance;
+                        bool holdingOff = Mind == Awareness.Alert && dist <= stopDistance && clearWay;
                         if (!holdingOff || Vector3.Dot(dir, toP) < 0f) StepAround(dir, speed * m * dt);
                         sway = Mathf.Sin(now * 3f + spawnPos.x) * 4f;
                     }
 
                     if (canAttack && Mind == Awareness.Alert && dist < attackRange && now >= nextAttack && SameLevel()
-                        && Vector3.Angle(transform.forward, toP) < 30f && ActiveAttackers() < MaxAttackers)
+                        && Vector3.Angle(transform.forward, toP) < 30f && ActiveAttackers() < MaxAttackers && CanTouchPlayer())
                     {
                         attackersCount++;
                         BeginWindup(Random.value < grabChance, now);
                     }
+                    else if (atWay) UseWay(now);
                 }
                 break;
 
             case State.Windup:
             {
-                Turn(toP, 60f);
+                if (smashing != null) Turn(smashing.In * (smashing.Depth(transform.position) < 0f ? 1f : -1f), 60f);
+                else Turn(toP, 60f);
                 float left = stateUntil - now, lead = Flies ? 0.25f : StrikeLead;
                 float p = 1f - left / currentWindup, blow = Mathf.SmoothStep(0f, 1f, 1f - left / lead);
                 float build = 0.7f * Mathf.SmoothStep(0f, 1f, p * 2.2f);   // up early, so there is time to see which it is
@@ -1037,7 +1205,7 @@ public class RE4Target : MonoBehaviour
                     // Orange builds up, then the flash: exactly as long as a press makes a perfect parry
                     armAngle = Mathf.Lerp(Mathf.Lerp(0f, -110f, Mathf.SmoothStep(0f, 1f, p * 1.4f)), 35f, Flies ? 0f : blow);
                     tint = left <= lead ? Color.Lerp(ParryNow, Telegraph, 0.35f * (1f - left / lead)) : Telegraph;
-                    tint.a = left <= lead ? 1f : build;
+                    tint.a = smashing != null ? 0f : left <= lead ? 1f : build; // (hammering at a barricade: nothing to parry)
                 }
                 armTarget = armAngle;
                 if (now >= stateUntil) Strike(toP, dist);
@@ -1098,7 +1266,7 @@ public class RE4Target : MonoBehaviour
             else airVy = 0f;
             IsFlying = !falls && pos.y > groundY + 0.3f;
         }
-        else if (state != State.Dead && !Ragdolled) FollowGround(dt); // (a ragdoll's root must stay put)
+        else if (state != State.Dead && !Ragdolled && climbing == null) FollowGround(dt); // (a ragdoll's root must stay put)
 
         // ---- visuals ----
         if (state != State.Windup) armAngle = Mathf.Lerp(armAngle, armTarget, 1f - Mathf.Exp(-8f * dt));

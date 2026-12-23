@@ -11,6 +11,8 @@ using UnityEngine;
 public static partial class RE4Buildings
 {
     const float HoldMinY = 1.8f, Reveal = 0.16f;
+    /// <summary>Windows sit this far apart upstairs, and at street level (where the name plaques go between them).</summary>
+    public const float WindowPitch = 2.6f, StreetPitch = 3.5f;
 
     public enum Cornice { None, Thin, Full }
     enum Head { Lintel, Keystone, Voussoirs, Hood, Pediment }
@@ -152,6 +154,17 @@ public static partial class RE4Buildings
         return null;
     }
 
+    /// <summary>Something has already been cut in the wall within this patch of it.</summary>
+    static bool Taken(Facing w, float a0, float a1, float y0, float y1)
+    {
+        foreach (var f in faces)
+        {
+            if (f.w.alongX != w.alongX || f.w.outNeg != w.outNeg || Mathf.Abs(f.w.at - w.at) > 0.02f || a1 < f.a0 || a0 > f.a1) continue;
+            foreach (var o in f.openings) if (o.a1 > a0 && o.a0 < a1 && o.y1 > y0 && o.y0 < y1) return true;
+        }
+        return false;
+    }
+
     /// <summary>A plain way through the wall (its solid parts and insides are up to the caller).</summary>
     public static void Doorway(bool alongX, float face, bool outNeg, float a, float width, float y0, float height, float depth) =>
         Cut(new Facing(alongX, face, outNeg), a, a + width, y0, y0 + height, depth);
@@ -244,6 +257,79 @@ public static partial class RE4Buildings
         else if (extra < 0.18 && y > 2f) FlowerBox(w, a + 0.05f, y, aw - 0.1f);
     }
 
+    /// <summary>
+    /// A window with no glass left in it, right through the wall of a hollow building: a way in. Splintered frame, a few
+    /// teeth of glass, and its shutters thrown back so you can tell it from the others at a glance.
+    /// (The solid parts and the inside half of the wall are up to the caller.)
+    /// </summary>
+    public static void OpenWindow(bool alongX, float face, bool outNeg, float a, float y, float aw, float h)
+    {
+        var w = new Facing(alongX, face, outNeg);
+        var f = Cut(w, a, a + aw, y, y + h, 0.2f);
+        var st = f != null ? f.style : plain;
+        var paint = st.frame ? st.frame : frames[0];
+        w.Box(a - 0.12f, a + aw + 0.12f, 0f, 0.16f, y - 0.1f, y, stone, 1.5f, 0.015f);
+        w.Hold(a - 0.12f, a + aw + 0.12f, 0f, 0.16f, y - 0.1f, y, stone);
+        HeadStone(w, a, y + h, aw, y < 5f ? st.first : st.head);
+        Broken(w, a, y, aw, h, -Reveal, 0.05f, paint);
+
+        // Shutters: a frame and slats, flat against the wall
+        const float leaf = 0.42f;
+        foreach (float s0 in new[] { a - 0.06f - leaf, a + aw + 0.06f })
+        {
+            float s1 = s0 + leaf;
+            w.Box(s0, s0 + 0.06f, 0.012f, 0.05f, y, y + h, paint, 0.6f, 0f, false);
+            w.Box(s1 - 0.06f, s1, 0.012f, 0.05f, y, y + h, paint, 0.6f, 0f, false);
+            foreach (float r in new[] { y, y + h * 0.5f - 0.03f, y + h - 0.06f }) w.Box(s0 + 0.06f, s1 - 0.06f, 0.012f, 0.05f, r, r + 0.06f, paint, 0.6f, 0f, false);
+            int n = Mathf.RoundToInt(h / 0.13f);
+            for (int k = 1; k < n; k++) w.Box(s0 + 0.06f, s1 - 0.06f, 0.012f, 0.034f, y + h * k / n - 0.04f, y + h * k / n + 0.02f, paint, 0.6f, 0f, false);
+        }
+    }
+
+    /// <summary>What's left round the edge of a smashed window: the sill right through the wall, a frame <paramref name="rim"/> wide, and glass teeth.</summary>
+    static void Broken(Facing w, float a, float y, float aw, float h, float o, float rim, Material paint)
+    {
+        w.Box(a, a + aw, -0.43f, 0.01f, y - 0.04f, y + 0.006f, stone, 1.5f);
+        w.Box(a, a + rim, o - 0.045f, o + 0.07f, y, y + h, paint, 0.6f, 0f, false, true);
+        w.Box(a + aw - rim, a + aw, o - 0.045f, o + 0.07f, y, y + h, paint, 0.6f, 0f, false, true);
+        w.Box(a + rim, a + aw - rim, o - 0.045f, o + 0.068f, y + h - rim, y + h, paint, 0.6f, 0f, false, true);
+        w.Box(a + rim, a + aw - rim, o - 0.02f, o + 0.068f, y + 0.006f, y + 0.035f, paint, 0.6f, 0f, false, true);
+        int seed = Mathf.RoundToInt(a * 10f + w.at * 7f + y * 3f);
+        float x0 = a + rim, x1 = a + aw - rim, y0 = y + 0.035f, y1 = y + h - rim;
+        void Tooth(float x, float yy, float lx, float ly, float skew) =>       // a triangle standing on the frame at (x, yy)
+            w.Plate(x, yy, o + 0.02f, o + 0.028f, shard, false, ly * lx > 0f ? new[] { V(0f, 0f), V(lx, 0f), V(skew, ly) } : new[] { V(0f, 0f), V(skew, ly), V(lx, 0f) });
+        for (int k = 0; k < 7; k++)
+        {
+            float t = Hash(seed, k, 191), u = Hash(seed, k, 192);
+            if (k < 3) Tooth(Mathf.Lerp(x0, x1 - 0.3f, (k + t * 0.7f) / 3f), y0, 0.1f + 0.16f * u, 0.05f + 0.12f * t, 0.14f * t);
+            else if (k < 5) Tooth(Mathf.Lerp(x0, x1 - 0.3f, (k - 3 + t * 0.7f) / 2f), y1, 0.12f + 0.16f * u, -0.08f - 0.2f * t, 0.16f * u);
+            else
+            {
+                float side = k == 5 ? x0 : x1, into = k == 5 ? 1f : -1f, yy = Mathf.Lerp(y0, y1 - 0.4f, t);
+                var pts = new[] { V(0f, 0f), V(into * (0.07f + 0.1f * u), 0.14f), V(0f, 0.32f) };
+                if (into < 0f) System.Array.Reverse(pts);
+                w.Plate(side, yy, o + 0.02f, o + 0.028f, shard, false, pts);
+            }
+        }
+    }
+
+    /// <summary>A ground-floor window behind bars: this one is no way in.</summary>
+    static void BarredWindow(Facing w, float a, float y, float aw, float h, double r)
+    {
+        Window(w, a, y, aw, h, r, 1.0);
+        foreach (float yy in new[] { y + 0.12f, y + h * 0.5f, y + h - 0.12f }) w.Box(a - 0.04f, a + aw + 0.04f, 0.045f, 0.06f, yy - 0.02f, yy + 0.02f, iron, 1f, 0f, false);
+        int n = Mathf.RoundToInt(aw / 0.17f);
+        for (int k = 0; k <= n; k++) w.Tube(Mathf.Lerp(a + 0.03f, a + aw - 0.03f, k / (float)n), 0.052f, y + 0.02f, Mathf.Lerp(a + 0.03f, a + aw - 0.03f, k / (float)n), 0.052f, y + h - 0.03f, 0.011f, iron, 5, false, false);
+    }
+
+    /// <summary>The stone sill of an opening <paramref name="thick"/> deep through a wall, its top at height y.</summary>
+    public static void Sill(bool alongX, float face, bool outNeg, float a, float width, float y, float thick)
+    {
+        var w = new Facing(alongX, face, outNeg);
+        w.Box(a - 0.05f, a + width + 0.05f, 0f, 0.12f, y - 0.12f, y + 0.006f, stone, 1.5f, 0.015f);
+        w.Box(a, a + width, -thick - 0.04f, 0f, y - 0.06f, y + 0.006f, stone, 1.5f, 0f, true, true);
+    }
+
     /// <summary>Timber window: glass, frame, a mullion and a transom, lined up with the ones painted on the glass texture.</summary>
     static void Sash(Facing w, float a, float y, float aw, float h, float o, Material pane, Material frame)
     {
@@ -325,44 +411,50 @@ public static partial class RE4Buildings
     }
 
     /// <summary>
-    /// Row of windows across a face, one row per floor (floor f sits at 3f m), skipping [skip0, skip1] on the ground.
+    /// Row of windows across a face, one row per floor (floor f sits at <paramref name="storey"/> × f m, sills
+    /// <paramref name="sill"/> above that), skipping [skip0, skip1] on the ground and anything already cut in the wall.
     /// <paramref name="balconies"/>: the share of upstairs windows that open onto one.
     /// </summary>
     public static void WindowRows(bool alongX, float face, bool outNeg, float start, float len, int floors,
-                                  int firstFloor = 0, float skip0 = 0f, float skip1 = 0f, float balconies = 0f)
+                                  int firstFloor = 0, float skip0 = 0f, float skip1 = 0f, float balconies = 0f,
+                                  float storey = 3f, float sill = 1f, float tall = 1.6f)
     {
         var w = new Facing(alongX, face, outNeg);
         for (int f = firstFloor; f < floors; f++)
         {
             int k = 0;
-            for (float a = start + 2f; a + 1.4f < start + len - 1f; a += 3.5f, k++)
+            for (float a = start + 2f; a + 1.4f < start + len - 1f; a += f == 0 ? StreetPitch : WindowPitch, k++)
             {
                 if (f == 0 && a + 1.4f > skip0 && a < skip1) continue;
                 double r = rng.NextDouble(), extra = rng.NextDouble();
-                bool balcony = f > 0 && k % 2 == 0 && Hash(Mathf.RoundToInt(start * 3f + face * 5f) + k, f, 161) < balconies * 2f;
-                if (balcony) Balcony(w, a, 3f * f + 0.34f, r);
-                else Window(w, a, 1f + f * 3f, 1.4f, 1.6f, r, extra);
+                float y = storey * f;
+                bool balcony = f > 0 && k % 2 == 0 && Hash(Mathf.RoundToInt(start * 3f + face * 5f) + k, f, 161) < balconies * 2f
+                               && !Taken(w, a - 0.7f, a + 2.1f, y, y + 3f);
+                if (balcony) Balcony(w, a, y + 0.34f, r);
+                else if (!Taken(w, a - 0.3f, a + 1.7f, y + sill, y + sill + tall)) Window(w, a, y + sill, 1.4f, tall, r, extra);
             }
         }
     }
 
     /// <summary>
     /// Windows on a side or back wall that used to be blank: fewer, some bricked up or boarded over.
-    /// Nothing between [skip0, skip1] along the wall.
+    /// Nothing between [skip0, skip1] along the wall. <paramref name="ground"/>: a row at street level as well, behind bars.
     /// </summary>
-    public static void BackWindows(bool alongX, float face, bool outNeg, float start, float len, float h, float skip0 = 0f, float skip1 = 0f)
+    public static void BackWindows(bool alongX, float face, bool outNeg, float start, float len, float h, float skip0 = 0f, float skip1 = 0f, bool ground = false,
+                                   float storey = 3f, float sill = 1.1f)
     {
         var w = new Facing(alongX, face, outNeg);
         int seed = Mathf.RoundToInt(start * 13f + face * 7f + (outNeg ? 3f : 0f));
-        for (int f = 1; 1f + 3f * f + 2f < h; f++)
+        for (int f = ground ? 0 : 1; storey * f + sill + 1.9f < h; f++)
         {
             int k = 0;
-            for (float a = start + 2.3f; a + 1.2f < start + len - 1.4f; a += 3.4f, k++)
+            for (float a = start + 2.3f; a + 1.2f < start + len - (f == 0 ? 2.4f : 1.2f); a += WindowPitch, k++)
             {
-                if (a + 1.3f > skip0 && a < skip1) continue;
-                float t = Hash(k + seed, f, 171), y = 1.1f + 3f * f;
-                if (t < 0.14f) continue;
-                if (t < 0.3f) Blind(w, a, y, 1.1f, 1.4f, t < 0.21f);
+                if (f > 0 && a + 1.3f > skip0 && a < skip1) continue;
+                float t = Hash(k + seed, f, 171), y = storey * f + sill;
+                if (t < 0.07f || Taken(w, a - 0.6f, a + 1.7f, y - 0.4f, y + 1.8f)) continue;
+                if (t < 0.21f) Blind(w, a, y, 1.1f, 1.4f, t < 0.14f);
+                else if (f == 0) BarredWindow(w, a, y, 1.1f, 1.4f, Hash(k + seed, f, 172));
                 else Window(w, a, y, 1.1f, 1.4f, Hash(k + seed, f, 172), t > 0.92f ? 0.05 : 1.0);
             }
         }
@@ -430,9 +522,10 @@ public static partial class RE4Buildings
     // ------------------------------------------------------------------ Mouldings
 
     /// <summary>
-    /// Plinth at the foot, a stone band between floors and a cornice at the roofline, on all four faces.
+    /// Plinth at the foot, a stone band between floors (each <paramref name="storey"/> high; tall ones get a second band
+    /// over the windows, so there's always a next handhold) and a cornice at the roofline, on all four faces.
     /// </summary>
-    public static void Trim(float x, float s, float w, float d, float h, bool hasPlinth, bool bands, Cornice cornice)
+    public static void Trim(float x, float s, float w, float d, float h, bool hasPlinth, bool bands, Cornice cornice, float storey = 3f)
     {
         if (hasPlinth)
             foreach (var f in faces)
@@ -440,9 +533,10 @@ public static partial class RE4Buildings
                                                                 : Mathf.Abs(f.a0 - s) < 0.01f && (Mathf.Abs(f.w.at - x) < 0.01f || Mathf.Abs(f.w.at - x - w) < 0.01f)))
                     f.plinth = true;
         if (bands)
-            for (int f = 1; 3f * f + 1f < h - 0.6f; f++)
+            for (int k = 0; k < 2 * Mathf.CeilToInt(h / storey); k++)
             {
-                float y = 3f * f + 0.25f;
+                float y = k % 2 == 0 ? storey * (k / 2) + 0.25f : storey * (k / 2) + (storey + 2.85f) * 0.5f;
+                if (k == 0 || (k % 2 == 1 && storey < 3.4f) || y + (k % 2 == 0 ? 0.75f : 0.2f) >= h - 0.6f - (k % 2 == 0 ? 0f : 0.27f)) continue;
                 Course(x, s, w, d, stone, V(0f, y - 0.03f), V(0.03f, y), V(0.06f, y + 0.03f), V(0.06f, y + 0.12f), V(0f, y + 0.15f));
                 Holds(x, s, w, d, 0.06f, y, 0.15f, stone);
             }
@@ -618,29 +712,36 @@ public static partial class RE4Buildings
     }
 
     /// <summary>
-    /// Shop window between a and a + len: panelled stall riser, big panes in a painted frame, a fascia over the top.
+    /// How many panes a shop window <paramref name="len"/> long is split into.
     /// </summary>
-    public static void Shopfront(bool alongX, float face, bool outNeg, float a, float len, float y0, float h)
+    public static int Panes(float len) => Mathf.Max(1, Mathf.RoundToInt(len / 1.3f));
+
+    /// <summary>
+    /// Shop window between a and a + len: panelled stall riser, big panes in a painted frame, a fascia over the top.
+    /// <paramref name="smashed"/> panes from number <paramref name="first"/> on are broken out: a way in.
+    /// </summary>
+    public static void Shopfront(bool alongX, float face, bool outNeg, float a, float len, float y0, float h, float riser = 0.5f, int first = 0, int smashed = 0)
     {
         var w = new Facing(alongX, face, outNeg);
-        float riser = 0.5f;
         var f = Cut(w, a, a + len, y0 + riser, y0 + h, Reveal);
         var paint = f != null && f.style.frame ? f.style.frame : frames[0];
         float o = f != null ? -Reveal : 0f;
-        int panes = Mathf.Max(1, Mathf.RoundToInt(len / 1.3f));
+        int panes = Panes(len);
         int seed = Mathf.Abs(Mathf.RoundToInt(a * 10f + face * 3f));
         bool lit = Hash(seed, 3, 177) > 0.6f;
         float pw = len / panes, y = y0 + riser, y1 = y0 + h;
         for (int k = 0; k < panes; k++)
         {
             float p = a + k * pw, shift = Hash(seed, k, 178) * 0.6f;
-            w.Panel(p, p + pw, o + 0.01f, y, y1, (lit ? shopLit : shopGlass)[(seed + k) % shopGlass.Length], true, new Rect(shift, 0f, 0.4f, 1f));
-            if (k > 0) w.Box(p - 0.03f, p + 0.03f, o, o + 0.08f, y, y1, paint, 0.6f, 0f, false);
+            bool gone = k >= first && k < first + smashed;
+            if (!gone) w.Panel(p, p + pw, o + 0.01f, y, y1, (lit ? shopLit : shopGlass)[(seed + k) % shopGlass.Length], true, new Rect(shift, 0f, 0.4f, 1f));
+            if (!gone) w.Box(p, p + pw, o, o + 0.09f, y1 - 0.42f, y1 - 0.36f, paint, 0.6f, 0f, false);
+            if (k > 0 && !(gone && k > first)) w.Box(p - 0.03f, p + 0.03f, o, o + 0.08f, y, y1, paint, 0.6f, 0f, false);
             w.Box(p + 0.1f, p + pw - 0.1f, 0f, 0.1f, y0 + 0.1f, y - 0.1f, paint, 0.6f, 0.02f, false);
         }
         w.Box(a, a + 0.06f, o, o + 0.1f, y, y1, paint, 0.6f, 0f, false);
         w.Box(a + len - 0.06f, a + len, o, o + 0.1f, y, y1, paint, 0.6f, 0f, false);
-        w.Box(a + 0.06f, a + len - 0.06f, o, o + 0.09f, y1 - 0.42f, y1 - 0.36f, paint, 0.6f, 0f, false);
+        if (smashed > 0) Broken(w, a + first * pw, y, smashed * pw, y1 - y, o, 0.05f, paint);
         w.Box(a - 0.05f, a + len + 0.05f, 0f, 0.075f, y0, y - 0.04f, paint, 0.6f, 0f, false);
         w.Box(a - 0.1f, a + len + 0.1f, 0f, 0.17f, y - 0.05f, y + 0.02f, stone, 1.5f, 0.01f);
         w.Box(a - 0.1f, a + len + 0.1f, 0f, 0.1f, y1, y1 + 0.14f, paint, 0.6f, 0.01f);
