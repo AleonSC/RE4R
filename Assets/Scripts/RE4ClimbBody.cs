@@ -1,303 +1,729 @@
 using UnityEngine;
 
 /// <summary>
-/// First-person arms and legs while climbing (see <see cref="RE4Parkour"/>). Built from boxes, posed every frame
-/// with two-bone IK:
-/// - Hanging: both hands grip the hold (fingers over the lip); shimmying walks them hand over hand; hops reach the
-///   lead hand to the new hold first and the other follows. Feet brace on the wall below, or dangle and sway
-///   where there is nothing to brace on, and kick up during a hop.
-/// - Mantling: hands plant on the lip and push down as you rise past them.
-/// - Vaulting: one hand plants on top of the obstacle.
-/// The weapon is stowed meanwhile (RE4Gun watches <see cref="RE4Parkour.HandsBusy"/>).
+/// Your own arms and legs (<see cref="RE4ArmRig"/>, <see cref="RE4LegRig"/>), posed after everything else has moved.
+/// Each hand always has somewhere to be: on the weapon that's out (<see cref="RE4Grip"/>), or on the scenery while
+/// climbing (see <see cref="RE4Parkour"/>). When that changes, it travels from where it was to where it's going.
+/// - Hanging: fingers hooked over the hold; shimmying moves the hands one at a time; a hop throws the lead hand to the
+///   new hold, open, and the other follows. Feet brace on the wall and step along it, or dangle and swing.
+/// - Mantling: palms flat on the ledge, pushing down as you rise past them, one knee up first. Vaulting: one hand plants.
+/// - Wall runs: the hand on that side skims the wall. Running up a wall: the hands slap up it in turn.
+/// - Zipline, swing bar, paraglider, grappling hook: hands round the handle, the bar, the steering lines, the launcher.
+/// - Slides and drop kicks: boots first.
+/// The gun is stowed when its hand is needed (<see cref="RE4Parkour.HandsBusy"/>).
 /// </summary>
 [RequireComponent(typeof(RE4Parkour))]
+[DefaultExecutionOrder(50)]
 public class RE4ClimbBody : MonoBehaviour
 {
-    const float UpperArm = 0.31f, Forearm = 0.3f, Thigh = 0.46f, Shin = 0.46f;
-    const float GripSpread = 0.22f;
+    const float GripSpread = 0.21f;
+    const int Mask = ~(1 << 2);
 
-    class Limb
+    /// <summary>Where a limb should be this frame.</summary>
+    struct Goal
     {
-        public Transform upper, lower, end;
-        public Vector3 upperSize, lowerSize;
-        public float l1, l2;
-        public Vector3 pos;          // smoothed end target (world)
-        public bool on;
+        public int key;                 // changes when it's a different place, not the same one moving along
+        public Vector3 pos;
+        public Quaternion rot;
+        public Vector3 pole;            // elbow or knee direction
+        public float time;              // seconds to get there
+        public Vector3 arc;             // the way out and back on the way there
+        public float open;              // how far the hand opens on the way (0-1)
     }
 
+    /// <summary>
+    /// Keeps the difference to the last place when the goal jumps, and lets it fade: motion that is already smooth
+    /// passes through untouched, and nothing ever pops.
+    /// </summary>
+    class Glide
+    {
+        public Vector3 pos;
+        public Quaternion rot = Quaternion.identity;
+        public float left;              // 1 just after a jump, 0 there
+        public float travel;            // 0-1-0 on the way
+        Vector3 dPos, arc;
+        Quaternion dRot = Quaternion.identity;
+        float start = -10f, time = 0.1f;
+        int key;
+
+        /// <summary>Returns true when the goal has just changed.</summary>
+        public bool Follow(in Goal g, Vector3 moved, bool snap)
+        {
+            bool jump = g.key != key && !snap;
+            if (jump)
+            {
+                dPos = pos + moved - g.pos;
+                dRot = Quaternion.Inverse(g.rot) * rot;
+                start = Time.time; time = Mathf.Max(g.time, 0.02f); arc = g.arc;
+            }
+            else if (snap) start = -10f;
+            key = g.key;
+            float u = Mathf.Clamp01((Time.time - start) / time);
+            left = 1f - Mathf.SmoothStep(0f, 1f, u);
+            travel = Mathf.Sin(u * Mathf.PI);
+            pos = g.pos + dPos * left + arc * travel;
+            rot = g.rot * Quaternion.Slerp(Quaternion.identity, dRot, left);
+            return jump;
+        }
+    }
+
+    class Arm
+    {
+        public RE4ArmRig rig;
+        public float side;                                  // -1 left, 1 right
+        public readonly Glide glide = new Glide();
+        public readonly HandPose from = new HandPose(), now = new HandPose();
+        public float scale = 1f, fromScale = 1f, inView;     // inView: 1 posed with the camera (weapons), 0 with the body
+        public int key;
+        // the spot on the scenery it's holding
+        public Vector3 plant, plantIn;
+        public int plants;
+        public float stepTime = 0.15f, stepArc, plantedAt;
+        public bool onScenery;
+    }
+
+    class Leg
+    {
+        public RE4LegRig rig;
+        public float side;
+        public readonly Glide glide = new Glide();
+        public Vector3 plant, knee;
+        public int plants;
+        public bool braced;
+    }
+
+    RE4Player player;
     RE4Parkour parkour;
-    Limb armL, armR, legL, legR;
     Transform root;
-    Vector3 lastGrip, lastGripPrev;
-    float shimmyPhase, shimmyAmount;
-    int hopCount;
+    readonly Arm[] arms = new Arm[2];                       // left, right
+    readonly Leg[] legs = new Leg[2];
+    RE4Parkour.Move state, last;
+    float stateAt;
+    Vector3 lastPos;
+    int hops;
     bool leadRight, wasHopping;
+    float swing, swingVel;                                   // legs lagging behind the body's motion
+    Vector3 lastVel, vel;
+    HandPose ledgePose, barPose, zipPose, linePose;
+    Transform launcher;
+    Transform[] lineGrips;
 
     void Awake()
     {
+        player = GetComponent<RE4Player>();
         parkour = GetComponent<RE4Parkour>();
-        root = new GameObject("ClimbBody").transform; // world space: posed explicitly every frame
+        root = new GameObject("PlayerBody").transform;       // world space: posed explicitly every frame
+        for (int i = 0; i < 2; i++)
+        {
+            arms[i] = new Arm { rig = new RE4ArmRig(root, i == 0), side = i == 0 ? -1f : 1f };
+            legs[i] = new Leg { rig = new RE4LegRig(root, i == 0 ? "LeftLeg" : "RightLeg"), side = i == 0 ? -1f : 1f };
+            arms[i].rig.Shown = legs[i].rig.Shown = false;
+        }
+        lastPos = transform.position;
 
-        var sleeve = Prims.Lit(new Color(0.23f, 0.22f, 0.17f));
-        var glove = Prims.Lit(new Color(0.11f, 0.08f, 0.06f));
-        var pants = Prims.Lit(new Color(0.18f, 0.2f, 0.26f));
-        var boot = Prims.Lit(new Color(0.12f, 0.09f, 0.06f));
-
-        armL = BuildArm(sleeve, glove);
-        armR = BuildArm(sleeve, glove);
-        legL = BuildLeg(pants, boot);
-        legR = BuildLeg(pants, boot);
-        Show(armL, false); Show(armR, false); Show(legL, false); Show(legR, false);
+        // Fingers fitted once to everything there is to hold on to
+        float Lip(Vector3 p)
+        {
+            var q = HookTilt * (p - LipInHand);              // z up the wall, -y into it
+            float over = q.y, above = q.z;
+            return over > 0f && above > 0f ? Mathf.Sqrt(over * over + above * above) : Mathf.Max(over, above);
+        }
+        ledgePose = HandPose.Of(0f, 0f, 0f, 3.5f, -6f, 6f, -4f, 6f, 10f).Close(Lip);
+        barPose = Round(0.030f);
+        zipPose = Round(0.0165f);
+        linePose = Round(0.0125f);
+        BuildProps();
     }
 
-    Transform Seg(Material m, Vector3 size, Transform parent = null)
+    static readonly Quaternion HookTilt = Quaternion.Euler(14f, 0f, 0f);
+    static readonly Vector3 LipInHand = new Vector3(0f, -0.0165f, 0.1015f);
+    static Vector3 RodInHand(float r) => new Vector3(0f, -0.0115f - r, 0.083f);
+
+    /// <summary>A hand hooked over a rod that runs across the palm, thumb round the other side.</summary>
+    static HandPose Round(float r)
     {
-        var go = Prims.Make(PrimitiveType.Cube, parent ? parent : root, Vector3.zero, size, m, false);
-        var r = go.GetComponent<Renderer>();
-        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        go.layer = 2;
-        return go.transform;
+        var c = RodInHand(r);
+        float Rod(Vector3 p) => new Vector2(p.y - c.y, p.z - c.z).magnitude - r;
+        return HandPose.Relaxed.Copy().Close(Rod).Touch(0, new Vector3(-0.022f, c.y - r - 0.0085f, c.z - 0.004f), Rod);
     }
 
-    Limb BuildArm(Material sleeve, Material glove)
+    void BuildProps()
     {
-        var l = new Limb { l1 = UpperArm, l2 = Forearm, upperSize = new Vector3(0.1f, 0.1f, 1f), lowerSize = new Vector3(0.08f, 0.08f, 1f) };
-        l.upper = Seg(sleeve, l.upperSize);
-        l.lower = Seg(sleeve, l.lowerSize);
-        // Hand: z = fingers' direction (into the wall), y = back of the hand.
-        l.end = new GameObject("Hand").transform;
-        l.end.SetParent(root, false);
-        Seg(glove, new Vector3(0.085f, 0.035f, 0.1f), l.end).localPosition = new Vector3(0f, 0f, -0.01f);   // palm
-        var fingers = Seg(glove, new Vector3(0.082f, 0.03f, 0.05f), l.end);                               // curled over the lip
-        fingers.localPosition = new Vector3(0f, -0.022f, 0.05f);
-        fingers.localRotation = Quaternion.Euler(55f, 0f, 0f);
-        var thumb = Seg(glove, new Vector3(0.025f, 0.025f, 0.05f), l.end);
-        thumb.localPosition = new Vector3(0.045f, -0.01f, 0.02f);
-        thumb.localRotation = Quaternion.Euler(20f, -25f, 0f);
-        return l;
+        // Grappling hook launcher: a stubby pistol with a reel, its muzzle at the origin
+        launcher = new GameObject("HookLauncher").transform;
+        launcher.SetParent(root, false);
+        launcher.gameObject.SetActive(false);
+        var body = RE4WeaponLook.Polymer(0.07f, 0.07f, 0.065f);
+        var steel = RE4WeaponLook.Metal(0.32f, 0.31f, 0.29f);
+        var accent = RE4WeaponLook.Polymer(0.42f, 0.17f, 0.04f);
+        RE4WeaponLook.Box(launcher, 0f, 0f, -0.075f, 0.034f, 0.038f, 0.11f, body);
+        RE4WeaponLook.Rod(launcher, 0f, 0.003f, -0.012f, 0.026f, 0.036f, steel);
+        RE4WeaponLook.Rod(launcher, 0f, 0.003f, -0.001f, 0.031f, 0.008f, accent);
+        var reel = RE4WeaponLook.Rod(launcher, 0f, 0.030f, -0.085f, 0.050f, 0.022f, steel);
+        reel.localRotation = Quaternion.Euler(0f, 0f, 90f);
+        RE4WeaponLook.Box(launcher, 0f, -0.062f, -0.108f, 0.026f, 0.095f, 0.040f, body, 12f);
+        RE4WeaponLook.Box(launcher, 0f, -0.030f, -0.052f, 0.007f, 0.020f, 0.007f, accent, -12f);
+        var grip = RE4Grip.Handle(launcher, new Vector3(0f, -0.062f, -0.106f), Quaternion.Euler(12f, 0f, 0f), new Vector2(0.013f, 0.020f), true,
+                                  new Vector3(-0.10f, -0.25f, -0.25f), new Vector3(0f, 0.040f, 0.054f));
+        grip.rank = 2;
+
+        // The loops you steer the paraglider with
+        lineGrips = new Transform[2];
+        for (int i = 0; i < 2; i++)
+        {
+            var g = lineGrips[i] = new GameObject("GliderHandle").transform;
+            g.SetParent(root, false);
+            RE4WeaponLook.Rod(g, 0f, 0f, 0f, 0.024f, 0.115f, accent).localRotation = Quaternion.Euler(0f, 0f, 90f);
+            RE4WeaponLook.Box(g, -0.060f, 0.030f, 0f, 0.005f, 0.075f, 0.014f, body, 0f).localRotation = Quaternion.Euler(0f, 0f, -45f);
+            RE4WeaponLook.Box(g, 0.060f, 0.030f, 0f, 0.005f, 0.075f, 0.014f, body, 0f).localRotation = Quaternion.Euler(0f, 0f, 45f);
+            g.gameObject.SetActive(false);
+        }
     }
 
-    Limb BuildLeg(Material pants, Material boot)
-    {
-        var l = new Limb { l1 = Thigh, l2 = Shin, upperSize = new Vector3(0.15f, 0.15f, 1f), lowerSize = new Vector3(0.12f, 0.12f, 1f) };
-        l.upper = Seg(pants, l.upperSize);
-        l.lower = Seg(pants, l.lowerSize);
-        // Foot: z = toes (towards the wall), origin at the ankle.
-        l.end = new GameObject("Foot").transform;
-        l.end.SetParent(root, false);
-        Seg(boot, new Vector3(0.12f, 0.11f, 0.26f), l.end).localPosition = new Vector3(0f, -0.04f, 0.06f);
-        return l;
-    }
-
-    static void Show(Limb l, bool on)
-    {
-        if (l.on == on && l.upper.gameObject.activeSelf == on) return;
-        l.on = on;
-        l.upper.gameObject.SetActive(on);
-        l.lower.gameObject.SetActive(on);
-        l.end.gameObject.SetActive(on);
-    }
-
-    // ------------------------------------------------------------------ posing
+    // ------------------------------------------------------------------ every frame
 
     void LateUpdate()
     {
         float dt = Time.deltaTime;
-        var st = parkour.State;
-        float p = parkour.MoveProgress;
-        bool hang = st == RE4Parkour.Move.Hanging;
-        bool mantle = st == RE4Parkour.Move.Climbing && p < 0.85f;
-        bool vault = st == RE4Parkour.Move.Vaulting && p < 0.6f;
-
-        bool armsWereOn = armL.on || armR.on;
-        Show(armL, hang || mantle || vault);
-        Show(armR, hang || mantle);
-        Show(legL, hang);
-        Show(legR, hang);
-        if (!(hang || mantle || vault)) { wasHopping = false; return; }
-
-        Vector3 up = Vector3.up;
-        Vector3 inward = parkour.GripInward;
-        if (inward.sqrMagnitude < 0.5f) inward = transform.forward;
-        Vector3 right = Vector3.Cross(up, inward);
-        Vector3 feet = transform.position;
-
-        // Body frame: shoulders just below the eyes, turned square to the wall.
-        Vector3 chest = feet + up * 1.4f + inward * 0.08f;
-        Vector3 shL = chest - right * 0.2f, shR = chest + right * 0.2f;
-        Vector3 hipL = feet + up * 0.95f - right * 0.11f, hipR = feet + up * 0.95f + right * 0.11f;
-
-        // Arms reach out from the shoulders when they first appear.
-        if (!armsWereOn)
+        state = parkour.State;
+        if (state != last) { stateAt = Time.time; if (state == RE4Parkour.Move.Hanging) wasHopping = false; }
+        Vector3 moved = transform.position - lastPos;
+        if (moved.sqrMagnitude > 4f)                         // put somewhere else: start afresh there
         {
-            armL.pos = shL + up * 0.25f - inward * 0.05f;
-            armR.pos = shR + up * 0.25f - inward * 0.05f;
-            legL.pos = hipL - up * 0.85f;
-            legR.pos = hipR - up * 0.85f;
+            moved = Vector3.zero;
+            foreach (var a in arms) a.rig.Shown = a.onScenery = false;
+            foreach (var l in legs) l.rig.Shown = false;
+        }
+        if (dt > 0f) vel = moved / dt;
+
+        bool hook = state == RE4Parkour.Move.Grappling, glide = state == RE4Parkour.Move.Gliding;
+        if (hook) AimLauncher();
+        if (launcher.gameObject.activeSelf != hook) launcher.gameObject.SetActive(hook);
+        for (int i = 0; i < 2; i++)
+        {
+            var g = lineGrips[i];
+            if (g.gameObject.activeSelf != glide) g.gameObject.SetActive(glide);
+            if (glide) g.SetPositionAndRotation(parkour.GliderHandle(arms[i].side) - Vector3.up * 0.056f, transform.rotation);
         }
 
-        Vector3 tL, tR;
-        Vector3 handInL = inward, handInR = inward;
-        if (hang)
+        if (state == RE4Parkour.Move.Hanging) StartHop();
+        foreach (var a in arms) UpdateArm(a, moved, dt);
+        UpdateLegs(moved, dt);
+
+        if (state == RE4Parkour.Move.Hanging) wasHopping = parkour.Hopping;
+        lastPos = transform.position;
+        lastVel = vel;
+        last = state;
+    }
+
+    float StateTime => Time.time - stateAt;
+
+    RE4Gun[] guns;
+    bool Scoped
+    {
+        get
         {
-            Vector3 grip = parkour.GripPoint;
+            if (guns == null || guns.Length == 0) guns = GetComponentsInChildren<RE4Gun>(true);
+            foreach (var g in guns) if (g && g.isActiveAndEnabled && g.IsScoped) return true;
+            return false;
+        }
+    }
 
-            // Shimmy: hands step along the hold in turn.
-            float lat = Vector3.Dot(grip - lastGrip, right);
-            if (Mathf.Abs(lat) < 0.2f) shimmyPhase += lat / 0.3f * Mathf.PI;
-            shimmyAmount = Mathf.MoveTowards(shimmyAmount, Mathf.Abs(lat) > 1e-4f ? 1f : 0f, dt * 6f);
-            float s = Mathf.Sin(shimmyPhase) * shimmyAmount, c = Mathf.Cos(shimmyPhase);
+    /// <summary>The way the body faces: square to the wall or along the ride, else the way you look.</summary>
+    Vector3 Facing()
+    {
+        switch (state)
+        {
+            case RE4Parkour.Move.Hanging: case RE4Parkour.Move.Climbing: case RE4Parkour.Move.Vaulting:
+                return parkour.GripInward.sqrMagnitude > 0.5f ? parkour.GripInward : transform.forward;
+            case RE4Parkour.Move.WallClimbing: return -parkour.WallNormal;
+            case RE4Parkour.Move.WallRunning: return parkour.WallRunDir;
+            case RE4Parkour.Move.Ziplining: return parkour.ZipHandle.forward;
+            case RE4Parkour.Move.Swinging: return parkour.BarDir;
+            case RE4Parkour.Move.Sliding: return parkour.SlideDir;
+        }
+        return transform.forward;
+    }
 
-            tL = OnHold(grip, inward, right, -GripSpread + s * 0.08f) + up * (Mathf.Max(0f, c) * 0.06f * shimmyAmount);
-            tR = OnHold(grip, inward, right, GripSpread - s * 0.08f) + up * (Mathf.Max(0f, -c) * 0.06f * shimmyAmount);
+    // ------------------------------------------------------------------ arms
 
-            if (parkour.Hopping)
+    void UpdateArm(Arm a, Vector3 moved, float dt)
+    {
+        Transform cam = player.Cam.transform;
+        Vector3 fwd = Facing(), right = Vector3.Cross(Vector3.up, fwd);
+
+        Goal g = default;
+        HandPose pose = null;
+        float scale = 1f;
+        RE4Grip grip = null;
+        bool scenery = OnScenery(a, fwd, right, ref g, ref pose);
+        if (scenery) g.key = ((int)state * 1000 + a.plants % 1000) * 2 + 1;
+        else
+        {
+            grip = RE4Grip.Find(a.side < 0f);
+            if (grip)
             {
-                if (!wasHopping)
-                {
-                    // Lead with the hand on the side we're going; alternate going straight up / down.
-                    float side = Vector3.Dot(grip - parkour.GripPrev, right);
-                    leadRight = Mathf.Abs(side) > 0.1f ? side > 0f : (hopCount++ % 2 == 0);
-                }
-                Vector3 prevIn = parkour.GripPrevInward.sqrMagnitude > 0.5f ? parkour.GripPrevInward : inward;
-                Vector3 prevRight = Vector3.Cross(up, prevIn);
-                Vector3 fromL = OnHold(parkour.GripPrev, prevIn, prevRight, -GripSpread);
-                Vector3 fromR = OnHold(parkour.GripPrev, prevIn, prevRight, GripSpread);
-                float lead = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0f, 0.6f, p));
-                float trail = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.35f, 1f, p));
-                tR = Reach(fromR, tR, leadRight ? lead : trail, inward);
-                tL = Reach(fromL, tL, leadRight ? trail : lead, inward);
-                handInL = Vector3.Slerp(prevIn, inward, leadRight ? trail : lead);
-                handInR = Vector3.Slerp(prevIn, inward, leadRight ? lead : trail);
+                var weapon = grip.transform.parent;
+                scale = grip.transform.lossyScale.x;
+                g.key = -2 * grip.id;
+                g.pos = grip.transform.position + weapon.TransformVector(grip.away);
+                g.rot = grip.transform.rotation;
+                g.time = 0.16f;
+                pose = grip.pose;
             }
-            wasHopping = parkour.Hopping;
-            lastGrip = grip;
+            else
+            {   // nothing to hold: down out of sight
+                g.key = 2;
+                g.pos = cam.TransformPoint(new Vector3(0.27f * a.side, -0.62f, 0.12f));
+                g.rot = cam.rotation * Quaternion.Euler(-20f, 0f, 0f);
+                g.time = 0.24f;
+                pose = HandPose.Relaxed;
+            }
+        }
+        bool free = !scenery && !grip, shown = a.rig.Shown;
+
+        // Coming into view: hands on scenery come up from below; weapons bring theirs along
+        if (!shown)
+        {
+            if (free) { a.onScenery = false; return; }
+            a.key = 0;
+            a.glide.pos = cam.TransformPoint(new Vector3(0.27f * a.side, -0.55f, 0.15f)) - moved;
+            a.glide.rot = g.rot;
+            a.now.Set(HandPose.Relaxed);
+            a.scale = scale;
+            a.inView = grip ? 1f : 0f;
+        }
+        if (free && Scoped) { a.rig.Shown = false; return; }           // eye to the scope: the gun isn't drawn either
+
+        bool jumped = a.glide.Follow(g, moved, !shown && grip);
+        if (jumped) { a.from.Set(a.now); a.fromScale = a.scale; }
+        float left = a.glide.left;
+        if (free && left <= 0.001f) { a.rig.Shown = false; a.onScenery = false; return; }
+
+        // Fingers
+        if (left > 0f) a.now.Mix(pose, a.from, left); else a.now.Set(pose);
+        if (scenery && g.open > 0f) a.now.Mix(a.now, HandPose.Open, a.glide.travel * g.open);
+        if (grip)
+        {
+            if (grip.open > 0f) a.now.Mix(a.now, HandPose.Open, grip.open);
+            if (grip.squeezed != null && grip.pull > 0f) a.now.Mix(a.now, grip.squeezed, grip.pull * (1f - left));
+        }
+        a.scale = Mathf.Lerp(scale, a.fromScale, left);
+        a.key = g.key;
+        a.onScenery = scenery;
+
+        // Shoulders: with the view while holding a weapon, square to the wall while climbing
+        a.inView = Mathf.MoveTowards(a.inView, scenery ? 0f : 1f, dt * 7f);
+        Vector3 withView = cam.TransformPoint(new Vector3(0.17f * a.side * a.scale, -0.24f * a.scale, -0.10f));
+        float breath = Mathf.Sin(Time.time * 1.9f) * 0.006f;
+        Vector3 withBody = cam.position + Vector3.up * (breath - 0.23f) + right * (0.18f * a.side) - fwd * 0.02f;
+        Vector3 shoulder = Vector3.Lerp(withBody, withView, a.inView);
+        Vector3 pole = scenery ? g.pole : grip ? grip.transform.parent.TransformVector(grip.elbow) + cam.TransformVector(new Vector3(a.side * 0.05f, -0.1f, 0f)) : cam.TransformVector(new Vector3(a.side, -1f, 0f));
+
+        // What's still out of reach is reached for
+        Vector3 hand = a.glide.pos;
+        if (scenery || free)
+        {
+            const float most = (RE4BodyMesh.UpperArm + RE4BodyMesh.Forearm) * 1.12f;
+            hand = a.glide.pos = shoulder + Vector3.ClampMagnitude(hand - shoulder, most);
+        }
+        a.rig.Shown = true;
+        a.rig.Pose(a.now);
+        a.rig.Place(shoulder, hand, a.glide.rot, pole, a.scale);
+    }
+
+    /// <summary>The hand's place on the scenery in the current move; false if this hand isn't needed there.</summary>
+    bool OnScenery(Arm a, Vector3 fwd, Vector3 right, ref Goal g, ref HandPose pose)
+    {
+        Vector3 up = Vector3.up, eye = player.Cam.transform.position;
+        float s = a.side, p = parkour.MoveProgress;
+        switch (state)
+        {
+            case RE4Parkour.Move.Hanging:
+                Hold(a, right, ref g);
+                pose = ledgePose;
+                return true;
+
+            case RE4Parkour.Move.Climbing:
+            {
+                // Palms on top of the lip, fingers turned in; they let go one after the other near the top
+                if (p > (s < 0f ? 0.66f : 0.74f)) return false;
+                Vector3 top = OnTop(parkour.GripPoint + right * (0.23f * s) + fwd * 0.12f, 0.45f);
+                g.rot = Quaternion.LookRotation(Quaternion.AngleAxis(-20f * s, up) * fwd, up);
+                g.pos = top + up * 0.0265f - g.rot * new Vector3(0f, 0f, 0.055f);
+                g.pole = right * (s * 1f) - fwd * 0.5f + up * 0.35f;                       // elbows up and out over the hands
+                g.time = 0.10f; g.arc = up * 0.06f - fwd * 0.03f; g.open = 0.7f;
+                pose = HandPose.Flat;
+                return true;
+            }
+            case RE4Parkour.Move.Vaulting:
+            {
+                if (s > 0f || p > 0.52f) return false;
+                Vector3 top = OnTop(parkour.GripPoint + fwd * 0.16f - right * 0.16f, 0.5f);
+                g.rot = Quaternion.LookRotation(Quaternion.AngleAxis(-28f, up) * fwd, up);
+                g.pos = top + up * 0.0265f - g.rot * new Vector3(0f, 0f, 0.055f);
+                g.pole = -right - fwd * 0.4f + up * 0.2f;
+                g.time = 0.11f; g.arc = up * 0.08f; g.open = 0.7f;
+                pose = HandPose.Flat;
+                return true;
+            }
+            case RE4Parkour.Move.WallRunning:
+            {
+                float side = parkour.WallSide;
+                Vector3 n = parkour.WallNormal;
+                if (s * side < 0f)
+                {
+                    // The free arm swings for balance; the gun hand only if the gun isn't in it
+                    if (s > 0f || side < 0f) return false;
+                    float beat = Mathf.Sin(StateTime * 13f);
+                    g.pos = eye - up * (0.30f - 0.03f * beat) + fwd * (0.33f + 0.08f * beat) + right * (0.30f * s);
+                    g.rot = Quaternion.LookRotation(fwd + up * 0.35f - right * s * 0.25f, up * 0.35f + right * s);
+                    g.pole = right * s - up * 0.8f;
+                    g.time = 0.2f;
+                    pose = HandPose.Relaxed;
+                    return true;
+                }
+                // Fingertips skim the wall, dragged back a little, then flicked forward again
+                float u = Mathf.Repeat(StateTime / 0.44f, 1f);
+                float along = u < 0.62f ? Mathf.Lerp(0.10f, -0.05f, u / 0.62f) : Mathf.Lerp(-0.05f, 0.10f, Mathf.SmoothStep(0f, 1f, (u - 0.62f) / 0.38f));
+                float lift = u < 0.62f ? 0f : Mathf.Sin((u - 0.62f) / 0.38f * Mathf.PI) * 0.05f;
+                Vector3 from = eye - up * 0.03f + fwd * (0.42f + along);
+                Vector3 on = Physics.Raycast(from, -n, out var h, 1f, Mask, QueryTriggerInteraction.Ignore) ? h.point : from - n * 0.5f;
+                g.rot = Quaternion.LookRotation(up * 0.80f + fwd * 0.60f - n * 0.10f, n);
+                g.pos = on + n * (0.027f + lift) - g.rot * new Vector3(0f, 0f, 0.10f);
+                g.pole = -up - fwd * 0.3f;
+                g.time = 0.14f; g.arc = n * 0.05f; g.open = 0.5f;
+                pose = HandPose.Flat;
+                return true;
+            }
+            case RE4Parkour.Move.WallClimbing:
+            {
+                // Slap, slap, slap: each hand stays where it hit while the body goes up past it
+                const float beat = 0.15f;
+                int n = Mathf.FloorToInt(StateTime / beat), mine = s > 0f ? 0 : 1;
+                int hit = n % 2 == mine ? n : n - 1;
+                Vector3 wall = parkour.WallNormal;
+                if (hit >= 0 && (last != state || a.plants != hit + 1))
+                {
+                    a.plants = hit + 1;
+                    Vector3 from = eye + up * (0.24f + Mathf.Clamp(vel.y, 0f, 6f) * 0.06f) + right * (0.19f * s) + wall * 0.1f;
+                    a.plant = Physics.Raycast(from, -wall, out var h, 1.2f, Mask, QueryTriggerInteraction.Ignore) ? h.point : from - wall * 0.45f;
+                }
+                if (hit < 0) { a.plants = 0; a.plant = eye + right * (0.22f * s) + fwd * 0.30f; }
+                g.rot = Quaternion.LookRotation(Quaternion.AngleAxis(-8f * s, wall) * up, wall);
+                g.pos = a.plant + wall * 0.027f - g.rot * new Vector3(0f, 0f, 0.09f);
+                g.pole = right * (0.7f * s) - up;
+                g.time = 0.11f; g.arc = wall * 0.09f; g.open = 0.4f;
+                pose = HandPose.Flat;
+                return true;
+            }
+            case RE4Parkour.Move.Ziplining:
+            {
+                var bar = parkour.ZipHandle;
+                AroundRod(bar.position + bar.right * (0.135f * s), bar.forward, up, 0.0165f, s, ref g);
+                pose = zipPose;
+                return true;
+            }
+            case RE4Parkour.Move.Swinging:
+            {
+                Vector3 body = up * Mathf.Cos(parkour.BarAngle) - parkour.BarDir * Mathf.Sin(parkour.BarAngle);   // feet to bar
+                AroundRod(parkour.BarPoint + right * (0.17f * s), Vector3.Cross(right, body), body, 0.030f, s, ref g);
+                pose = barPose;
+                return true;
+            }
+            case RE4Parkour.Move.Gliding:
+                AroundRod(parkour.GliderHandle(s) - up * 0.056f, fwd, up, 0.0125f, s, ref g);
+                g.time = 0.2f;
+                pose = linePose;
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>Hand over a rod: knuckles up and away from you.</summary>
+    static void AroundRod(Vector3 at, Vector3 fwd, Vector3 up, float r, float side, ref Goal g)
+    {
+        Vector3 right = Vector3.Cross(up, fwd);
+        g.rot = Quaternion.LookRotation(up * 0.94f + fwd * 0.34f, up * 0.34f - fwd * 0.94f);
+        g.pos = at - g.rot * RodInHand(r);
+        g.pole = right * (side * 0.8f) - up * 0.6f - fwd * 0.2f;
+        g.time = 0.12f; g.arc = up * 0.05f - fwd * 0.05f; g.open = 0.8f;
+    }
+
+    // ------------------------------------------------------------------ hanging
+
+    void StartHop()
+    {
+        if (!parkour.Hopping || wasHopping) return;
+        // Lead with the hand on the side we're going; take turns going straight up or down.
+        float side = Vector3.Dot(parkour.GripPoint - parkour.GripPrev, Vector3.Cross(Vector3.up, parkour.GripInward));
+        leadRight = Mathf.Abs(side) > 0.1f ? side > 0f : hops++ % 2 == 0;
+    }
+
+    /// <summary>Each hand keeps its own piece of the hold, and moves to a new one when the body has gone too far for it.</summary>
+    void Hold(Arm a, Vector3 right, ref Goal g)
+    {
+        Vector3 up = Vector3.up, inward = parkour.GripInward, grip = parkour.GripPoint;
+        bool fresh = last != state, first = a.side > 0f == leadRight;
+        Vector3 want = OnHold(grip + right * (GripSpread * a.side));
+        Arm other = arms[a.side < 0f ? 1 : 0];
+
+        if (fresh) Plant(want, 0.12f, 0.04f);
+        else if (parkour.Hopping)
+        {
+            float p = parkour.MoveProgress, go = first ? 0f : 0.34f;
+            if (p >= go && (a.plant - want).sqrMagnitude > 0.03f * 0.03f) Plant(want, parkour.HopTime * (first ? 0.58f : 0.60f), 0.13f);
         }
         else
         {
-            // Mantle / vault: palms flat on top of the lip, pushing down as the body rises past.
-            Vector3 lip = parkour.GripPoint;
-            if (vault)
-            {
-                tL = lip + inward * 0.25f - right * 0.08f + up * 0.03f;
-                tR = tL;
-            }
-            else
-            {
-                tL = lip + inward * 0.12f - right * 0.25f + up * 0.03f;
-                tR = lip + inward * 0.12f + right * 0.25f + up * 0.03f;
-            }
-            wasHopping = false;
+            float off = Vector3.Dot(want - a.plant, right), way = Mathf.Sign(off);
+            bool turned = Vector3.Dot(a.plantIn, inward) < 0.7f;
+            float far = (a.plant - want).magnitude;
+            // One hand at a time, and the one that's being left behind first
+            if (turned || far > 0.34f || far > 0.13f && other.glide.left < 0.25f)
+                Plant(want + right * (turned ? 0f : way * Mathf.Min(0.11f, Mathf.Abs(off))), 0.17f, 0.05f);
         }
 
-        // Hands: follow fast (hops are already animated), but never further than the arm reaches.
-        float kh = 1f - Mathf.Exp(-35f * dt);
-        armL.pos = Vector3.Lerp(armL.pos, tL, kh);
-        armR.pos = Vector3.Lerp(armR.pos, tR, kh);
-        bool pressing = !hang; // palms down on top vs fingers hooked over the lip
-        PoseArm(armL, shL, handInL, up, right, -1f, pressing);
-        PoseArm(armR, shR, handInR, up, right, 1f, pressing);
-
-        if (hang) PoseLegs(feet, inward, right, hipL, hipR, p, dt);
-    }
-
-    /// <summary>A hand's grip on the hold at a sideways offset, settled onto the hold's actual top if it's there.</summary>
-    static Vector3 OnHold(Vector3 grip, Vector3 inward, Vector3 right, float offset)
-    {
-        Vector3 t = grip + right * offset + inward * 0.04f + Vector3.up * 0.02f;
-        if (Physics.Raycast(t + Vector3.up * 0.15f, Vector3.down, out var h, 0.3f, ~(1 << 2), QueryTriggerInteraction.Ignore)
-            && h.normal.y > 0.6f)
-            t.y = h.point.y + 0.02f;
-        return t;
-    }
-
-    /// <summary>Hand path from one hold to the next: lifts off, swings out a little, lands.</summary>
-    static Vector3 Reach(Vector3 from, Vector3 to, float t, Vector3 inward)
-    {
-        float arc = Mathf.Sin(t * Mathf.PI);
-        return Vector3.Lerp(from, to, t) + Vector3.up * (arc * 0.12f) - inward * (arc * 0.12f);
-    }
-
-    void PoseArm(Limb a, Vector3 shoulder, Vector3 inward, Vector3 up, Vector3 right, float side, bool pressing)
-    {
-        // Keep the hand within reach: a trailing hand lets go rather than stretching.
-        Vector3 hand = shoulder + Vector3.ClampMagnitude(a.pos - shoulder, a.l1 + a.l2 + 0.03f);
-        Vector3 pole = -up * 0.6f + right * (side * 0.8f) - inward * 0.3f; // elbows out and down
-        Vector3 elbow = Elbow(shoulder, hand, a.l1, a.l2, pole);
-        Vector3 wrist = hand - inward * 0.06f;
-
-        Place(a.upper, a.upperSize, shoulder, elbow, up);
-        Place(a.lower, a.lowerSize, elbow, wrist, up);
-
-        a.end.position = hand;
-        Quaternion grip = Quaternion.LookRotation(inward, up);
-        a.end.rotation = pressing ? grip * Quaternion.Euler(10f, 0f, 0f) : grip;
-    }
-
-    void PoseLegs(Vector3 feet, Vector3 inward, Vector3 right, Vector3 hipL, Vector3 hipR, float p, float dt)
-    {
-        bool hop = parkour.Hopping;
-        float kick = hop ? Mathf.Sin(p * Mathf.PI) : 0f;
-        for (int i = 0; i < 2; i++)
+        void Plant(Vector3 at, float time, float arc)
         {
-            var leg = i == 0 ? legL : legR;
-            float side = i == 0 ? -1f : 1f;
-            Vector3 hip = i == 0 ? hipL : hipR;
-
-            // Brace on the wall if there's one in reach, else dangle and sway.
-            Vector3 probe = feet + Vector3.up * 0.3f + right * (side * 0.16f) - inward * 0.25f;
-            Vector3 target;
-            if (Physics.Raycast(probe, inward, out var h, 0.85f, ~(1 << 2), QueryTriggerInteraction.Ignore)
-                && Mathf.Abs(h.normal.y) < 0.5f)
-                target = h.point - inward * 0.12f;
-            else
+            a.plant = OnHold(at);
+            a.plantIn = inward;
+            a.plants++;
+            a.stepTime = time; a.stepArc = arc;
+            a.plantedAt = Time.time;
+        }
+        // At the end of a hold the hands close up
+        Vector3 OnHold(Vector3 at)
+        {
+            for (float reach = 1f; reach > -0.5f; reach -= 0.15f)
             {
-                float sway = Mathf.Sin(Time.time * 2.1f + side) * 0.05f;
-                target = feet + Vector3.up * 0.08f + right * (side * 0.15f) + inward * (0.12f + sway);
+                Vector3 p = grip + (at - grip) * reach, top = p + inward * 0.05f;
+                if (Top(ref top, 0.3f)) { p.y = top.y; return p; }
             }
-            // One foot pushes up during a hop, the other trails a moment later.
-            bool pushing = leadRight ? i == 0 : i == 1;
-            target += Vector3.up * ((pushing ? 0.3f : 0.15f) * kick) - inward * (0.08f * kick);
+            return at;
+        }
 
-            leg.pos = Vector3.Lerp(leg.pos, target, 1f - Mathf.Exp(-(hop ? 9f : 14f) * dt));
-            Vector3 foot = hip + Vector3.ClampMagnitude(leg.pos - hip, leg.l1 + leg.l2 - 0.01f);
-            Vector3 knee = Elbow(hip, foot, leg.l1, leg.l2, inward + Vector3.up * 0.3f + right * (side * 0.25f));
+        // Now and then a hand lets go for a moment and takes a better grip
+        float beat = Mathf.Repeat(Time.time * 0.21f + (a.side > 0f ? 0.5f : 0f), 1f);
+        float shift = StateTime > 1.5f && !parkour.Hopping && Time.time - a.plantedAt > 0.8f && beat < 0.09f ? Mathf.Sin(beat / 0.09f * Mathf.PI) : 0f;
 
-            Place(leg.upper, leg.upperSize, hip, knee, inward);
-            Place(leg.lower, leg.lowerSize, knee, foot, inward);
-            leg.end.position = foot;
-            leg.end.rotation = Quaternion.LookRotation(inward, Vector3.up);
+        Vector3 along = Vector3.Cross(up, a.plantIn);
+        g.rot = Quaternion.AngleAxis(-5f * a.side, a.plantIn) * Quaternion.LookRotation(up, -a.plantIn) * HookTilt;
+        g.pos = a.plant - g.rot * LipInHand + (up * 0.012f - a.plantIn * 0.008f) * shift;
+        g.pole = along * (a.side * 0.75f) - up * 0.8f - a.plantIn * 0.35f;                 // elbows out and down
+        g.time = a.stepTime;
+        g.arc = up * a.stepArc - a.plantIn * (a.stepArc * 0.8f);
+        g.open = 0.85f;
+    }
+
+    /// <summary>Settles a point onto the top of whatever is there.</summary>
+    static Vector3 OnTop(Vector3 at, float range) { Top(ref at, range); return at; }
+    static bool Top(ref Vector3 at, float range)
+    {
+        if (!Physics.Raycast(at + Vector3.up * range * 0.5f, Vector3.down, out var h, range, Mask, QueryTriggerInteraction.Ignore) || h.normal.y < 0.6f)
+            return false;
+        at.y = h.point.y;
+        return true;
+    }
+
+    // ------------------------------------------------------------------ grappling hook
+
+    void AimLauncher()
+    {
+        Transform cam = player.Cam.transform;
+        Vector3 muzzle = parkour.HookMuzzle, aim = parkour.HookPoint - muzzle;
+        // It turns to follow the rope, as far as a wrist can
+        Vector3 dir = Vector3.RotateTowards(cam.forward, aim.normalized, 55f * Mathf.Deg2Rad, 0f);
+        var rot = Quaternion.LookRotation(dir, cam.up);
+        float since = Time.time - parkour.HookFiredAt, jolt = since < 0.25f ? Mathf.Exp(-since * 14f) : 0f;
+        launcher.SetPositionAndRotation(muzzle, rot * Quaternion.Euler(-10f * jolt, 0f, 0f));
+    }
+
+    // ------------------------------------------------------------------ legs
+
+    void UpdateLegs(Vector3 moved, float dt)
+    {
+        Vector3 up = Vector3.up, fwd = Facing(), right = Vector3.Cross(up, fwd), feet = transform.position, eye = player.Cam.transform.position;
+        float p = parkour.MoveProgress;
+
+        // Dangling legs lag behind: a damped pendulum pushed by the body speeding up and slowing down
+        float push = dt > 0f ? Mathf.Clamp(Vector3.Dot(vel - lastVel, fwd) / dt, -25f, 25f) : 0f;
+        swingVel += (-push * 0.9f - swing * 30f - swingVel * 3.2f) * dt;
+        swing = Mathf.Clamp(swing + swingVel * dt, -0.7f, 0.7f);
+
+        foreach (var l in legs)
+        {
+            float s = l.side;
+            Vector3 hip = feet + up * 0.95f + right * (0.10f * s);
+            Goal g = default;
+            g.key = (int)state * 1000 + 1;
+            g.time = 0.18f;
+            g.pole = fwd + up * 0.3f + right * (0.2f * s);
+            g.rot = Quaternion.LookRotation(fwd, up);
+            bool on = true;
+            switch (state)
+            {
+                case RE4Parkour.Move.Hanging:
+                    hip += -fwd * 0.05f;
+                    Brace(l, hip, feet, fwd, right, ref g);
+                    break;
+                case RE4Parkour.Move.Climbing:
+                {
+                    // One knee up onto the ledge, then the other foot follows
+                    bool firstUp = s > 0f;
+                    Vector3 lip = parkour.GripPoint;
+                    if (p > (firstUp ? 0.22f : 0.55f))
+                    {
+                        g.key += 1;
+                        g.pos = OnTop(lip + fwd * (firstUp ? 0.20f : 0.26f) + right * (0.13f * s), 0.4f) + up * 0.10f;
+                        g.arc = up * 0.14f - fwd * 0.10f;
+                    }
+                    else g.pos = hip - up * 0.78f - fwd * 0.10f;
+                    g.pole = fwd + up * 0.9f + right * (0.45f * s);
+                    on = p < 0.92f;
+                    break;
+                }
+                case RE4Parkour.Move.WallClimbing:
+                {
+                    const float beat = 0.15f;
+                    int n = Mathf.FloorToInt(StateTime / beat), mine = s > 0f ? 1 : 0, hit = n % 2 == mine ? n : n - 1;
+                    if (last != state || l.plants != hit + 1)
+                    {
+                        l.plants = hit + 1;
+                        Vector3 from = feet + up * (0.45f + Mathf.Clamp(vel.y, 0f, 6f) * 0.05f) + right * (0.12f * s);
+                        l.plant = Physics.Raycast(from, fwd, out var h, 1.2f, Mask, QueryTriggerInteraction.Ignore) ? h.point : from + fwd * 0.5f;
+                    }
+                    g.key += l.plants;
+                    ToeOnWall(l.plant, fwd, ref g);
+                    g.time = 0.12f; g.arc = -fwd * 0.10f;
+                    break;
+                }
+                case RE4Parkour.Move.Ziplining:
+                {
+                    // Trailing, knees soft, ankles nearly together
+                    float a = 0.34f + swing + Mathf.Sin(Time.time * 2.3f + s * 0.5f) * 0.04f;
+                    hip = eye - up * 0.68f - fwd * 0.12f + right * (0.10f * s);
+                    g.pos = hip - up * (0.80f * Mathf.Cos(a)) - fwd * (0.80f * Mathf.Sin(a)) - right * (0.03f * s);
+                    g.rot = Quaternion.LookRotation(fwd * 0.75f - up * 0.65f, up);
+                    break;
+                }
+                case RE4Parkour.Move.Swinging:
+                {
+                    // Legs lead the swing: kicked out in front going forward, tucked under coming back
+                    float a = parkour.BarAngle + Mathf.Clamp(parkour.BarSpeed * 0.24f, -0.75f, 0.9f) + s * 0.04f;
+                    Vector3 body = up * Mathf.Cos(parkour.BarAngle) - fwd * Mathf.Sin(parkour.BarAngle);
+                    hip = eye - body * 0.68f + right * (0.10f * s);
+                    float len = Mathf.Lerp(0.74f, 0.89f, Mathf.Clamp01(parkour.BarSpeed * 0.3f + 0.5f));
+                    Vector3 down = -up * Mathf.Cos(a) + fwd * Mathf.Sin(a);
+                    g.pos = hip + down * len - right * (0.04f * s);
+                    g.pole = Vector3.Cross(right, -down);
+                    g.rot = Quaternion.LookRotation(Vector3.Cross(right, -down) * 0.7f + down * 0.7f, -down);
+                    break;
+                }
+                case RE4Parkour.Move.Gliding:
+                {
+                    float a = 0.30f + swing * 0.8f + Mathf.Sin(Time.time * 1.7f + s) * 0.05f;
+                    g.pos = hip - up * (0.82f * Mathf.Cos(a)) - fwd * (0.82f * Mathf.Sin(a));
+                    g.rot = Quaternion.LookRotation(fwd * 0.8f - up * 0.6f, up);
+                    break;
+                }
+                case RE4Parkour.Move.Sliding:
+                {
+                    // Right leg out straight, the left one folded under it
+                    float shake = Mathf.Sin(Time.time * 47f + s) * 0.006f;
+                    hip = feet + up * Mathf.Max(0.16f, eye.y - feet.y - 0.68f) + fwd * 0.10f + right * (0.10f * s);
+                    g.pos = s > 0f ? hip + fwd * 0.90f + up * (shake + 0.06f) : hip + fwd * 0.50f + up * (shake - 0.03f) - right * 0.06f;
+                    g.pole = s > 0f ? up : up - right * 0.7f;
+                    g.rot = Quaternion.LookRotation(up * (s > 0f ? 1f : 0.55f) + fwd * 0.55f, -fwd);
+                    g.time = 0.16f;
+                    break;
+                }
+                case RE4Parkour.Move.DropKicking:
+                {
+                    float o = parkour.KickLanded ? 0f : 1f;
+                    hip = eye - up * 0.52f + fwd * 0.05f + right * (0.10f * s);
+                    g.key += (int)o;
+                    g.pos = hip + fwd * (0.70f + 0.21f * o) + up * (0.02f + 0.13f * o) - right * (0.02f * s);
+                    g.pole = up + right * (0.3f * s);
+                    g.rot = Quaternion.LookRotation(up + fwd * (0.15f - 0.3f * o), -fwd);
+                    g.time = parkour.KickLanded ? 0.3f : 0.14f;
+                    break;
+                }
+                default:
+                {
+                    // Melee kick: knee up, boot out, back down
+                    float k = s > 0f && player.Knife ? player.Knife.Kick : -1f;
+                    on = k >= 0f;
+                    if (!on) break;
+                    fwd = transform.forward;
+                    float raise = Mathf.SmoothStep(0f, 1f, k / 0.16f) - Mathf.SmoothStep(0f, 1f, (k - 0.62f) / 0.38f);
+                    float kick = Mathf.SmoothStep(0f, 1f, (k - 0.10f) / 0.20f) - Mathf.SmoothStep(0f, 1f, (k - 0.44f) / 0.26f);
+                    hip = eye - up * 0.62f + right * 0.09f + fwd * 0.05f * kick;
+                    Vector3 rest = hip - up * 0.86f, chamber = hip + fwd * 0.42f - up * 0.10f, hit = hip + fwd * 0.88f + up * 0.24f;
+                    g.pos = Vector3.Lerp(Vector3.Lerp(rest, chamber, raise), hit, kick);
+                    g.pole = up + fwd * 0.4f + right * 0.15f;
+                    g.rot = Quaternion.Slerp(Quaternion.LookRotation(fwd, up), Quaternion.LookRotation(up - fwd * 0.12f, -fwd), Mathf.Max(raise * 0.6f, kick));
+                    g.time = 0.08f;
+                    break;
+                }
+            }
+            if (!on) { l.rig.Shown = false; continue; }
+            if (!l.rig.Shown) { l.glide.pos = hip - up * 0.82f + fwd * 0.05f - moved; l.glide.rot = g.rot; }
+            l.glide.Follow(g, moved, false);
+            l.knee = l.rig.Shown ? Vector3.Lerp(l.knee, g.pole, 1f - Mathf.Exp(-14f * dt)) : g.pole;
+            l.rig.Shown = true;
+            l.rig.Place(hip, l.glide.pos, l.glide.rot, l.knee);
         }
     }
 
-    /// <summary>Two-bone IK: the middle joint for a chain of lengths l1, l2 from a to t, bending towards pole.</summary>
-    static Vector3 Elbow(Vector3 a, Vector3 t, float l1, float l2, Vector3 pole)
+    /// <summary>The ball of the foot on a wall, heel hanging back.</summary>
+    static void ToeOnWall(Vector3 at, Vector3 inward, ref Goal g)
     {
-        Vector3 d = t - a;
-        float dist = d.magnitude;
-        Vector3 dir = dist > 1e-4f ? d / dist : Vector3.down;
-        dist = Mathf.Clamp(dist, Mathf.Abs(l1 - l2) + 1e-3f, l1 + l2 - 1e-3f);
-        float cosA = Mathf.Clamp((l1 * l1 + dist * dist - l2 * l2) / (2f * l1 * dist), -1f, 1f);
-        Vector3 bend = Vector3.ProjectOnPlane(pole, dir);
-        if (bend.sqrMagnitude < 1e-6f) bend = Vector3.ProjectOnPlane(Vector3.forward, dir);
-        return a + dir * (l1 * cosA) + bend.normalized * (l1 * Mathf.Sqrt(1f - cosA * cosA));
+        g.rot = Quaternion.LookRotation(inward * 0.80f + Vector3.up * 0.60f, Vector3.up * 0.80f - inward * 0.60f);
+        g.pos = at - g.rot * new Vector3(0f, -0.072f, 0.165f);
     }
 
-    /// <summary>Stretch a box between two points.</summary>
-    static void Place(Transform seg, Vector3 size, Vector3 a, Vector3 b, Vector3 upHint)
+    /// <summary>Hanging: a foot on the wall, moved along with small steps; or dangling where there's no wall.</summary>
+    void Brace(Leg l, Vector3 hip, Vector3 feet, Vector3 inward, Vector3 right, ref Goal g)
     {
-        Vector3 d = b - a;
-        float len = d.magnitude;
-        if (len < 1e-4f) return;
-        seg.position = (a + b) * 0.5f;
-        seg.rotation = Quaternion.LookRotation(d / len, Mathf.Abs(Vector3.Dot(d / len, upHint.normalized)) > 0.98f ? Vector3.forward : upHint);
-        seg.localScale = new Vector3(size.x, size.y, len);
+        Vector3 up = Vector3.up;
+        bool hop = parkour.Hopping;
+        Vector3 want = feet + up * (l.side > 0f ? 0.30f : 0.20f) + right * (l.side * 0.15f);
+        bool wall = Physics.Raycast(want - inward * 0.25f, inward, out var h, 0.85f, Mask, QueryTriggerInteraction.Ignore) && Mathf.Abs(h.normal.y) < 0.5f;
+        Leg other = legs[l.side < 0f ? 1 : 0];
+        if (wall && !hop)
+        {
+            float far = (l.plant - h.point).magnitude;
+            if (last != state || !l.braced || far > 0.42f || far > 0.17f && other.glide.left < 0.3f)
+            {
+                Vector3 lead = l.braced ? Vector3.ClampMagnitude(Vector3.ProjectOnPlane(h.point - l.plant, inward), 0.10f) : Vector3.zero;
+                l.plant = h.point + lead;
+                l.plants++;
+            }
+            ToeOnWall(l.plant, inward, ref g);
+            g.key += l.plants;
+            g.time = 0.17f; g.arc = -inward * 0.08f + up * 0.03f;
+        }
+        else
+        {
+            // One foot kicks off for a hop, the other trails a moment later
+            float kick = hop ? Mathf.Sin(parkour.MoveProgress * Mathf.PI) : 0f, a = -0.12f - swing + Mathf.Sin(Time.time * 2.1f + l.side) * 0.05f;
+            bool pushing = l.side < 0f == leadRight;
+            g.key += 500;
+            g.pos = hip - up * (0.86f - (pushing ? 0.34f : 0.14f) * kick) + inward * (Mathf.Sin(a) * -0.8f - 0.10f * kick);
+            g.rot = Quaternion.LookRotation(inward * 0.85f - up * 0.50f, up);
+            g.time = 0.15f;
+        }
+        l.braced = wall && !hop;
     }
 
     void OnDisable()
     {
         if (!root) return;
-        Show(armL, false); Show(armR, false); Show(legL, false); Show(legR, false);
+        foreach (var a in arms) a.rig.Shown = false;
+        foreach (var l in legs) l.rig.Shown = false;
+        launcher.gameObject.SetActive(false);
+        foreach (var g in lineGrips) g.gameObject.SetActive(false);
     }
 
     void OnDestroy()

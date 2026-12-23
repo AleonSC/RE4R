@@ -156,8 +156,12 @@ public class RE4Gun : MonoBehaviour
     readonly Dictionary<RE4Target, float> chipDamage = new Dictionary<RE4Target, float>();
 
     RE4Player player;
-    float stowBlend;
-    Transform model, muzzle, laserOrigin, laserDot, pump, pumpHand;
+    float stowBlend, reloadBlend;
+    Vector3 leftAway;                            // where the left hand is, off its hold, while reloading
+    Transform model, muzzle, laserOrigin, laserDot, pump;
+    RE4Grip rightGrip, leftGrip;
+    Transform loading;                          // the magazine or shell in the left hand while reloading
+    Vector3 loadAt, leftRest;                    // where it goes in; where the left hand holds the gun
     Transform railBolt, railMine, bowString; // bolt thrower: the loaded bolt, and the string (moves when cocked)
     Transform loadedRocket;                  // rocket launcher: warhead sticking out of the tube
     Transform heldGrenade;                   // grenade: the one in your hand
@@ -355,9 +359,9 @@ public class RE4Gun : MonoBehaviour
 
     void BuildPistolModel()
     {
-        lowPos = new Vector3(0.18f, -0.23f, 0.40f);
-        lowRot = Quaternion.Euler(30f, -15f, 6f);
-        aimPos = new Vector3(0.10f, -0.12f, 0.36f);
+        lowPos = new Vector3(0.17f, -0.195f, 0.45f);
+        lowRot = Quaternion.Euler(24f, -17f, 6f);
+        aimPos = new Vector3(0.09f, -0.110f, 0.41f);
         model = NewModelRoot("PistolModel");
 
         var slide = RE4WeaponLook.Metal(0.10f, 0.10f, 0.11f);
@@ -399,9 +403,9 @@ public class RE4Gun : MonoBehaviour
         RE4WeaponLook.Rod(model, 0f, -0.033f, 0.132f, 0.0125f, 0.004f, slide);
 
         var grip = Quaternion.Euler(14f, 0f, 0f);
-        RE4WeaponLook.Hand(model, new Vector3(0f, -0.066f, -0.042f), grip, new Vector2(0.016f, 0.023f), false, true, new Vector3(0.16f, -0.24f, -0.42f));
-        RE4WeaponLook.Hand(model, new Vector3(-0.006f, -0.080f, -0.028f), grip * Quaternion.Euler(0f, 24f, 0f), new Vector2(0.024f, 0.036f), true, false,
-                           new Vector3(-0.30f, -0.26f, -0.36f));
+        rightGrip = RE4Grip.Handle(model, new Vector3(0f, -0.066f, -0.042f), grip, new Vector2(0.016f, 0.023f), false, RightElbow, new Vector3(0f, -0.026f, 0.0255f));
+        leftGrip = RE4Grip.Support(model, new Vector3(0f, -0.066f, -0.042f), grip, new Vector2(0.016f, 0.023f), LeftElbow);
+        Magazine(new Vector3(0f, -0.112f, -0.054f), grip, new Vector3(0.022f, 0.100f, 0.036f), frame);
 
         muzzle = new GameObject("Muzzle").transform;
         muzzle.SetParent(model, false);
@@ -412,11 +416,86 @@ public class RE4Gun : MonoBehaviour
         laserOrigin.localPosition = new Vector3(0f, -0.033f, 0.136f);
     }
 
+    // Where the elbows go, from the hands
+    static readonly Vector3 RightElbow = new Vector3(0.14f, -0.24f, -0.42f), LeftElbow = new Vector3(-0.30f, -0.26f, -0.34f), ForeElbow = new Vector3(-0.22f, -0.28f, -0.22f);
+
+    /// <summary>A trigger and its guard, <paramref name="len"/> long: just in front of the grip. Returns where the finger goes.</summary>
+    Vector3 Trigger(float y, float z, float len = 0.030f)
+    {
+        var steel = RE4WeaponLook.Metal(0.2f, 0.2f, 0.21f);
+        RE4WeaponLook.Box(model, 0f, y, z - 0.004f, 0.0055f, 0.024f, 0.0070f, steel, -14f);
+        RE4WeaponLook.Box(model, 0f, y - 0.018f, z, 0.009f, 0.0045f, len + 0.022f, steel, 4f);
+        RE4WeaponLook.Box(model, 0f, y - 0.002f, z + len * 0.5f + 0.010f, 0.009f, 0.036f, 0.0050f, steel, -8f);
+        return new Vector3(0f, y - 0.001f, z);
+    }
+
+    /// <summary>The magazine the left hand swaps while reloading.</summary>
+    void Magazine(Vector3 at, Quaternion rot, Vector3 size, Material m)
+    {
+        Loading("Magazine", at);
+        loading.localRotation = rot;
+        RE4WeaponLook.Box(loading, 0f, 0f, 0f, size.x, size.y, size.z, m);
+        RE4WeaponLook.Box(loading, 0f, -size.y * 0.5f, 0f, size.x + 0.004f, 0.007f, size.z + 0.005f, RE4WeaponLook.Polymer(0.05f, 0.05f, 0.05f));
+    }
+    void Loading(string name, Vector3 at)
+    {
+        loading = new GameObject(name).transform;
+        loading.SetParent(model, false);
+        loading.gameObject.SetActive(false);
+        loadAt = at;
+    }
+
+    /// <summary>Trigger finger, and the left hand fetching what goes into the gun.</summary>
+    void UpdateHands()
+    {
+        float since = Time.time - lastShot;
+        if (rightGrip) rightGrip.pull = since < 0.05f ? 1f : Mathf.Clamp01(1f - (since - 0.05f) / 0.12f);
+        if (!leftGrip) return;
+        if (leftRest == Vector3.zero) leftRest = leftGrip.transform.localPosition;
+
+        float p = IsReloading ? Mathf.Clamp01((Time.time - reloadStart) / reloadTime) : 1f;
+        bool held = false;
+        Vector3 away = Vector3.zero;
+        float open = 0f;
+        if (IsReloading)
+        {
+            // Hold -> old magazine -> down to the pouch -> new one in -> back. Shells: just pouch and in, over and over.
+            Vector3 at = loadAt + new Vector3(-0.012f, -0.075f, 0f) - leftRest, pouch = at + new Vector3(-0.10f, -0.30f, -0.12f);
+            float S(float a, float b) => Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(a, b, p));
+            if (reloadPerShell)
+            {
+                away = Vector3.Lerp(pouch, at, S(0.08f, 0.62f)) + (pouch - at) * S(0.72f, 1f);
+                held = p > 0.08f && p < 0.70f;
+                open = held ? 0f : 0.35f;
+            }
+            else if (!loading)
+            {   // bolts and rockets: fetched out of sight
+                away = new Vector3(-0.10f, -0.32f, -0.15f) * (S(0.10f, 0.40f) - S(0.55f, 0.85f));
+                open = Mathf.Sin(p * Mathf.PI) * 0.5f;
+            }
+            else
+            {
+                away = p < 0.36f ? Vector3.Lerp(at * S(0f, 0.16f), pouch, S(0.20f, 0.36f)) : Vector3.Lerp(Vector3.Lerp(pouch, at, S(0.40f, 0.64f)), Vector3.zero, S(0.74f, 0.96f));
+                held = p > 0.17f && p < 0.70f;
+                open = Mathf.Max(Bump(p, 0.08f, 0.09f), Bump(p, 0.80f, 0.12f));
+            }
+        }
+        if (IsReloading) leftAway = away;
+        away = leftAway * Mathf.SmoothStep(0f, 1f, reloadBlend);
+        leftGrip.away = away;
+        leftGrip.open = open;
+        if (!loading) return;
+        if (loading.gameObject.activeSelf != held) loading.gameObject.SetActive(held);
+        if (held) loading.localPosition = leftRest + away - new Vector3(-0.012f, -0.075f, 0f);
+
+        static float Bump(float x, float mid, float half) => Mathf.Clamp01(1f - Mathf.Abs(x - mid) / half);
+    }
+
     void BuildShotgunModel()
     {
-        lowPos = new Vector3(0.2f, -0.2f, 0.32f);
+        lowPos = new Vector3(0.19f, -0.18f, 0.37f);
         lowRot = Quaternion.Euler(22f, -22f, 10f);
-        aimPos = new Vector3(0.12f, -0.13f, 0.26f);
+        aimPos = new Vector3(0.11f, -0.125f, 0.30f);
         model = NewModelRoot("ShotgunModel");
 
         var metal = RE4WeaponLook.Metal(0.12f, 0.12f, 0.13f);
@@ -433,12 +512,13 @@ public class RE4Gun : MonoBehaviour
 
         pump = Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, -0.018f, 0.3f), new Vector3(0.045f, 0.045f, 0.16f), wood, false).transform;
         NoShadows(new[] { pump.gameObject });
-        pumpHand = new GameObject("PumpHand").transform;     // (unscaled, so the hand isn't stretched with the wood)
-        pumpHand.SetParent(model, false);
-        RE4WeaponLook.Hand(pumpHand, new Vector3(0f, -0.018f, 0.30f), Quaternion.Euler(0f, 0f, -72f), new Vector2(0.023f, 0.024f), true, false, new Vector3(-0.26f, -0.24f, -0.10f));
+        leftGrip = RE4Grip.Under(model, new Vector3(0f, -0.018f, 0.30f), new Vector2(0.0225f, 0.0225f), true, ForeElbow);
+        Loading("Shell", new Vector3(0f, -0.045f, 0.060f));
+        RE4WeaponLook.Rod(loading, 0f, 0f, 0.006f, 0.0185f, 0.048f, RE4WeaponLook.Polymer(0.45f, 0.06f, 0.04f));
+        RE4WeaponLook.Rod(loading, 0f, 0f, -0.024f, 0.0192f, 0.014f, RE4WeaponLook.Metal(0.55f, 0.42f, 0.18f));
         pumpRest = pump.localPosition;
 
-        RE4WeaponLook.Hand(model, new Vector3(0f, -0.045f, -0.072f), Quaternion.Euler(20f, 0f, 0f), new Vector2(0.018f, 0.022f), false, true, new Vector3(0.14f, -0.22f, -0.46f));
+        rightGrip = RE4Grip.Handle(model, new Vector3(0f, -0.050f, -0.070f), Quaternion.Euler(20f, 0f, 0f), new Vector2(0.0175f, 0.0225f), false, RightElbow, Trigger(-0.040f, 0.004f));
 
         muzzle = new GameObject("Muzzle").transform;
         muzzle.SetParent(model, false);
@@ -448,7 +528,7 @@ public class RE4Gun : MonoBehaviour
 
     void BuildSniperModel()
     {
-        lowPos = new Vector3(0.2f, -0.2f, 0.32f);
+        lowPos = new Vector3(0.19f, -0.18f, 0.37f);
         lowRot = Quaternion.Euler(22f, -22f, 10f);
         aimPos = new Vector3(0f, -0.09f, 0.12f); // scope comes up to the eye
         model = NewModelRoot("SniperModel");
@@ -469,8 +549,10 @@ public class RE4Gun : MonoBehaviour
             Prims.Make(PrimitiveType.Cube, model, new Vector3(0.035f, 0.02f, 0.02f), new Vector3(0.03f, 0.012f, 0.012f), metal, false), // bolt handle
         });
 
-        RE4WeaponLook.Hand(model, new Vector3(0f, -0.050f, -0.075f), Quaternion.Euler(24f, 0f, 0f), new Vector2(0.018f, 0.024f), false, true, new Vector3(0.14f, -0.22f, -0.46f));
-        RE4WeaponLook.Hand(model, new Vector3(0f, -0.030f, 0.30f), Quaternion.Euler(0f, 0f, -72f), new Vector2(0.020f, 0.024f), true, false, new Vector3(-0.26f, -0.24f, -0.10f));
+        RE4WeaponLook.Box(model, 0f, -0.058f, -0.070f, 0.034f, 0.085f, 0.042f, wood, 24f);          // the stock's grip
+        rightGrip = RE4Grip.Handle(model, new Vector3(0f, -0.058f, -0.070f), Quaternion.Euler(24f, 0f, 0f), new Vector2(0.017f, 0.021f), false, RightElbow, Trigger(-0.040f, 0.000f));
+        leftGrip = RE4Grip.Under(model, new Vector3(0f, -0.025f, 0.30f), new Vector2(0.0225f, 0.0175f), true, ForeElbow);
+        Magazine(new Vector3(0f, -0.040f, 0.10f), Quaternion.identity, new Vector3(0.026f, 0.050f, 0.075f), metal);
 
         muzzle = new GameObject("Muzzle").transform;
         muzzle.SetParent(model, false);
@@ -480,7 +562,7 @@ public class RE4Gun : MonoBehaviour
 
     void BuildRifleModel()
     {
-        lowPos = new Vector3(0.2f, -0.2f, 0.32f);
+        lowPos = new Vector3(0.19f, -0.18f, 0.37f);
         lowRot = Quaternion.Euler(22f, -22f, 10f);
         aimPos = new Vector3(0f, -0.085f, 0.12f); // scope comes up to the eye
         model = NewModelRoot("RifleModel");
@@ -509,8 +591,9 @@ public class RE4Gun : MonoBehaviour
             Prims.Make(PrimitiveType.Cube, model, new Vector3(0.026f, 0.012f, 0.02f), new Vector3(0.012f, 0.01f, 0.02f), metal, false), // charging handle
         });
 
-        RE4WeaponLook.Hand(model, new Vector3(0f, -0.058f, -0.062f), Quaternion.Euler(18f, 0f, 0f), new Vector2(0.016f, 0.020f), false, true, new Vector3(0.14f, -0.22f, -0.46f));
-        RE4WeaponLook.Hand(model, new Vector3(0f, -0.004f, 0.32f), Quaternion.Euler(0f, 0f, -72f), new Vector2(0.026f, 0.026f), true, false, new Vector3(-0.26f, -0.24f, -0.10f));
+        rightGrip = RE4Grip.Handle(model, new Vector3(0f, -0.060f, -0.060f), Quaternion.Euler(18f, 0f, 0f), new Vector2(0.016f, 0.020f), false, RightElbow, Trigger(-0.041f, 0.006f));
+        leftGrip = RE4Grip.Under(model, new Vector3(0f, 0.005f, 0.32f), new Vector2(0.023f, 0.025f), true, ForeElbow);
+        Magazine(new Vector3(0f, -0.075f, 0.082f), Quaternion.Euler(-10f, 0f, 0f), new Vector3(0.028f, 0.095f, 0.048f), poly);
 
         muzzle = new GameObject("Muzzle").transform;
         muzzle.SetParent(model, false);
@@ -520,9 +603,9 @@ public class RE4Gun : MonoBehaviour
 
     void BuildTmpModel()
     {
-        lowPos = new Vector3(0.18f, -0.23f, 0.38f);
+        lowPos = new Vector3(0.17f, -0.175f, 0.45f);
         lowRot = Quaternion.Euler(28f, -18f, 8f);
-        aimPos = new Vector3(0.09f, -0.125f, 0.32f);
+        aimPos = new Vector3(0.085f, -0.105f, 0.39f);
         model = NewModelRoot("TmpModel");
 
         var poly = RE4WeaponLook.Polymer(0.09f, 0.09f, 0.1f);   // polymer upper / grips
@@ -540,8 +623,9 @@ public class RE4Gun : MonoBehaviour
             Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, 0.056f, 0.15f), new Vector3(0.005f, 0.012f, 0.005f), metal, false),  // front sight
         });
 
-        RE4WeaponLook.Hand(model, new Vector3(0f, -0.070f, -0.032f), Quaternion.Euler(10f, 0f, 0f), new Vector2(0.017f, 0.021f), false, true, new Vector3(0.14f, -0.22f, -0.46f));
-        RE4WeaponLook.Hand(model, new Vector3(0f, -0.062f, 0.14f), Quaternion.Euler(-8f, 0f, 0f), new Vector2(0.014f, 0.015f), true, false, new Vector3(-0.26f, -0.26f, -0.24f));
+        rightGrip = RE4Grip.Handle(model, new Vector3(0f, -0.070f, -0.030f), Quaternion.Euler(10f, 0f, 0f), new Vector2(0.017f, 0.021f), false, RightElbow, Trigger(-0.018f, 0.028f, 0.018f));
+        leftGrip = RE4Grip.Handle(model, new Vector3(0f, -0.062f, 0.14f), Quaternion.Euler(-8f, 0f, 0f), new Vector2(0.014f, 0.015f), true, ForeElbow);
+        Magazine(new Vector3(0f, -0.150f, -0.043f), Quaternion.Euler(10f, 0f, 0f), new Vector3(0.024f, 0.120f, 0.032f), metal);
 
         muzzle = new GameObject("Muzzle").transform;
         muzzle.SetParent(model, false);
@@ -551,9 +635,9 @@ public class RE4Gun : MonoBehaviour
 
     void BuildMagnumModel()
     {
-        lowPos = new Vector3(0.18f, -0.24f, 0.4f);
-        lowRot = Quaternion.Euler(32f, -15f, 6f);
-        aimPos = new Vector3(0.1f, -0.125f, 0.34f);
+        lowPos = new Vector3(0.17f, -0.195f, 0.45f);
+        lowRot = Quaternion.Euler(24f, -17f, 6f);
+        aimPos = new Vector3(0.09f, -0.110f, 0.40f);
         model = NewModelRoot("MagnumModel");
 
         var steel = RE4WeaponLook.Metal(0.42f, 0.43f, 0.45f);   // brushed stainless
@@ -574,8 +658,13 @@ public class RE4Gun : MonoBehaviour
             Prims.Make(PrimitiveType.Cube, model, new Vector3(0f, -0.025f, 0.01f), new Vector3(0.008f, 0.03f, 0.04f), steel, false),   // trigger guard
         });
 
-        RE4WeaponLook.Hand(model, new Vector3(0f, -0.058f, -0.048f), Quaternion.Euler(16f, 0f, 0f), new Vector2(0.016f, 0.022f), false, true, new Vector3(0.14f, -0.22f, -0.46f));
-        RE4WeaponLook.Hand(model, new Vector3(-0.006f, -0.072f, -0.034f), Quaternion.Euler(16f, 24f, 0f), new Vector2(0.024f, 0.036f), true, false, new Vector3(-0.30f, -0.26f, -0.36f));
+        rightGrip = RE4Grip.Handle(model, new Vector3(0f, -0.060f, -0.045f), Quaternion.Euler(16f, 0f, 0f), new Vector2(0.016f, 0.0225f), false, RightElbow, Trigger(-0.028f, 0.014f, 0.022f));
+        leftGrip = RE4Grip.Support(model, new Vector3(0f, -0.060f, -0.045f), Quaternion.Euler(16f, 0f, 0f), new Vector2(0.016f, 0.0225f), LeftElbow);
+        // Speed loader: six rounds on a disc
+        Loading("SpeedLoader", new Vector3(0f, -0.030f, 0.015f));
+        RE4WeaponLook.Rod(loading, 0f, 0f, 0f, 0.036f, 0.010f, dark);
+        for (int k = 0; k < 6; k++)
+            RE4WeaponLook.Rod(loading, Mathf.Cos(k * Mathf.PI / 3f) * 0.0125f, Mathf.Sin(k * Mathf.PI / 3f) * 0.0125f, 0.018f, 0.0100f, 0.030f, RE4WeaponLook.Metal(0.60f, 0.46f, 0.20f));
 
         muzzle = new GameObject("Muzzle").transform;
         muzzle.SetParent(model, false);
@@ -585,9 +674,9 @@ public class RE4Gun : MonoBehaviour
 
     void BuildBoltThrowerModel()
     {
-        lowPos = new Vector3(0.2f, -0.22f, 0.34f);
+        lowPos = new Vector3(0.19f, -0.19f, 0.39f);
         lowRot = Quaternion.Euler(24f, -20f, 8f);
-        aimPos = new Vector3(0.11f, -0.135f, 0.28f);
+        aimPos = new Vector3(0.10f, -0.125f, 0.32f);
         model = NewModelRoot("BoltThrowerModel");
 
         var metal = RE4WeaponLook.Metal(0.14f, 0.14f, 0.15f);
@@ -620,8 +709,8 @@ public class RE4Gun : MonoBehaviour
         railMine = RE4Bolt.BuildMesh(model, true, out _);
         railMine.localPosition = railBolt.localPosition;
 
-        RE4WeaponLook.Hand(model, new Vector3(0f, -0.056f, -0.052f), Quaternion.Euler(18f, 0f, 0f), new Vector2(0.016f, 0.021f), false, true, new Vector3(0.14f, -0.22f, -0.46f));
-        RE4WeaponLook.Hand(model, new Vector3(0f, -0.012f, 0.20f), Quaternion.Euler(0f, 0f, -72f), new Vector2(0.020f, 0.024f), true, false, new Vector3(-0.26f, -0.24f, -0.10f));
+        rightGrip = RE4Grip.Handle(model, new Vector3(0f, -0.060f, -0.050f), Quaternion.Euler(18f, 0f, 0f), new Vector2(0.016f, 0.021f), false, RightElbow, Trigger(-0.030f, 0.008f, 0.024f));
+        leftGrip = RE4Grip.Under(model, new Vector3(0f, -0.010f, 0.20f), new Vector2(0.020f, 0.0175f), true, ForeElbow);
 
         muzzle = new GameObject("Muzzle").transform;
         muzzle.SetParent(model, false);
@@ -634,7 +723,7 @@ public class RE4Gun : MonoBehaviour
     void BuildRocketLauncherModel()
     {
         // Carried on the right shoulder: the tube runs past your ear, the sight is on its left side.
-        lowPos = new Vector3(0.24f, -0.24f, 0.12f);
+        lowPos = new Vector3(0.22f, -0.20f, 0.17f);
         lowRot = Quaternion.Euler(18f, -12f, 6f);
         aimPos = new Vector3(0.15f, -0.07f, 0.02f);
         model = NewModelRoot("RocketLauncherModel");
@@ -659,8 +748,10 @@ public class RE4Gun : MonoBehaviour
         loadedRocket = RE4Rocket.BuildMesh(model, false);
         loadedRocket.localPosition = new Vector3(0f, 0f, 0.98f);
 
-        RE4WeaponLook.Hand(model, new Vector3(0f, -0.080f, 0.10f), Quaternion.Euler(12f, 0f, 0f), new Vector2(0.015f, 0.020f), false, true, new Vector3(0.10f, -0.36f, -0.22f));
-        RE4WeaponLook.Hand(model, new Vector3(0f, -0.075f, 0.32f), Quaternion.Euler(-10f, 0f, 0f), new Vector2(0.015f, 0.018f), true, false, new Vector3(-0.30f, -0.36f, 0.0f));
+        RE4WeaponLook.Box(model, 0f, -0.105f, 0.0945f, 0.028f, 0.075f, 0.038f, pad, 12f);           // longer grips: a whole hand each
+        RE4WeaponLook.Box(model, 0f, -0.100f, 0.3245f, 0.028f, 0.075f, 0.034f, pad, -10f);
+        rightGrip = RE4Grip.Handle(model, new Vector3(0f, -0.105f, 0.0945f), Quaternion.Euler(12f, 0f, 0f), new Vector2(0.015f, 0.020f), false, new Vector3(0.10f, -0.36f, -0.22f), Trigger(-0.062f, 0.150f, 0.040f));
+        leftGrip = RE4Grip.Handle(model, new Vector3(0f, -0.100f, 0.3245f), Quaternion.Euler(-10f, 0f, 0f), new Vector2(0.015f, 0.0175f), true, new Vector3(-0.30f, -0.36f, 0.0f));
 
         muzzle = new GameObject("Muzzle").transform;
         muzzle.SetParent(model, false);
@@ -671,11 +762,11 @@ public class RE4Gun : MonoBehaviour
     void BuildGrenadeModel()
     {
         // Held low in the right hand; raised to shoulder height, ready to throw, when aiming.
-        lowPos = new Vector3(0.2f, -0.26f, 0.36f);
+        lowPos = new Vector3(0.19f, -0.22f, 0.42f);
         lowRot = Quaternion.Euler(10f, -10f, 0f);
-        aimPos = new Vector3(0.22f, -0.08f, 0.22f);
+        aimPos = new Vector3(0.21f, -0.09f, 0.38f);
         model = NewModelRoot("GrenadeModel");
-        RE4WeaponLook.Hand(model, new Vector3(-0.012f, -0.004f, 0.008f), Quaternion.Euler(8f, 0f, -6f), new Vector2(0.024f, 0.024f), false, false, new Vector3(0.14f, -0.26f, -0.40f));
+        rightGrip = RE4Grip.Handle(model, new Vector3(-0.010f, 0.020f, 0.010f), Quaternion.Euler(8f, 0f, -6f), new Vector2(0.026f, 0.026f), false, new Vector3(0.14f, -0.26f, -0.40f));
         heldGrenade = RE4Grenade.BuildMesh(model, out _, live: false, flash: kind == Kind.FlashGrenade, fire: kind == Kind.IncendiaryGrenade);
         heldGrenade.localPosition = new Vector3(-0.01f, 0.03f, 0.01f);
 
@@ -864,8 +955,7 @@ public class RE4Gun : MonoBehaviour
 
     void OnEnable()
     {
-        drawBlend = 0f;
-        if (model) model.gameObject.SetActive(true);
+        drawBlend = reloadBlend = 0f;                 // (the model comes back once it's been moved to where drawing starts)
     }
 
     void OnDisable()
@@ -1113,28 +1203,30 @@ public class RE4Gun : MonoBehaviour
         swayPos = Vector3.Lerp(swayPos, swayTarget, 1f - Mathf.Exp(-10f * dt));
         pos += swayPos;
 
-        // Reload pose
-        if (IsReloading)
+        // Reload pose: held up with its underside turned to the left hand
+        reloadBlend = Mathf.MoveTowards(reloadBlend, IsReloading ? 1f : 0f, dt / 0.22f);
+        float held = Mathf.SmoothStep(0f, 1f, reloadBlend);
+        if (held > 0f)
         {
+            float p = IsReloading ? Mathf.Clamp01((Time.time - reloadStart) / reloadTime) : 1f;
             if (reloadPerShell)
             {
-                // Held tilted, bobbing each time a shell goes in
-                float p = Mathf.Clamp01((Time.time - reloadStart) / reloadTime);
-                float bob = Mathf.Sin(p * Mathf.PI) * 0.02f;
-                pos += new Vector3(-0.05f, -0.05f - bob, 0.02f);
-                rot *= Quaternion.Euler(-10f, 10f, 45f);
+                float bob = Mathf.Clamp01(1f - Mathf.Abs(p - 0.62f) / 0.10f) * 0.014f;      // each shell pushes it up a little
+                pos += new Vector3(-0.06f, 0.035f + bob, 0.03f) * held;
+                rot *= Quaternion.Euler(-14f * held, 12f * held, -42f * held);
             }
             else
             {
-                float p = Mathf.Clamp01((Time.time - reloadStart) / reloadTime);
-                float dip = Mathf.Sin(p * Mathf.PI);
-                pos += new Vector3(-0.03f, -0.1f, 0f) * dip;
-                rot *= Quaternion.Euler(-20f * dip, 15f * dip, 40f * dip);
+                held *= 1f - Mathf.SmoothStep(0f, 1f, (p - 0.76f) / 0.24f);
+                float push = Mathf.Clamp01(1f - Mathf.Abs(p - 0.64f) / 0.06f);              // the new one going home
+                float up = kind == Kind.Pistol || kind == Kind.Magnum || kind == Kind.TMP ? 0.085f : 0.030f;
+                pos += new Vector3(-0.06f, up + 0.012f * push, 0.01f) * held;
+                rot *= Quaternion.Euler((-16f - 5f * push) * held, 14f * held, -30f * held);
             }
         }
 
-        // Climbing: hands are busy, drop the weapon out of view.
-        bool stow = player.Parkour && player.Parkour.HandsBusy;
+        // Climbing, or the knife is out: the hands are busy, drop the weapon out of view.
+        bool stow = player.Parkour && player.Parkour.HandsBusy || player.Knife && player.Knife.InHand;
         stowBlend = Mathf.MoveTowards(stowBlend, stow ? 1f : 0f, dt * (stow ? 7f : 4f));
         float sb = Mathf.SmoothStep(0f, 1f, stowBlend);
         pos += new Vector3(0.05f, -0.45f, -0.1f) * sb;
@@ -1159,7 +1251,6 @@ public class RE4Gun : MonoBehaviour
             float pp = Mathf.InverseLerp(fireInterval * 0.3f, fireInterval * 0.8f, since);
             float slide = pp > 0f && pp < 1f ? Mathf.Sin(pp * Mathf.PI) : 0f;
             pump.localPosition = pumpRest + new Vector3(0f, 0f, -0.09f * slide);
-            if (pumpHand) pumpHand.localPosition = pump.localPosition - pumpRest;
             pos += new Vector3(0f, 0f, -0.015f * slide);
         }
 
@@ -1178,6 +1269,7 @@ public class RE4Gun : MonoBehaviour
         {
             bool inHand = Ammo > 0 || (IsReloading && Time.time - reloadStart > reloadTime * 0.4f);
             heldGrenade.gameObject.SetActive(inHand);
+            rightGrip.open = Mathf.MoveTowards(rightGrip.open, inHand ? 0f : 0.8f, dt * 9f);
             // Throw: whip the arm forward and down right after release.
             float since = Time.time - lastShot;
             if (since < 0.35f)
@@ -1191,6 +1283,8 @@ public class RE4Gun : MonoBehaviour
         if (loadedRocket)
             loadedRocket.gameObject.SetActive(Ammo > 0 || (IsReloading && Time.time - reloadStart > reloadTime * 0.6f));
 
+        UpdateHands();
+        if (pump) leftGrip.away += pump.localPosition - pumpRest;
         Viewmodel.Apply(model, pos, rot, player.Cam);
         model.gameObject.SetActive(!IsScoped && stowBlend < 0.99f); // looking through the scope / climbing
     }

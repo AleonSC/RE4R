@@ -39,6 +39,10 @@ public class RE4Knife : MonoBehaviour
     public float Durability { get; private set; }
     public bool IsGuarding { get; private set; }
     public bool IsBroken => Durability <= 0f;
+    /// <summary>Drawn: the gun hand is busy with it.</summary>
+    public bool InHand => knife && knife.gameObject.activeSelf;
+    /// <summary>How far along the melee kick is (0-1), or -1; <see cref="RE4ClimbBody"/> moves the leg.</summary>
+    public float Kick => kicking ? Mathf.Clamp01((Time.time - kickStart) / kickTime) : -1f;
 
     /// <summary>True when the knife is the selected weapon (set by RE4WeaponSwitcher).
     /// Without a switcher it stays equipped so slashing still works.</summary>
@@ -73,14 +77,10 @@ public class RE4Knife : MonoBehaviour
                         p1 = new Vector3(0.02f, -0.05f, 0.6f), r1 = Quaternion.Euler(0f, 0f, 90f) },
     };
 
-    static readonly Vector3 LegPos = new Vector3(0.1f, -0.7f, 0f);
-    static readonly Quaternion LegDown = Quaternion.Euler(85f, 0f, 0f);
-    static readonly Quaternion LegUp = Quaternion.Euler(-25f, -10f, 0f);
-
     const int IgnoreRaycastMask = ~(1 << 2);
 
     RE4Player player;
-    Transform knife, leg;
+    Transform knife;
     float guardStart = -10f, guardBlend, equipBlend;
     float slashStart = -10f;
     int comboStep;
@@ -130,15 +130,9 @@ public class RE4Knife : MonoBehaviour
             Prims.Make(PrimitiveType.Cube, knife, new Vector3(0f, 0f, -0.06f), new Vector3(0.028f, 0.034f, 0.014f), steel, false),         // pommel
         })
             RE4WeaponLook.Dress(go);
-        RE4WeaponLook.Hand(knife, Vector3.zero, Quaternion.Euler(90f, 0f, 0f), new Vector2(0.014f, 0.017f), false, false, new Vector3(0.10f, -0.30f, -0.34f));
+        // Fingers round the handle, thumb along its back; the handle lies across the palm, so the blade leans forward
+        RE4Grip.Handle(knife, new Vector3(0f, 0f, 0.004f), Quaternion.Euler(90f, 0f, 0f), new Vector2(0.0125f, 0.015f), false, new Vector3(0.10f, -0.26f, -0.34f), null, 14f, 24f).rank = 1;
         knife.gameObject.SetActive(false);
-
-        leg = new GameObject("KickLeg").transform;
-        leg.SetParent(transform, false);
-        leg.localPosition = LegPos;
-        leg.localRotation = LegDown;
-        RE4WeaponLook.Leg(leg, RE4WeaponLook.Polymer(0.09f, 0.10f, 0.13f), RE4WeaponLook.Polymer(0.06f, 0.045f, 0.03f));
-        leg.gameObject.SetActive(false);
     }
 
     // ------------------------------------------------------------------ update
@@ -210,7 +204,6 @@ public class RE4Knife : MonoBehaviour
         player.NoAimWeapon = Equipped && !AnyGunEquipped();
 
         UpdateKnifeModel(now, dt);
-        UpdateLegModel(now);
     }
 
     void StartSlash(float now)
@@ -271,19 +264,6 @@ public class RE4Knife : MonoBehaviour
 
         Viewmodel.Apply(knife, pos, rot, player.Cam);
         knife.gameObject.SetActive(slashing || equipBlend > 0.01f || guardBlend > 0.01f || parryFx > 0.01f);
-    }
-
-    void UpdateLegModel(float now)
-    {
-        bool dropKick = player.Parkour && player.Parkour.State == RE4Parkour.Move.DropKicking;
-        leg.gameObject.SetActive(kicking || dropKick);
-        if (dropKick) { leg.localRotation = LegUp; return; }
-        if (!kicking) return;
-        float p = Mathf.Clamp01((now - kickStart) / kickTime);
-        float k = p < 0.3f ? Mathf.SmoothStep(0f, 1f, p / 0.3f)
-                : p < 0.45f ? 1f
-                : 1f - Mathf.SmoothStep(0f, 1f, (p - 0.45f) / 0.55f);
-        leg.localRotation = Quaternion.Slerp(LegDown, LegUp, k);
     }
 
     // ------------------------------------------------------------------ hits

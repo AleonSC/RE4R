@@ -169,6 +169,7 @@ public class RE4Player : MonoBehaviour
     {
         Knife = GetComponentInChildren<RE4Knife>();
         Parkour = GetComponent<RE4Parkour>();
+        if (Parkour && !GetComponent<RE4ClimbBody>()) gameObject.AddComponent<RE4ClimbBody>();
         if (!GetComponent<RE4PauseMenu>()) gameObject.AddComponent<RE4PauseMenu>();
         if (!GetComponent<RE4Footsteps>()) gameObject.AddComponent<RE4Footsteps>();
         if (!GetComponent<RE4MapEditor>()) gameObject.AddComponent<RE4MapEditor>();
@@ -357,6 +358,7 @@ public class RE4Player : MonoBehaviour
         // The view glides over kerbs and stairs instead of hopping up each one.
         stepOffset *= Mathf.Exp(-stepSmoothing * dt);
         CamPivot.localPosition = new Vector3(0f, eyeLevel + stepOffset, 0f);
+        if (Parkour && Parkour.ViewLean != Vector3.zero) CamPivot.position += Parkour.ViewLean;
 
         float hs = new Vector3(planarVel.x, 0f, planarVel.z).magnitude;
         MoveFactor = hs / walkSpeed;

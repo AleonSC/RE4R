@@ -239,10 +239,11 @@ public class RE4Parkour : MonoBehaviour
     public float ShakeRoll { get; private set; }
     public bool HookTargetValid { get; private set; }
 
-    // ---- For the climbing body visuals (RE4ClimbBody) ----
-    /// <summary>Hands are on the scenery (hanging, mantling, vaulting): the weapon is stowed.</summary>
+    // ---- For the body you see (RE4ClimbBody) ----
+    /// <summary>The gun hand is needed for the scenery (hanging, mantling, vaulting...): the weapon is stowed.</summary>
     public bool HandsBusy => State == Move.Hanging || State == Move.Climbing || State == Move.Vaulting
-                             || State == Move.Ziplining || State == Move.Swinging;
+                             || State == Move.Ziplining || State == Move.Swinging || State == Move.WallClimbing || State == Move.Gliding
+                             || State == Move.WallRunning && wallSide > 0f;
     /// <summary>The lip the hands are on (or heading for, mid-hop), at the hold's top height.</summary>
     public Vector3 GripPoint => holdPoint;
     /// <summary>Into the wall at the grip.</summary>
@@ -255,6 +256,36 @@ public class RE4Parkour : MonoBehaviour
     public float MoveProgress => State == Move.Hanging
         ? (hopping ? Mathf.Clamp01((Time.time - hopStart) / hopDur) : 1f)
         : Mathf.Clamp01((Time.time - moveStart) / Mathf.Max(moveDur, 1e-3f));
+
+    /// <summary>Seconds the current hop lasts.</summary>
+    public float HopTime => hopDur;
+    /// <summary>The wall being run along or up: out of it, which side it's on (1 right, -1 left) and the way along it.</summary>
+    public Vector3 WallNormal => State == Move.WallClimbing ? vrNormal : wallNormal;
+    public float WallSide => wallSide;
+    public Vector3 WallRunDir => runDir;
+    /// <summary>The zipline trolley's handle bar: its middle, z along the ride.</summary>
+    public Transform ZipHandle => zipHandle;
+    /// <summary>The bar being swung on: where it's held, the way the swing goes, the angle from straight down and its speed (radians).</summary>
+    public Vector3 BarPoint => barPoint;
+    public Vector3 BarDir => barDir;
+    public float BarAngle => barAngle;
+    public float BarSpeed => barOmega;
+    /// <summary>What the hook is aimed at or stuck in, and where the launcher's muzzle is.</summary>
+    public Vector3 HookPoint => anchor;
+    public Vector3 HookMuzzle => HandPos;
+    public float HookFiredAt => hookFiredAt;
+    public Vector3 SlideDir => slideDir;
+    /// <summary>On your back after a drop kick.</summary>
+    public bool KickLanded => State == Move.DropKicking && dkLandedAt > 0f;
+    /// <summary>Shifts the view (world space): hanging from a bar, your head goes with the swing.</summary>
+    public Vector3 ViewLean { get; private set; }
+
+    /// <summary>The paraglider's steering handles, just in front of your eyes; the inside one is pulled down in a turn.</summary>
+    public Vector3 GliderHandle(float side)
+    {
+        float pull = Mathf.Clamp(glideBank * side / 45f, -0.4f, 1f) * 0.10f;
+        return player.CamPivot.position + transform.forward * 0.36f + transform.right * (0.27f * side) + Vector3.up * (0.13f - pull);
+    }
 
     const int Mask = ~(1 << 2); // everything but Ignore Raycast (the player)
 
@@ -300,7 +331,7 @@ public class RE4Parkour : MonoBehaviour
     // Zipline
     RE4Zipline zip;
     float zipS, zipSign, zipSpeed, zipRegrabAt;
-    Transform trolley;
+    Transform trolley, zipHandle;
 
     // Swing bar
     RE4Bar bar;
@@ -387,12 +418,24 @@ public class RE4Parkour : MonoBehaviour
         poleSwaySfx = Sfx.PoleSway();
 
         BuildGlider();
-        // Zipline trolley: a pulley block on the cable, a short strap and a handle bar just above your eyes.
+        // Zipline trolley: a pulley block on the cable, a short strap and a handle bar just ahead of and above your eyes.
         trolley = new GameObject("ZipTrolley").transform;
         var trolleyMat = Prims.Lit(new Color(0.17f, 0.17f, 0.19f));
-        Prims.Make(PrimitiveType.Cube, trolley, Vector3.zero, new Vector3(0.12f, 0.14f, 0.3f), trolleyMat, false);
-        Prims.Make(PrimitiveType.Cube, trolley, new Vector3(0f, -0.17f, 0f), new Vector3(0.03f, 0.22f, 0.03f), trolleyMat, false);
-        Prims.Make(PrimitiveType.Cube, trolley, new Vector3(0f, -0.29f, 0f), new Vector3(0.5f, 0.035f, 0.035f), trolleyMat, false);
+        Prims.Make(PrimitiveType.Cube, trolley, new Vector3(0f, -0.01f, 0f), new Vector3(0.055f, 0.085f, 0.17f), trolleyMat, false);
+        for (int k = -1; k <= 1; k += 2)
+            Prims.Make(PrimitiveType.Cylinder, trolley, new Vector3(0f, 0.035f, 0.05f * k), new Vector3(0.07f, 0.012f, 0.07f), RE4WeaponLook.Metal(0.35f, 0.34f, 0.32f), false, Quaternion.Euler(0f, 0f, 90f));
+        zipHandle = new GameObject("Handle").transform;
+        zipHandle.SetParent(trolley, false);
+        zipHandle.localPosition = new Vector3(0f, -0.15f, 0f);
+        var across = Quaternion.Euler(0f, 0f, 90f);
+        Prims.Make(PrimitiveType.Cube, zipHandle, new Vector3(0f, 0.055f, 0f), new Vector3(0.030f, 0.11f, 0.012f), trolleyMat, false);
+        Prims.Make(PrimitiveType.Cylinder, zipHandle, Vector3.zero, new Vector3(0.028f, 0.21f, 0.028f), RE4WeaponLook.Metal(0.30f, 0.30f, 0.31f), false, across);
+        var rubber = RE4WeaponLook.Polymer(0.05f, 0.05f, 0.05f);
+        for (int side = -1; side <= 1; side += 2)
+        {
+            Prims.Make(PrimitiveType.Cylinder, zipHandle, new Vector3(0.135f * side, 0f, 0f), new Vector3(0.033f, 0.062f, 0.033f), rubber, false, across);
+            Prims.Make(PrimitiveType.Cylinder, zipHandle, new Vector3(0.207f * side, 0f, 0f), new Vector3(0.042f, 0.005f, 0.042f), rubber, false, across);
+        }
         foreach (var r in trolley.GetComponentsInChildren<Renderer>())
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         trolley.gameObject.SetActive(false);
@@ -1610,7 +1653,7 @@ public class RE4Parkour : MonoBehaviour
         if (trolley.gameObject.activeSelf != on) trolley.gameObject.SetActive(on);
         if (!on) return;
         Vector3 dir = zip.Dir * zipSign;
-        trolley.position = zip.At(zipS) - Vector3.up * 0.06f;
+        trolley.position = zip.At(Mathf.Clamp(zipS + zipSign * 0.37f, 0f, zip.Length)) - Vector3.up * 0.06f; // arms out in front
         trolley.rotation = Quaternion.LookRotation(Flat(dir)); // strap hangs straight down
     }
 
@@ -2032,7 +2075,7 @@ public class RE4Parkour : MonoBehaviour
     // ------------------------------------------------------------------ grappling hook
 
     Vector3 ChestPos => transform.position + Vector3.up * 1.3f;
-    Vector3 HandPos => player.Cam.transform.TransformPoint(new Vector3(-0.22f, -0.25f, 0.35f));
+    Vector3 HandPos => player.Cam.transform.TransformPoint(new Vector3(-0.19f, -0.155f, 0.50f));
 
     // Target picked by UpdateHookTarget, copied into the active hook by FireHook.
     Vector3 hookTargetNormal, hookTargetLip, hookTargetInward;
@@ -2293,7 +2336,18 @@ public class RE4Parkour : MonoBehaviour
         bool show = State == Move.Grappling;
         rope.enabled = show;
         hookHead.gameObject.SetActive(show);
-        if (!show) return;
+    }
+
+    /// <summary>Ropes end in your hands, so they're drawn once the view has moved.</summary>
+    void LateUpdate()
+    {
+        if (State == Move.Gliding)
+            for (int k = 0; k < 2; k++)
+            {
+                gliderLines[k].SetPosition(0, gliderTips[k].position);
+                gliderLines[k].SetPosition(1, GliderHandle(k == 0 ? -1f : 1f));
+            }
+        if (State != Move.Grappling) return;
 
         Vector3 start = HandPos;
         float p = hookAttached ? 1f : Mathf.Clamp01((Time.time - hookFiredAt) / Mathf.Max(hookTravelTime, 1e-3f));
@@ -2413,7 +2467,8 @@ public class RE4Parkour : MonoBehaviour
             var lr = new GameObject("GliderLine").AddComponent<LineRenderer>();
             lr.sharedMaterial = lineMat;
             lr.positionCount = 2;
-            lr.startWidth = lr.endWidth = 0.015f;
+            lr.startWidth = 0.015f; // thinner towards the handles, close to your eyes
+            lr.endWidth = 0.004f;
             lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             gliderLines[k] = lr;
         }
@@ -2432,12 +2487,6 @@ public class RE4Parkour : MonoBehaviour
         float open = Mathf.SmoothStep(0.2f, 1f, Mathf.Clamp01((Time.time - glideStart) / 0.3f));
         glider.localScale = Vector3.one * open;
         glider.localRotation = Quaternion.Euler(0f, 0f, Mathf.Clamp(-glideBank * 0.3f, -15f, 15f));
-        for (int k = 0; k < 2; k++)
-        {
-            float side = k == 0 ? -1f : 1f;
-            gliderLines[k].SetPosition(0, gliderTips[k].position);
-            gliderLines[k].SetPosition(1, transform.position + Vector3.up * 1.4f + transform.right * (0.25f * side));
-        }
     }
 
     // ------------------------------------------------------------------ camera
@@ -2473,7 +2522,7 @@ public class RE4Parkour : MonoBehaviour
                 eye = Mathf.Sin(Time.time * 9f) * 0.015f; // the trolley rattling along
                 break;
             case Move.Swinging:
-                pitch = -Mathf.Rad2Deg * barAngle * 0.35f; // look up over the bar as you swing up
+                pitch = -Mathf.Rad2Deg * barAngle * 0.42f - 4f; // look up over the bar as you swing up
                 break;
             case Move.DropKicking:
             {
@@ -2513,7 +2562,7 @@ public class RE4Parkour : MonoBehaviour
                 break;
             case Move.Sliding:
                 roll = 4f;
-                eye = -0.25f;
+                eye = -0.32f; // down on your hip
                 break;
             case Move.Rolling:
             {
@@ -2533,6 +2582,15 @@ public class RE4Parkour : MonoBehaviour
             pitch += Mathf.Sin(lp * Mathf.PI) * 6f; // tuck forward into the leap
             eye -= Mathf.Sin(lp * Mathf.PI) * 0.12f;
         }
+
+        // On a bar your head goes with the swing, a forearm's length behind your hands
+        Vector3 lean = Vector3.zero;
+        if (State == Move.Swinging)
+        {
+            float cos = Mathf.Cos(barAngle), sin = Mathf.Sin(barAngle);
+            lean = Vector3.up * ((cos - 1f) * 1.2f) - barDir * (sin * 1.2f) - (barDir * cos + Vector3.up * sin) * 0.42f - Vector3.up * 0.06f;
+        }
+        ViewLean = (ViewLean - lean).sqrMagnitude < 1e-8f ? lean : Vector3.Lerp(ViewLean, lean, 1f - Mathf.Exp(-(State == Move.Swinging ? 12f : 6f) * dt));
 
         landDip = Mathf.MoveTowards(landDip, 0f, dt * 3f);
         eye -= Mathf.Sin(landDip * Mathf.PI * 0.5f) * 0.35f;
@@ -2625,6 +2683,7 @@ public class RE4Parkour : MonoBehaviour
         if (trolley) trolley.gameObject.SetActive(false);
         zip = null;
         bar = null;
+        ViewLean = Vector3.zero;
         if (gliderLines != null) foreach (var lr in gliderLines) if (lr) lr.enabled = false;
     }
 }
