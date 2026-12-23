@@ -51,18 +51,7 @@ public static class RE4WeaponLook
         return m;
     }
 
-    static Material glove, sleeve, night;
-    static Material Glove => glove ? glove : glove = Finish(new Color(0.036f, 0.027f, 0.021f), 0f, 0.22f);
-    static Material Sleeve
-    {
-        get
-        {
-            if (sleeve) return sleeve;
-            sleeve = RE4Streets.Textured(RE4Surfaces.Burlap(), new Color(0.17f, 0.135f, 0.10f), 0.12f);
-            sleeve.mainTextureScale = new Vector2(3f, 5f);
-            return sleeve;
-        }
-    }
+    static Material night;
 
     /// <summary>Self-lit sight paint.</summary>
     public static Material NightSight
