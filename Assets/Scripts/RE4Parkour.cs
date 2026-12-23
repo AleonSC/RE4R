@@ -13,8 +13,11 @@ using UnityEngine;
 /// - Free climb (Assassin's Creed style): hold Space + forward in the air, or fall pushing forward, against a wall
 ///   with handholds (anything sticking out ~5 cm+: sills, lintels, trim bands, crate lips, wall tops) to grab one.
 ///   While hanging: W climbs to the next hold up (or mantles onto the top), S climbs down, A/D shimmies along.
-///   Space leaps further: up, or sideways when holding A/D. Space while looking away from the wall jumps off
-///   that way (back eject). Crouch lets go.
+///   Space leaps to the hold you're looking at, else further up, or sideways when holding A/D. Crouch lets go.
+/// - Aimed leap: on any wall (hanging, running up or along it, sliding down it) look away from it and press Space to
+///   jump to what you're looking at: a hold or ledge (you catch it by yourself), a wall, a roof, the ground. A marker
+///   shows where you'll end up; without one you jump as far as you can that way. Look round while running up a wall
+///   and you cling to it for a moment at the top of the run. The wall you land on can be run up in turn.
 /// - Wall run: hold Shift + forward and jump at a wall (anything short of head-on). Space = wall jump off it
 ///   (which chains into another wall run while Shift is still held).
 /// - Wall slide: falling, push against a smooth wall (nothing on it to grab) and you slow to a crawl down it.
@@ -133,6 +136,17 @@ public class RE4Parkour : MonoBehaviour
     public float climbHopTime = 0.22f;
     public float wallEjectSpeed = 6.5f, wallEjectUp = 5.5f;
     public float cornerTime = 0.4f;
+
+    [Header("Aimed Leap (Space, looking away from the wall)")]
+    [Tooltip("At most this fast across, and this hard upward: about 6 m to something level with you, or 1.4 m up.")]
+    public float leapSpeed = 8.5f;
+    public float leapUp = 7.5f;
+    [Tooltip("How far off the thing you're looking at can be, and how near the crosshair has to pass to it.")]
+    public float leapRange = 16f, leapAimAssist = 0.3f;
+    [Tooltip("Looking round while running up a wall or sliding down it, you hold on this long.")]
+    public float wallClingTime = 0.7f;
+    [Tooltip("Space this long after coming off a wall still jumps from it.")]
+    public float leapGrace = 0.25f;
 
     [Header("Wall Run")]
     public float wallRunMinSpeed = 3.5f;
@@ -303,6 +317,8 @@ public class RE4Parkour : MonoBehaviour
     public Vector3 WallNormal => WallSliding ? wallSlideNormal : State == Move.WallClimbing ? vrNormal : wallNormal;
     public float WallSide => wallSide;
     public Vector3 WallRunDir => runDir;
+    /// <summary>Seconds into the run up a wall; stands still while you cling there looking round.</summary>
+    public float WallClimbTime => Mathf.Min(Time.time - vrStart, vrDur);
     /// <summary>The zipline trolley's handle bar: its middle, z along the ride.</summary>
     public Transform ZipHandle => zipHandle;
     /// <summary>The bar being swung on: where it's held, the way the swing goes, the angle from straight down and its speed (radians).</summary>
@@ -382,6 +398,20 @@ public class RE4Parkour : MonoBehaviour
     float launchStart, vaultEndedAt = -10f;
     bool launching;
     float lungedAt = -10f;
+
+    // Aimed leap
+    struct Leap
+    {
+        public Vector3 vel;             // take-off
+        public float time;              // in the air
+        public Vector3 feet, mark;      // where your feet end up, and the spot to show
+        public bool hang;               // there's a hold there to catch:
+        public Vector3 hold, inward;
+    }
+    Leap leapTo;
+    bool leaping, leapMarked;           // leaping: the launch in progress is an aimed one
+    float leapUntil = -10f, offWallAt = -10f, wallSlidePushed = -10f;
+    Vector3 offWallNormal, leaptFrom, leapMark;
 
     // Zipline
     RE4Zipline zip;
@@ -513,6 +543,7 @@ public class RE4Parkour : MonoBehaviour
 
         Control c = TickInner(move, ref planarVel, ref vy, dt);
         if (!(cc.enabled && cc.isGrounded)) airPlanar = new Vector3(planarVel.x, 0f, planarVel.z);
+        UpdateLeapMark();
         UpdateCameraFx(new Vector3(planarVel.x, 0f, planarVel.z).magnitude, dt);
         UpdateRope();
         UpdateGlider();
@@ -529,7 +560,7 @@ public class RE4Parkour : MonoBehaviour
         moveInput = move;
         WallSliding = false;
 
-        if (grounded) { lastGrounded = now; lastGroundY = transform.position.y; wallClimbUsed = false; jumpedThisAir = false; wallChain = 0; }
+        if (grounded) { lastGrounded = now; lastGroundY = transform.position.y; wallClimbUsed = false; jumpedThisAir = false; wallChain = 0; leaptFrom = Vector3.zero; }
         if (grounded && prevGrounded) softLanding = false;
         if (input && GameInput.JumpPressed) jumpPressedAt = now;
         bool jumpBuffered = now - jumpPressedAt <= jumpBuffer;
@@ -643,6 +674,13 @@ public class RE4Parkour : MonoBehaviour
 
         if (!grounded)
         {
+            // Sliding down a wall, or only just off one, and looking away from it: jump where you're looking.
+            if (jumpBuffered && now - offWallAt <= leapGrace && LookingAway(offWallNormal))
+            {
+                LeapOff(offWallNormal, 0f, ref planarVel, ref vy);
+                return Control.Normal;
+            }
+
             // Walked off an edge holding crouch: turn round and catch it.
             // (Walking pace only: at a run you're after a slide on the way down.)
             if (GameInput.Crouch && !jumpedThisAir && now - lastGrounded < 0.35f && vy <= 0f
@@ -662,8 +700,11 @@ public class RE4Parkour : MonoBehaviour
 
             // Holding Space + forward head-on into a tall wall → run up it (once per airtime). With Shift held
             // this wins over grabbing a low handhold; without, holds come first.
-            bool wantClimb = jumpHeld && !wallClimbUsed && move.y > 0.5f && vy > -3f;
+            bool wantClimb = jumpHeld && !wallClimbUsed && move.y > 0.5f && vy > (now < leapUntil ? -8f : -3f);
             if (wantClimb && GameInput.Sprint && TryStartWallClimb(ref vy)) return Control.NoGravity;
+
+            // The hold you leapt for.
+            if (TryCatchLeap(move)) return Control.Override;
 
             // Shift in the air: open the glider (after the wall-run checks, so Shift at a wall still runs on / up it).
             if (GameInput.SprintPressed && now - lastGrounded > 0.25f && CanDeployGlider())
@@ -1232,7 +1273,12 @@ public class RE4Parkour : MonoBehaviour
                       out Vector3 hold, out Vector3 inw)
             || !HangPose(hold, inw, out Vector3 pos))
             return false;
+        CatchHold(hold, inw, pos);
+        return true;
+    }
 
+    void CatchHold(Vector3 hold, Vector3 inw, Vector3 pos)
+    {
         State = Move.Hanging;
         cc.enabled = false;
         jumpPressedAt = -10f;
@@ -1240,7 +1286,6 @@ public class RE4Parkour : MonoBehaviour
         BeginHop(hold, inw, pos, Mathf.Lerp(0.16f, 0.28f, Vector3.Distance(transform.position, pos) / 0.8f), entryVel);
         GripPrev = hold;
         GripPrevInward = inw;
-        return true;
     }
 
     void SetGrip(Vector3 lipPoint, Vector3 inward)
@@ -1300,13 +1345,17 @@ public class RE4Parkour : MonoBehaviour
     {
         if (!FindHold(col, holdInward, yMin, yMax, out Vector3 hold, out Vector3 inw) || !HangPose(hold, inw, out Vector3 pos))
             return false;
-        // Don't pass through anything on the way (overhangs, the hold we're on seen from below...).
-        Vector3 a = transform.position + Vector3.up * 1.2f, b = pos + Vector3.up * 1.2f;
-        if (Physics.Linecast(a, b, Mask, QueryTriggerInteraction.Ignore)) return false;
-        float dist = Vector3.Distance(transform.position, pos);
-        BeginHop(hold, inw, pos, climbHopTime * (0.6f + 0.4f * dist));
+        if (!HopClear(pos)) return false;
+        HopTo(hold, inw, pos);
         return true;
     }
+
+    /// <summary>Don't pass through anything on the way (overhangs, the hold we're on seen from below...).</summary>
+    bool HopClear(Vector3 pos) =>
+        !Physics.Linecast(transform.position + Vector3.up * 1.2f, pos + Vector3.up * 1.2f, Mask, QueryTriggerInteraction.Ignore);
+
+    void HopTo(Vector3 hold, Vector3 inw, Vector3 pos) =>
+        BeginHop(hold, inw, pos, climbHopTime * (0.6f + 0.4f * Vector3.Distance(transform.position, pos)));
 
     /// <summary>
     /// Pull up over the hold onto whatever is behind it: a floor level with the lip, or (maxDrop > 0) one lower
@@ -1380,8 +1429,10 @@ public class RE4Parkour : MonoBehaviour
         if (!player.InputLocked) return Control.Override;
 
         Vector3 right = Vector3.Cross(Vector3.up, holdInward);
-        Vector3 look = Flat(player.Cam.transform.forward);
         float top = holdPoint.y;
+        // Back to the wall you're only choosing where to jump: W doesn't climb, and A/D go by the view.
+        bool away = LookingAway(-holdInward);
+        if (away) move = new Vector2(-move.x, Mathf.Min(move.y, 0f));
 
         if (GameInput.CrouchPressed)
         {
@@ -1392,21 +1443,36 @@ public class RE4Parkour : MonoBehaviour
         if (jumpBuffered)
         {
             jumpPressedAt = -10f;
-            float facing = Vector3.Dot(look, holdInward);
+            // Looking away from the wall: jump to what you're looking at.
+            if (away)
+            {
+                LeapOff(-holdInward, 0f, ref planarVel, ref vy);
+                return Control.Normal;
+            }
             // Shift + Space: pull up (onto the top if there is one) and run up the wall to the next hold.
-            if (GameInput.Sprint && facing >= -0.25f && move.y >= -0.5f)
+            if (GameInput.Sprint && move.y >= -0.5f)
             {
                 if (TryMantleFromHang(0f)) return Control.Override;
                 StartHangWallClimb(ref planarVel, ref vy);
                 return Control.NoGravity;
             }
-            // Looking away from the wall (or holding S): jump off it.
-            if (facing < -0.25f || move.y < -0.5f)
+            // Holding S: push off backwards.
+            if (move.y < -0.5f)
             {
-                Vector3 dir = facing < -0.25f ? look : -holdInward;
-                LetGo(dir * wallEjectSpeed, wallEjectUp, ref planarVel, ref vy);
+                LetGo(-holdInward * wallEjectSpeed, wallEjectUp, ref planarVel, ref vy);
                 ShowPopup("WALL JUMP");
                 Punch(5f, 0.2f);
+                return Control.Normal;
+            }
+            // The hold you're looking at, along this wall or on one that juts out beside it.
+            if (FindAimedHold(out Vector3 aimHold, out Vector3 aimIn, out Vector3 aimPos))
+            {
+                HopTo(aimHold, aimIn, aimPos);
+                return Control.Override;
+            }
+            if (AimLeap(-holdInward, leapSpeed, out Leap beside) && beside.hang)
+            {
+                TakeOff(-holdInward, beside, ref planarVel, ref vy);
                 return Control.Normal;
             }
             // Sideways leap: farthest hold first, so it really is a leap.
@@ -1512,6 +1578,189 @@ public class RE4Parkour : MonoBehaviour
         return false;
     }
 
+    // ------------------------------------------------------------------ aimed leap
+
+    /// <summary>The view is turned out from the wall, not just along it.</summary>
+    bool LookingAway(Vector3 wallOut) => Vector3.Dot(Flat(player.Cam.transform.forward), wallOut) > 0.25f;
+
+    /// <summary>Jump off a wall to what you're looking at, or as far as you can that way if that's out of reach.</summary>
+    /// <param name="speed">Speed you have along the wall, if any: a wall run carries further.</param>
+    void LeapOff(Vector3 wallOut, float speed, ref Vector3 planarVel, ref float vy)
+    {
+        float most = Mathf.Max(leapSpeed, speed);
+        if (AimLeap(wallOut, most, out Leap leap))
+        {
+            TakeOff(wallOut, leap, ref planarVel, ref vy);
+            return;
+        }
+        Vector3 look = player.Cam.transform.forward;
+        float tilt = Mathf.Asin(Mathf.Clamp(look.y, -1f, 1f)) * Mathf.Rad2Deg;
+        leap.vel = Flat(look) * most + Vector3.up * Mathf.Lerp(4.5f, leapUp, Mathf.InverseLerp(-30f, 15f, tilt));
+        TakeOff(wallOut, leap, ref planarVel, ref vy);
+    }
+
+    /// <summary>Off the wall. An aimed leap (time > 0) holds its course till it gets there; otherwise it's an ordinary jump from here.</summary>
+    void TakeOff(Vector3 wallOut, Leap leap, ref Vector3 planarVel, ref float vy)
+    {
+        float now = Time.time;
+        LetGo(new Vector3(leap.vel.x, 0f, leap.vel.z), leap.vel.y, ref planarVel, ref vy);
+        leaping = launching = leap.time > 0f;
+        if (leaping)
+        {
+            vy -= 0.5f * player.gravity * Time.deltaTime; // gravity comes in whole frames: this keeps the arc true at any frame rate
+            launchVel = planarVel;
+            launchStart = now;
+            regrabAt = now + 0.15f;
+        }
+        leapTo = leap;
+        leapUntil = leaping ? now + leap.time + 0.25f : -10f;
+        jumpPressedAt = offWallAt = autoGrabUntil = -10f;
+        lastWallJump = now;                     // can chain into a wall run...
+        lastWallNormal = leaptFrom = wallOut;
+        wallChain = Mathf.Max(wallChain, 1);
+        jumpedThisAir = true;
+        wallClimbUsed = false;                  // ...or a run up the wall you land on
+        ShowPopup("WALL JUMP");
+        Punch(5f, 0.2f);
+    }
+
+    /// <summary>Close to the hold you leapt for: catch it, whatever keys are down. (Shift + forward would rather run; crouch passes it up.)</summary>
+    bool TryCatchLeap(Vector2 move)
+    {
+        if (!leapTo.hang || Time.time > leapUntil || GameInput.Crouch) return false;
+        float near = GameInput.Sprint && move.y > 0.5f ? 0.3f : 0.7f;
+        if ((leapTo.feet - transform.position).sqrMagnitude > near * near) return false;
+        leapTo.hang = false;
+        CatchHold(leapTo.hold, leapTo.inward, leapTo.feet);
+        return true;
+    }
+
+    /// <summary>Works out the leap to what's under the crosshair, or failing that to something just beside it.</summary>
+    bool AimLeap(Vector3 wallOut, float most, out Leap leap)
+    {
+        Transform cam = player.Cam.transform;
+        Vector3 eye = cam.position, dir = cam.forward;
+        for (int i = 0; i < 2; i++)
+        {
+            bool found = i == 0 ? Physics.Raycast(eye, dir, out var hit, leapRange, Mask, QueryTriggerInteraction.Ignore)
+                                : Physics.SphereCast(eye, leapAimAssist, dir, out hit, leapRange, Mask, QueryTriggerInteraction.Ignore);
+            if (!found || IsEnemy(hit.collider) || Vector3.Dot(hit.point - eye, wallOut) < 0.3f) continue; // (not the wall you're on)
+            if (LeapTo(hit, eye, Flat(dir), most, out leap)) return true;
+        }
+        leap = default;
+        return false;
+    }
+
+    // Heights to look for a hold at, from the spot you're looking at: right there first, then above, then below.
+    static readonly Vector2[] holdBands = { new Vector2(-0.35f, 0.6f), new Vector2(0.6f, 1.1f), new Vector2(-1f, -0.35f) };
+
+    bool LeapTo(RaycastHit hit, Vector3 eye, Vector3 ahead, float most, out Leap leap)
+    {
+        leap = new Leap { feet = hit.point, mark = hit.point };
+        bool floor = hit.normal.y > 0.6f;
+        if (floor && HasHeadroom(hit.point) && SolveLeap(ref leap, most)) return true;
+        if (floor || hit.normal.y < -0.6f)
+        {
+            // Too high to land on, or you're looking at the underside: go for the edge of it.
+            Vector3 level = new Vector3(eye.x, hit.point.y + (floor ? -0.15f : 0.05f), eye.z);
+            if (!Physics.Raycast(level, ahead, out hit, leapRange, Mask, QueryTriggerInteraction.Ignore)
+                || Mathf.Abs(hit.normal.y) > 0.4f || IsEnemy(hit.collider)) return false;
+        }
+        Vector3 at = hit.point, inward = Flat(-hit.normal);
+
+        if (Climbable(hit.collider))
+            foreach (Vector2 band in holdBands)
+            {
+                if (!FindHold(at, inward, at.y + band.x, at.y + band.y, out Vector3 hold, out Vector3 inw) || !HangPose(hold, inw, out Vector3 pos))
+                    continue;
+                leap = new Leap { feet = pos, mark = hold, hang = true, hold = hold, inward = inw };
+                if (SolveLeap(ref leap, most)) return true;
+            }
+
+        // Nothing to hold on to: up against the wall there, or as near below it as you can get.
+        Vector3 spot = at - inward * (cc.radius + 0.1f);
+        float highest = transform.position.y - leapUp * leapUp / (2f * player.gravity) - 0.02f, over = Mathf.Max(0f, at.y - 1.4f - highest);
+        for (float lower = over; lower <= over + 3f; lower += 0.5f)
+        {
+            Vector3 head = spot + Vector3.down * lower;
+            bool low = Physics.Raycast(head, Vector3.down, out var ground, 1.4f, Mask, QueryTriggerInteraction.Ignore);
+            leap = new Leap { feet = low ? ground.point : head + Vector3.down * 1.4f, mark = at + Vector3.down * lower };
+            if (SolveLeap(ref leap, most)) return true;
+            if (low) break; // that's the ground
+        }
+        return false;
+    }
+
+    /// <summary>The flattest jump that brings your feet to leap.feet with nothing in the way.</summary>
+    bool SolveLeap(ref Leap leap, float most)
+    {
+        float g = -player.gravity;
+        Vector3 flat = leap.feet - transform.position;
+        float rise = flat.y;
+        flat.y = 0f;
+        for (float up = 3f; up <= leapUp + 0.01f; up += 0.75f)
+        {
+            float d = up * up - 2f * g * rise;
+            if (d < 0f) continue;                       // doesn't get that high
+            float time = (up + Mathf.Sqrt(d)) / g;      // coming down onto it
+            Vector3 vel = flat / time;
+            if (vel.magnitude > most) continue;
+            vel.y = up;
+            if (!LeapClear(vel, time)) continue;
+            leap.vel = vel;
+            leap.time = time;
+            return true;
+        }
+        return false;
+    }
+
+    bool LeapClear(Vector3 vel, float time)
+    {
+        float r = cc.radius - 0.07f;
+        for (float t = 0.12f; t < time - 0.08f; t += 0.05f)
+        {
+            Vector3 feet = transform.position + vel * t + Vector3.up * (0.5f * player.gravity * t * t);
+            if (Physics.CheckCapsule(feet + Vector3.up * (r + 0.1f), feet + Vector3.up * (1.75f - r), r, Mask, QueryTriggerInteraction.Ignore))
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>Hanging and facing the wall: the hold on it that you're looking at, if it's another one and within a leap.</summary>
+    bool FindAimedHold(out Vector3 hold, out Vector3 inw, out Vector3 pos)
+    {
+        hold = inw = pos = Vector3.zero;
+        Transform cam = player.Cam.transform;
+        if (!Physics.Raycast(cam.position, cam.forward, out var hit, 5f, Mask, QueryTriggerInteraction.Ignore)
+            || Mathf.Abs(Vector3.Dot(hit.point - holdPoint, holdInward)) > 0.7f) return false;
+        Vector2 band = holdBands[0];
+        if (!FindHold(hit.point, holdInward, hit.point.y + band.x, hit.point.y + band.y, out hold, out inw)
+            || Vector3.Dot(inw, holdInward) < 0.7f || !HangPose(hold, inw, out pos)) return false;
+        Vector3 to = hold - holdPoint;
+        return to.magnitude > 0.6f && Mathf.Abs(to.y) <= climbLeapReach && new Vector2(to.x, to.z).magnitude <= 3f && HopClear(pos);
+    }
+
+    /// <summary>Where Space would take you from the wall you're on, for the marker.</summary>
+    void UpdateLeapMark()
+    {
+        leapMarked = false;
+        if (!player.InputLocked || player.ActionLocked) return;
+        Vector3 wallOut;
+        float most = leapSpeed;
+        if (State == Move.Hanging && !hopping) wallOut = -holdInward;
+        else if (State == Move.WallClimbing) wallOut = vrNormal;
+        else if (State == Move.WallRunning) { wallOut = wallNormal; most = Mathf.Max(most, runSpeed); }
+        else if (WallSliding) wallOut = wallSlideNormal;
+        else return;
+
+        bool away = LookingAway(wallOut);
+        if (!away && State != Move.Hanging) return;
+        if (!away && FindAimedHold(out leapMark, out _, out _)) { leapMarked = true; return; }
+        if (!AimLeap(wallOut, most, out Leap leap) || !away && !leap.hang) return;
+        leapMark = leap.mark;
+        leapMarked = true;
+    }
+
     // ------------------------------------------------------------------ wall run
 
     static bool WallRunnable(RaycastHit h) =>
@@ -1553,7 +1802,7 @@ public class RE4Parkour : MonoBehaviour
             runVel = hv;                    // blended toward runDir * runSpeed in TickWallRun
             wallRunStart = Time.time;
             wallLostAt = -1f;
-            wallSide = Vector3.Dot(-wallNormal, transform.right) >= 0f ? 1f : -1f;
+            wallSide = Vector3.Dot(-wallNormal, Vector3.Cross(Vector3.up, runDir)) >= 0f ? 1f : -1f;
             vy = Mathf.Clamp(vy * 0.5f + 1.5f, 0.5f, 4.5f); // soften, don't snap
             if (chain && wallChain > 0)
             {
@@ -1574,13 +1823,20 @@ public class RE4Parkour : MonoBehaviour
     void EndWallRun()
     {
         State = Move.None;
-        wallRunEndedAt = Time.time;
+        wallRunEndedAt = offWallAt = Time.time;
+        offWallNormal = wallNormal;
     }
 
     Control TickWallRun(Vector2 move, bool jumpBuffered, bool grounded, ref Vector3 planarVel, ref float vy, float dt)
     {
         float now = Time.time, t = now - wallRunStart;
 
+        if (jumpBuffered && LookingAway(wallNormal))
+        {
+            EndWallRun();
+            LeapOff(wallNormal, runSpeed, ref planarVel, ref vy);
+            return Control.Normal;
+        }
         if (jumpBuffered)
         {
             planarVel = runDir * (runSpeed * 0.85f) + wallNormal * wallJumpOut;
@@ -1591,6 +1847,7 @@ public class RE4Parkour : MonoBehaviour
             jumpedThisAir = true; // can chain onto the next wall
             Punch(5f, 0.2f);
             EndWallRun();
+            offWallAt = -10f; // that was the jump
             return Control.Normal;
         }
 
@@ -1606,7 +1863,7 @@ public class RE4Parkour : MonoBehaviour
         bool lost = wallLostAt > 0f && now - wallLostAt > wallRunGrace;
         bool bonked = (cc.collisionFlags & CollisionFlags.Above) != 0;
 
-        if (lost || grounded || bonked || t > wallRunMaxTime || move.y < 0.1f || !player.InputLocked)
+        if (lost || grounded || bonked || t > wallRunMaxTime || move.y < 0.1f && !player.IsQuickTurning || !player.InputLocked)
         {
             EndWallRun();
             return Control.Normal;
@@ -1645,12 +1902,20 @@ public class RE4Parkour : MonoBehaviour
     bool TryWallSlide(Vector2 move, ref Vector3 planarVel, ref float vy, float dt)
     {
         if (vy >= 0f || GameInput.Crouch || Time.time - lastGrounded < 0.1f) return false; // (not on the way down a kerb or stairs)
+        bool sliding = Time.time - wallSlideTouch <= wallRunGrace; // a moment ago, at least
         Vector3 push = Flat(transform.right * move.x + transform.forward * move.y);
+        // Turning round to look behind you, W no longer pushes into the wall: hold on a bit, so there's time to pick a jump.
+        bool turned = sliding && (move.y > 0.5f || player.IsQuickTurning) && Vector3.Dot(push, -wallSlideNormal) < 0.5f
+                      && Time.time - wallSlidePushed < wallClingTime;
+        if (turned) push = -wallSlideNormal;
         if (push == Vector3.zero) return false;
 
         if (FindSmoothWall(push, out Vector3 n)) { wallSlideNormal = n; wallSlideTouch = Time.time; }
-        else if (Time.time - wallSlideTouch > wallRunGrace) return false; // (a seam or a bit of trim doesn't end it)
+        else if (!sliding) return false;                                  // (a seam or a bit of trim doesn't end it)
         if (Vector3.Dot(push, -wallSlideNormal) < 0.5f) return false;     // brushing past it, not leaning on it
+        if (!turned) wallSlidePushed = Time.time;
+        offWallAt = Time.time;
+        offWallNormal = wallSlideNormal;
 
         vy = vy < -wallSlideSpeed ? Mathf.MoveTowards(vy, -wallSlideSpeed, wallSlideBrake * dt)
                                   : Mathf.Max(vy + player.gravity * dt, -wallSlideSpeed);
@@ -1695,6 +1960,7 @@ public class RE4Parkour : MonoBehaviour
         if (!FindWallAhead(fwd, out var wall) || !WallRunnable(wall) || Vector3.Angle(-Flat(wall.normal), fwd) > 35f)
             return false;
         Vector3 n = Flat(wall.normal);
+        if (Vector3.Dot(n, leaptFrom) > 0.5f) return false; // the wall you just leapt off: only another one gives you a fresh run
         if (!Physics.Raycast(transform.position + Vector3.up * 2.4f, -n, cc.radius + 0.9f, Mask,
                              QueryTriggerInteraction.Ignore))
             return false; // not tall enough to be worth running up
@@ -1740,14 +2006,18 @@ public class RE4Parkour : MonoBehaviour
             return Control.Normal;
         }
 
-        // Space: kick off the wall, toward where you look if that's away from it.
+        // Space: jump to what you're looking at, or facing the wall, kick straight back off it.
+        bool away = LookingAway(vrNormal);
+        if (jumpBuffered && t > 0.08f && away)
+        {
+            LeapOff(vrNormal, 0f, ref planarVel, ref vy);
+            return Control.Normal;
+        }
         if (jumpBuffered && t > 0.08f)
         {
             jumpPressedAt = -10f;
-            Vector3 look = Flat(player.Cam.transform.forward);
-            Vector3 dir = Vector3.Dot(look, vrNormal) > 0.2f ? look : vrNormal;
             State = Move.None;
-            planarVel = dir * wallEjectSpeed;
+            planarVel = vrNormal * wallEjectSpeed;
             vy = wallEjectUp;
             lastWallJump = now;
             lastWallNormal = vrNormal;
@@ -1759,7 +2029,8 @@ public class RE4Parkour : MonoBehaviour
             return Control.Normal;
         }
 
-        // Top of the wall in reach: mantle it.
+        // Top of the wall in reach: mantle it. Looking away, hang from it instead: you're after a jump, not the roof.
+        if (away && FindLedge(fwd, out _, out _, out float ledge) && TryGrabHold(fwd, ledge - 0.1f)) return Control.Override;
         if (TryClimbOrVault(Vector3.zero, fwd)) return Control.Override;
 
         float probe = cc.radius + 0.9f;
@@ -1773,8 +2044,15 @@ public class RE4Parkour : MonoBehaviour
         bool lost = vrLostAt > 0f && now - vrLostAt > wallRunGrace;
         bool bonked = (cc.collisionFlags & CollisionFlags.Above) != 0;
 
-        if (lost || bonked || p >= 1f || move.y < -0.5f || (grounded && t > 0.15f))
+        // Out of steam while looking round: grab what's there, else cling on a moment so there's time to pick a jump.
+        bool spent = p >= 1f, round = player.IsQuickTurning || Vector3.Dot(transform.forward, fwd) < 0.5f;
+        bool cling = spent && round && t < vrDur + wallClingTime;
+        if (cling && t - dt < vrDur && !lost && !bonked && TryGrabHold(fwd, vrMinHoldY)) return Control.Override;
+
+        if (lost || bonked || spent && !cling || move.y < -0.5f || (grounded && t > 0.15f))
         {
+            offWallAt = now;
+            offWallNormal = vrNormal;
             State = Move.None;
             // Grab the highest hold in reach (above the one we came from).
             if (TryGrabHold(fwd, vrMinHoldY)) return Control.Override;
@@ -1788,13 +2066,13 @@ public class RE4Parkour : MonoBehaviour
             vrNormal = Vector3.Slerp(vrNormal, Flat(h.normal), 1f - Mathf.Exp(-15f * dt)).normalized;
 
         // Fast at first, slowing as the legs give out. Hold a small gap off the face so trim doesn't snag.
-        vy = vrSpeed * Mathf.Lerp(1f, wallClimbEndFraction, p);
+        vy = cling ? Mathf.MoveTowards(vy, -0.3f, 12f * dt) : vrSpeed * Mathf.Lerp(1f, wallClimbEndFraction, p);
         float dist = touching ? h.distance : cc.radius + 0.5f;
         float stick = Mathf.Clamp((dist - (cc.radius + 0.2f)) * 8f, -2f, 3f);
         // From a hang: don't tuck in under the hold we started on until we're past it.
         if (vrMinHoldY > float.MinValue && transform.position.y < vrMinHoldY) stick = Mathf.Min(stick, 0f);
         Vector3 right = Vector3.Cross(Vector3.up, fwd);
-        planarVel = fwd * stick + right * (move.x * 1f);
+        planarVel = fwd * stick + right * (move.x * Vector3.Dot(transform.right, right)); // (A/D go by the view)
         return Control.NoGravity;
     }
 
@@ -2119,6 +2397,7 @@ public class RE4Parkour : MonoBehaviour
         planarVel = launchVel;
         vy = vaultLaunchUp;
         launching = true;
+        leaping = false;
         launchStart = Time.time;
         ShowPopup("VAULT LAUNCH");
         Punch(7f, 0.25f);
@@ -2131,6 +2410,13 @@ public class RE4Parkour : MonoBehaviour
         if (State != Move.None || (grounded && t > 0.15f) || (t > 0.1f && (cc.collisionFlags & CollisionFlags.Sides) != 0))
         {
             launching = false;
+            return;
+        }
+        if (leaping)
+        {
+            // On course for what you aimed at: look round all you like.
+            if (Time.time > leapUntil) launching = false;
+            planarVel = launchVel;
             return;
         }
         // A little steering toward where you look.
@@ -2919,7 +3205,7 @@ public class RE4Parkour : MonoBehaviour
             case Move.WallClimbing:
             {
                 float p = Mathf.Clamp01((Time.time - vrStart) / vrDur);
-                pitch = -10f * Mathf.Sin(Mathf.Min(p * 2f, 1f) * Mathf.PI * 0.5f); // look up the wall
+                pitch = -10f * Mathf.Sin(Mathf.Min(p * 2f, 1f) * Mathf.PI * 0.5f) * Mathf.Clamp01(Vector3.Dot(transform.forward, -vrNormal)); // look up the wall
                 eye = Mathf.Sin(p * Mathf.PI * 6f) * 0.04f;                         // footfalls
                 break;
             }
@@ -2946,7 +3232,8 @@ public class RE4Parkour : MonoBehaviour
                 break;
             }
             case Move.WallRunning:
-                roll = 13f * wallSide * Mathf.SmoothStep(0f, 1f, (Time.time - wallRunStart) / 0.25f);
+                // Leaning off the wall, whichever way you're looking
+                roll = 13f * Mathf.Clamp(Vector3.Dot(-wallNormal, transform.right) * 1.3f, -1f, 1f) * Mathf.SmoothStep(0f, 1f, (Time.time - wallRunStart) / 0.25f);
                 break;
             case Move.Hanging:
                 if (hopping)
@@ -3054,13 +3341,33 @@ public class RE4Parkour : MonoBehaviour
             GUI.color = Color.white;
         }
 
+        // Where Space takes you from the wall: a pale blue diamond
+        if (leapMarked)
+        {
+            Vector3 sp = player.Cam.WorldToScreenPoint(leapMark);
+            if (sp.z > 0f)
+            {
+                var at = new Vector2(sp.x, Screen.height - sp.y);
+                Matrix4x4 old = GUI.matrix;
+                GUIUtility.RotateAroundPivot(45f, at);
+                GUI.color = new Color(0.55f, 0.85f, 1f, 0.9f);
+                const float r = 8f, t = 2f;
+                GUI.DrawTexture(new Rect(at.x - r, at.y - r, 2f * r, t), Texture2D.whiteTexture);
+                GUI.DrawTexture(new Rect(at.x - r, at.y + r - t, 2f * r, t), Texture2D.whiteTexture);
+                GUI.DrawTexture(new Rect(at.x - r, at.y - r, t, 2f * r), Texture2D.whiteTexture);
+                GUI.DrawTexture(new Rect(at.x + r - t, at.y - r, t, 2f * r), Texture2D.whiteTexture);
+                GUI.matrix = old;
+                GUI.color = Color.white;
+            }
+        }
+
         if (State == Move.Hanging && player.InputLocked)
         {
             if (hintStyle == null)
                 hintStyle = new GUIStyle(GUI.skin.label) { fontSize = 14, alignment = TextAnchor.MiddleCenter };
             GUI.color = new Color(1f, 1f, 1f, 0.75f);
             GUI.Label(new Rect(cx - 400f, Screen.height - 110f, 800f, 24f),
-                      "W/S climb   A/D shimmy   Space leap (look away to jump off)   Shift+Space wall run up   Crouch let go", hintStyle);
+                      "W/S climb   A/D shimmy   Space jump where you look   Shift+Space wall run up   Crouch let go", hintStyle);
             GUI.color = Color.white;
         }
 
@@ -3087,7 +3394,8 @@ public class RE4Parkour : MonoBehaviour
         State = Move.None;
         WallSliding = false;
         hopping = false;
-        launching = false;
+        launching = leaping = leapMarked = false;
+        leapUntil = offWallAt = -10f;
         hookAttached = false;
         if (rope) rope.enabled = false;
         if (hookHead) hookHead.gameObject.SetActive(false);

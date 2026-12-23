@@ -62,7 +62,8 @@ public class RE4Player : MonoBehaviour
     public Transform CamPivot { get; private set; }
     public bool IsAiming { get; private set; }
     public bool IsSprinting { get; private set; }
-    public bool IsQuickTurning => qtLeft > 0f;
+    /// <summary>True through the turn's last frame too (the movement keys are ignored on all of them).</summary>
+    public bool IsQuickTurning { get; private set; }
     public bool IsCrouching { get; private set; }
     public bool IsDodging => Time.time < dodgeUntil;
     /// <summary>Crouched or mid-dodge: grab/dodgeable attacks miss.</summary>
@@ -250,6 +251,7 @@ public class RE4Player : MonoBehaviour
         IsAiming = InputLocked && GameInput.Aim && !BuildMode && !NoAimWeapon && qtLeft <= 0f && !AimBlocked && !ActionLocked && !IsDashing && !parkourBusy;
         IsSprinting = !IsAiming && !AimBlocked && !IsCrouching && qtLeft <= 0f && GameInput.Sprint && move.y > 0.1f;
 
+        IsQuickTurning = qtLeft > 0f;
         if (qtLeft > 0f)
         {
             float step = Mathf.Min(dt, qtLeft);
