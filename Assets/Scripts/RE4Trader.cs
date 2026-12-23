@@ -1,9 +1,9 @@
 using UnityEngine;
 
 /// <summary>
-/// The trader: a hooded man with a pack and a blue-flamed lantern who buys anything in your case.
+/// The trader: a hooded man with a pack and a blue-flamed lantern who sells weapons, ammo and first aid and buys anything in your case.
 /// Every <see cref="interval"/> seconds of play he turns up in another area of the city, picked at random, and stays
-/// there until he moves on to the next. A marker shows where he is; press Interact (G) next to him to sell
+/// there until he moves on to the next. A marker shows where he is; press Interact (G) next to him to trade
 /// (the case screen does the rest, see <see cref="RE4Inventory"/>). Shots and zombies leave him alone.
 /// </summary>
 public class RE4Trader : MonoBehaviour

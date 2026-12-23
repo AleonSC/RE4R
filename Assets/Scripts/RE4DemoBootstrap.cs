@@ -20,7 +20,7 @@ public static class RE4DemoBootstrap
         RE4CityBlock.Build();   // the whole play area, walled in
         SpawnPlayer();
         new GameObject("ZombieSpawner").AddComponent<RE4ZombieSpawner>(); // endless horde
-        new GameObject("Trader").AddComponent<RE4Trader>();               // buys whatever you bring him
+        new GameObject("Trader").AddComponent<RE4Trader>();               // buys and sells
     }
 
     static void BuildWorld()

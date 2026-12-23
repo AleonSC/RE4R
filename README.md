@@ -27,7 +27,7 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 | Left Alt | Dash (RE3R-style) |
 | T | Flashlight on / off |
 | Tab / I | Open the case (inventory) |
-| G | Take a weapon from a weapon case / sell to the trader |
+| G | Take a weapon from a weapon case / trade with the trader |
 | Esc | Pause menu (rebind keys, mouse sensitivity, invert Y) |
 | Click | Recapture mouse (e.g. after alt-tab) |
 
@@ -43,8 +43,10 @@ Defaults listed; every key except Esc can be rebound.
 ## Trader & money
 - **Coins**: every enemy drops some; walk over them. Zombies 50–150 ptas, sprinters 100–200, fliers 150–300. The total is top right, under the wave.
 - **Trader**: a hooded man with a blue lantern. Every 5 minutes of play he turns up in another random area (streets, plaza, market hall, service yard, construction site, back alleys), at least 20 m from you, and stays until he moves on. A **TRADER** marker shows the way. Shots and zombies leave him alone.
-- **G** next to him opens the case to sell from (game pauses): click an item, then **Sell all** or **Sell one**. He buys everything in the case; weapons ask twice, because each exists only once. The knife isn't in the case, so it can't be sold.
-- Code: `RE4Trader` (areas, `interval`, marker), `RE4TraderBody` (looks), prices in `RE4Inventory` (`WeaponPrice`, `AmmoPrice`), coins in `RE4AmmoBox` (`MoneyFor`).
+- **G** next to him opens the trade screen (game pauses), with two tabs. Pick something, then one or a whole stack.
+  - **Buy**: every weapon you don't carry (7,000–20,000 ptas), ammo for those you do, grenades, and first aid (600 ptas, heals 50 on the spot). He asks twice what he pays and never runs out. It has to fit in the case; if it doesn't, he offers to sort it. Weapons lying in the city stay there.
+  - **Sell**: everything in the case. Weapons ask twice. The knife isn't in the case, so it can't be sold.
+- Code: `RE4Trader` (areas, `interval`, marker), `RE4TraderBody` (looks), wares and prices in `RE4Inventory` (`Restock`, `WeaponPrice`, `AmmoPrice`, `Asks`), coins in `RE4AmmoBox` (`MoneyFor`).
 
 ## Pause menu & keybinds
 - **Esc** pauses (time and audio freeze) and frees the mouse; the game also pauses when the window loses focus.
