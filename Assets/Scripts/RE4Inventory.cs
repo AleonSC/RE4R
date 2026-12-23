@@ -13,6 +13,8 @@ using UnityEngine;
 /// R or right-click turns it, drop a stack on a stack of the same ammo to merge. Weapons dropped on the
 /// ground go in a <see cref="RE4WeaponCase"/>. G at a weapon case takes the weapon; if it doesn't fit,
 /// the case opens with the weapon waiting beside it.
+///
+/// It holds the player's money too. G at the <see cref="RE4Trader"/> opens the case to sell from: click an item, Sell.
 /// </summary>
 public class RE4Inventory : MonoBehaviour
 {
@@ -38,7 +40,12 @@ public class RE4Inventory : MonoBehaviour
     RE4Gun[] guns;
     RE4WeaponSwitcher switcher;
     RE4Player player;
-    bool open, ready;
+    bool open, ready, trading, atTrader;
+
+    /// <summary>What the player has to spend (coins off dead enemies, things sold to the trader).</summary>
+    public int Money { get; private set; }
+    int earned;                       // shown beside the total for a moment
+    float earnedUntil;
 
     // Case screen state
     Item selected, held, pending;     // held: lifted to move; pending: weapon waiting beside the case
@@ -46,13 +53,14 @@ public class RE4Inventory : MonoBehaviour
     bool fromRot, dragging;
     int dragCellX, dragCellY;
     RE4WeaponCase pendingCase, prompt;
-    Sfx.Bank moveSfx, takeSfx;
+    Item confirm;                     // weapon whose Sell button has been pressed once
+    Sfx.Bank moveSfx, takeSfx, coinSfx;
 
     // GUI
     Rect gridRect, pendingRect;
     float cell;
     static Texture2D white;
-    GUIStyle titleStyle, nameStyle, countStyle, infoStyle, promptStyle, buttonStyle, hintStyle;
+    GUIStyle titleStyle, moneyStyle, nameStyle, countStyle, infoStyle, promptStyle, buttonStyle, hintStyle;
 
     // ------------------------------------------------------------------ item table
 
@@ -99,6 +107,46 @@ public class RE4Inventory : MonoBehaviour
             default: return 3; // grenades
         }
     }
+
+    /// <summary>What the trader pays for a weapon.</summary>
+    static int WeaponPrice(RE4Gun.Kind k)
+    {
+        switch (k)
+        {
+            case RE4Gun.Kind.Pistol: return 2000;
+            case RE4Gun.Kind.BoltThrower: return 3500;
+            case RE4Gun.Kind.TMP: return 4000;
+            case RE4Gun.Kind.Shotgun: return 4000;
+            case RE4Gun.Kind.Sniper: return 5000;
+            case RE4Gun.Kind.Rifle: return 6000;
+            case RE4Gun.Kind.Magnum: return 8000;
+            case RE4Gun.Kind.RocketLauncher: return 10000;
+            default: return 0; // throwables are never weapons in the case
+        }
+    }
+
+    /// <summary>What he pays for one round, bolt or grenade.</summary>
+    static int AmmoPrice(RE4Gun.Kind k, bool mines)
+    {
+        if (mines) return 150;
+        switch (k)
+        {
+            case RE4Gun.Kind.TMP: return 5;
+            case RE4Gun.Kind.Pistol: return 10;
+            case RE4Gun.Kind.Shotgun: return 40;
+            case RE4Gun.Kind.Rifle: return 50;
+            case RE4Gun.Kind.BoltThrower: return 50;
+            case RE4Gun.Kind.Sniper: return 80;
+            case RE4Gun.Kind.Magnum: return 120;
+            case RE4Gun.Kind.RocketLauncher: return 1500;
+            case RE4Gun.Kind.FlashGrenade: return 250;
+            default: return 300; // hand and incendiary grenades
+        }
+    }
+
+    static int PriceOf(Item it) => it.weapon ? WeaponPrice(it.gun.kind) : AmmoPrice(it.gun.kind, it.mines);
+
+    static string Cash(int n) => n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " ptas";
 
     static string NameOf(Item it)
     {
@@ -157,6 +205,7 @@ public class RE4Inventory : MonoBehaviour
         switcher = GetComponent<RE4WeaponSwitcher>();
         moveSfx = Sfx.Holster();
         takeSfx = Sfx.PickupSound(Sfx.Pickup.Rifle);
+        coinSfx = Sfx.PickupSound(Sfx.Pickup.Money);
         ready = true;
         SyncAll();
     }
@@ -166,10 +215,14 @@ public class RE4Inventory : MonoBehaviour
         if (!ready || !player) return;
         if (open) { UpdateOpen(); return; }
         prompt = null;
+        atTrader = false;
         if (RE4PauseMenu.IsPaused || RE4MapEditor.WantsCursor) return;
-        prompt = RE4WeaponCase.Nearest(player.transform.position, player.Cam.transform.forward);
+        atTrader = RE4Trader.InReach(player.transform.position, player.Cam.transform.forward);
+        if (!atTrader) prompt = RE4WeaponCase.Nearest(player.transform.position, player.Cam.transform.forward);
         if (GameInput.InventoryPressed) Open();
-        else if (prompt && player.InputLocked && GameInput.InteractPressed) Take(prompt);
+        else if (!player.InputLocked || !GameInput.InteractPressed) return;
+        else if (atTrader) Open(trade: true);
+        else if (prompt) Take(prompt);
     }
 
     void LateUpdate()
@@ -179,9 +232,11 @@ public class RE4Inventory : MonoBehaviour
         else SyncAll();
     }
 
-    void Open()
+    void Open(bool trade = false)
     {
         open = true;
+        trading = trade;
+        confirm = null;
         selected = held = null;
         dragging = false;
         Time.timeScale = 0f;
@@ -204,7 +259,7 @@ public class RE4Inventory : MonoBehaviour
 
     void UpdateOpen()
     {
-        if (GameInput.InventoryPressed) { Close(); return; }
+        if (GameInput.InventoryPressed || (trading && GameInput.InteractPressed)) { Close(); return; }
         if (GameInput.EscapePressed)
         {
             if (held != null) CancelHeld(); // Esc puts back what you're holding first
@@ -511,6 +566,33 @@ public class RE4Inventory : MonoBehaviour
         Sfx.Play2D(moveSfx.Next(), 0.6f);
     }
 
+    /// <summary>Money in, from a pickup or a sale.</summary>
+    public static void Earn(int amount)
+    {
+        var inv = Instance;
+        if (!inv) return;
+        inv.Money += amount;
+        inv.earned = (Time.unscaledTime < inv.earnedUntil ? inv.earned : 0) + amount; // a few in a row add up
+        inv.earnedUntil = Time.unscaledTime + 2f;
+    }
+
+    /// <summary>To the trader: a weapon, or n of a stack.</summary>
+    void Sell(Item it, int n)
+    {
+        var g = it.gun;
+        if (it.weapon) { n = 1; g.owned = false; }
+        else
+        {
+            n = Mathf.Min(n, it.count);
+            it.count -= n;
+            g.SetCaseCount(it.mines, g.CaseCount(it.mines) - n);
+        }
+        if (it.weapon || it.count == 0) Remove(it);
+        confirm = null;
+        Earn(PriceOf(it) * n);
+        Sfx.Play2D(coinSfx.Next());
+    }
+
     void DropToGround(RE4Gun g, bool weapon, bool mines, int count)
     {
         if (!player) return;
@@ -573,6 +655,7 @@ public class RE4Inventory : MonoBehaviour
         if (!white) { white = new Texture2D(1, 1); white.SetPixel(0, 0, Color.white); white.Apply(); }
         titleStyle = new GUIStyle(GUI.skin.label) { fontSize = 26, fontStyle = FontStyle.Bold };
         titleStyle.normal.textColor = new Color(0.9f, 0.82f, 0.6f);
+        moneyStyle = new GUIStyle(titleStyle) { alignment = TextAnchor.UpperRight };
         nameStyle = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, wordWrap = true, alignment = TextAnchor.UpperLeft };
         nameStyle.normal.textColor = new Color(1f, 1f, 1f, 0.9f);
         countStyle = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, alignment = TextAnchor.LowerRight };
@@ -605,7 +688,7 @@ public class RE4Inventory : MonoBehaviour
     {
         if (!ready) return;
         InitStyles();
-        if (!open) { DrawPrompt(); return; }
+        if (!open) { DrawMoney(); DrawPrompt(); return; }
         GUI.depth = -90; // over the HUD, under the pause menu
 
         cell = Mathf.Clamp(Mathf.Floor(Screen.height * 0.075f), 34f, 72f);
@@ -616,7 +699,8 @@ public class RE4Inventory : MonoBehaviour
         float px = ox + gridW + gap;
 
         Fill(new Rect(0, 0, Screen.width, Screen.height), new Color(0f, 0f, 0f, 0.78f));
-        GUI.Label(new Rect(ox, oy - 46f, gridW, 36f), "CASE", titleStyle);
+        GUI.Label(new Rect(ox, oy - 46f, gridW, 36f), trading ? "SELL TO THE TRADER" : "CASE", titleStyle);
+        GUI.Label(new Rect(ox, oy - 46f, gridW, 36f), Cash(Money), moneyStyle);
 
         // Pending weapon slot (beside the panel's top)
         pendingRect = Rect.zero;
@@ -644,7 +728,8 @@ public class RE4Inventory : MonoBehaviour
             DrawItem(pending, pendingRect, pendingRect.width / pending.W, selected == pending ? 1f : 0f);
             py = pendingRect.yMax + 14f;
         }
-        DrawPanel(px, py, panelW);
+        if (trading) DrawTrade(px, py, panelW);
+        else DrawPanel(px, py, panelW);
 
         // The held item follows the mouse, snapped to the grid with a green/red footprint
         if (held != null)
@@ -670,7 +755,7 @@ public class RE4Inventory : MonoBehaviour
             GUI.color = Color.white;
         }
 
-        GUI.Label(new Rect(ox, oy + gridH + 12f, gridW, 40f),
+        GUI.Label(new Rect(ox, oy + gridH + 12f, gridW, 40f), trading ? "Click an item, then Sell  ·  Tab / Esc closes" :
             "Click an item to pick it up, click to put it down (or drag)  ·  R / right-click turns it  ·  " +
             "drop ammo on the same ammo to merge  ·  Tab / Esc closes", hintStyle);
     }
@@ -689,6 +774,14 @@ public class RE4Inventory : MonoBehaviour
         }
         if (e.button != 0) return;
 
+        if (trading) // things stay where they are: a click only picks what to sell
+        {
+            if (e.type != EventType.MouseDown || !inGrid) return;
+            selected = ItemAt(cx, cy);
+            confirm = null;
+            e.Use();
+            return;
+        }
         if (e.type == EventType.MouseUp)
         {
             // Drag and drop: let go somewhere else than where it was picked up
@@ -803,6 +896,47 @@ public class RE4Inventory : MonoBehaviour
         GUI.Label(new Rect(px, btnY + 10f, w, 40f), $"KNIFE – on your belt  [{KeyBindings.Label(GameAction.Weapon4)}]", infoStyle);
     }
 
+    /// <summary>The panel at the trader's: what the picked item fetches, and the buttons that sell it.</summary>
+    void DrawTrade(float px, float py, float w)
+    {
+        var it = selected;
+        btnX = px; btnY = py + 130f; btnW = w;
+        if (it == null) GUI.Label(new Rect(px, py, w, 60f), items.Count > 0 ? "Pick something to sell." : "Nothing left to sell.", infoStyle);
+        else
+        {
+            int price = PriceOf(it);
+            GUI.Label(new Rect(px, py, w, 26f), NameOf(it), titleStyle);
+            GUI.Label(new Rect(px, py + 34f, w, 60f), InfoOf(it), infoStyle);
+            GUI.Label(new Rect(px, py + 96f, w, 26f), it.weapon ? $"He pays {Cash(price)}." : $"He pays {Cash(price)} each.", infoStyle);
+            if (it.weapon)
+            {
+                // Each weapon exists once, so ask again
+                if (confirm != it) { if (Btn($"Sell for {Cash(price)}")) confirm = it; }
+                else if (Btn("Sure? You won't get it back")) Sell(it, 1);
+            }
+            else
+            {
+                if (Btn(it.count > 1 ? $"Sell all {it.count} for {Cash(price * it.count)}" : $"Sell for {Cash(price)}")) Sell(it, it.count);
+                else if (it.count > 1 && Btn($"Sell one for {Cash(price)}")) Sell(it, 1);
+            }
+        }
+        if (Btn($"Done  [{KeyBindings.Label(GameAction.Inventory)}]")) Close();
+    }
+
+    /// <summary>Top right, under the wave counter: the total, and what just came in.</summary>
+    void DrawMoney()
+    {
+        if (RE4PauseMenu.IsPaused || !player || player.BuildMode) return;
+        float s = RE4Hud.Scale, right = Screen.width - 44f * s, y = 34f * s + 60f * s;
+        string total = Cash(Money);
+        RE4Hud.Text(new Rect(right - 300f * s, y, 300f * s, 26f * s), total, 19f, RE4Hud.Amber, TextAnchor.UpperRight, true);
+        float left = earnedUntil - Time.unscaledTime;
+        if (left <= 0f) return;
+        var c = RE4Hud.Good;
+        c.a = Mathf.Clamp01(left * 2f);
+        RE4Hud.Text(new Rect(right - 300f * s, y + 26f * s, 300f * s, 22f * s), "+" + Cash(earned), 15f, c, TextAnchor.UpperRight);
+    }
+
     float btnX, btnY, btnW;
 
     bool Btn(string label)
@@ -814,9 +948,10 @@ public class RE4Inventory : MonoBehaviour
 
     void DrawPrompt()
     {
-        if (!prompt || !player || !player.InputLocked || player.BuildMode || RE4PauseMenu.IsPaused) return;
-        var g = GunOf(prompt.kind);
-        string text = $"[{KeyBindings.Label(GameAction.Interact)}]  Take {(g ? g.displayName : prompt.kind.ToString())}";
+        if ((!prompt && !atTrader) || !player || !player.InputLocked || player.BuildMode || RE4PauseMenu.IsPaused) return;
+        var g = prompt ? GunOf(prompt.kind) : null;
+        string text = $"[{KeyBindings.Label(GameAction.Interact)}]  " +
+                      (atTrader ? "Sell to the trader" : $"Take {(g ? g.displayName : prompt.kind.ToString())}");
         var r = new Rect(0f, Screen.height * 0.62f, Screen.width, 30f);
         promptStyle.normal.textColor = new Color(0f, 0f, 0f, 0.8f);
         GUI.Label(new Rect(r.x + 2f, r.y + 2f, r.width, r.height), text, promptStyle);

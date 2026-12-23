@@ -2,7 +2,7 @@ using UnityEngine;
 
 /// <summary>
 /// Press Play in any scene that has no RE4Player and this builds the demo:
-/// the walled-in city block, the player, and the endless zombie spawner.
+/// the walled-in city block, the player, the endless zombie spawner and the trader.
 /// </summary>
 public static class RE4DemoBootstrap
 {
@@ -20,6 +20,7 @@ public static class RE4DemoBootstrap
         RE4CityBlock.Build();   // the whole play area, walled in
         SpawnPlayer();
         new GameObject("ZombieSpawner").AddComponent<RE4ZombieSpawner>(); // endless horde
+        new GameObject("Trader").AddComponent<RE4Trader>();               // buys whatever you bring him
     }
 
     static void BuildWorld()

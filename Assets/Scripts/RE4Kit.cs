@@ -29,8 +29,8 @@ public static class RE4Kit
         if (!batches.TryGetValue(key, out cur)) batches[key] = cur = new Batch();
     }
 
-    /// <summary>Make the meshes. Call once everything is built.</summary>
-    public static void Finish()
+    /// <summary>Make the meshes. Call once everything is built. Returns the object they hang from.</summary>
+    public static Transform Finish()
     {
         var root = new GameObject("Scenery").transform;
         foreach (var kv in batches)
@@ -55,6 +55,7 @@ public static class RE4Kit
         batches.Clear();
         read.Clear();
         cur = null;
+        return root;
     }
 
     // ------------------------------------------------------------------ Colliders

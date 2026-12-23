@@ -158,7 +158,7 @@ public static class RE4Hud
             (L(GameAction.Crouch), "crouch · dodge · slide when sprinting"), ("hold " + L(GameAction.Crouch), "in the air: land sliding"), ("hold " + L(GameAction.Grapple), "grappling hook"), (L(GameAction.Dash), "dash · twice: turn round"),
             ("", ""),
             (L(GameAction.Aim) + " + " + L(GameAction.Fire), "aim and shoot"), (L(GameAction.Reload), "reload"), (L(GameAction.Weapon4), "knife"), (L(GameAction.Guard), "guard · parry"),
-            (L(GameAction.Melee), "kick"), ("wheel", "change weapon"), (L(GameAction.Inventory), "case"), (L(GameAction.Interact), "take"),
+            (L(GameAction.Melee), "kick"), ("wheel", "change weapon"), (L(GameAction.Inventory), "case"), (L(GameAction.Interact), "take · trade"),
             ("", ""),
             ("Esc", "pause, all keys"), ("F1", open ? "close" : "show this again"),
         };

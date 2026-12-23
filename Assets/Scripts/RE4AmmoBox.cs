@@ -1,9 +1,9 @@
 using UnityEngine;
 
 /// <summary>
-/// Enemies sometimes drop a box of ammo for a random gun the player carries, and sometimes a first-aid kit.
-/// Walk over a box to pick it up. Ammo boxes are colour-coded by gun; first-aid kits are white with a red cross
-/// (left on the ground while you're at full health). Drops vanish after a while.
+/// Every enemy drops a few coins, sometimes a box of ammo for a random gun the player carries, and sometimes a
+/// first-aid kit. Walk over a drop to pick it up. Ammo boxes are colour-coded by gun; first-aid kits are white with a
+/// red cross (left on the ground while you're at full health). Drops vanish after a while.
 /// Self-installing: hooks RE4Target.AnyDied on load, nothing to add to the scene.
 /// </summary>
 public class RE4AmmoBox : MonoBehaviour
@@ -15,7 +15,7 @@ public class RE4AmmoBox : MonoBehaviour
     const float Lifetime = 60f, PickupRadius = 1.3f, BlinkTime = 8f;
 
     RE4Gun.Kind kind;
-    bool isHealth;
+    bool isHealth, isMoney;
     int amount;
     Transform visual;
     float born, groundY;
@@ -47,6 +47,7 @@ public class RE4AmmoBox : MonoBehaviour
     static void OnEnemyDied(RE4Target t)
     {
         if (!t || !FindPlayerGuns()) return;
+        if (RE4Inventory.Instance) SpawnMoney(t.transform.position, MoneyFor(t));
         if (Random.value < DropChance)
         {
             var gun = PickGun();
@@ -57,6 +58,10 @@ public class RE4AmmoBox : MonoBehaviour
         if (Random.value < GrenadeDropChance && PickGrenadeKind(out var gk))
             SpawnGrenades(t.transform.position, Random.value < 0.25f ? 2 : 1, gk);
     }
+
+    /// <summary>What an enemy has on it, in tens: the harder it is to kill, the more.</summary>
+    static int MoneyFor(RE4Target t) =>
+        10 * (t.flier ? Random.Range(15, 31) : t.sprinter ? Random.Range(10, 21) : Random.Range(5, 16));
 
     /// <summary>Which loose grenades drop, among the kinds the player carries: frag 2 : flash 1 : incendiary 1.</summary>
     static bool PickGrenadeKind(out RE4Gun.Kind kind)
@@ -147,7 +152,7 @@ public class RE4AmmoBox : MonoBehaviour
     }
 
     /// <summary>Box on the ground below `at` (fliers die in the air), with its spinning visual root.</summary>
-    static RE4AmmoBox MakeBox(Vector3 at, string name, Color glow)
+    static RE4AmmoBox MakeBox(Vector3 at, string name, Color? glow)
     {
         float y = at.y;
         if (Physics.Raycast(at + Vector3.up * 0.5f, Vector3.down, out var hit, 50f, ~(1 << 2), QueryTriggerInteraction.Ignore))
@@ -163,11 +168,12 @@ public class RE4AmmoBox : MonoBehaviour
         box.visual.SetParent(go.transform, false);
 
         // Small glow so drops are findable at night.
+        if (glow == null) return box;
         var light = new GameObject("Glow").AddComponent<Light>();
         light.transform.SetParent(go.transform, false);
         light.transform.localPosition = new Vector3(0f, 0.4f, 0f);
         light.type = LightType.Point;
-        light.color = Color.Lerp(glow, Color.white, 0.5f);
+        light.color = Color.Lerp(glow.Value, Color.white, 0.5f);
         light.range = 1.6f;
         light.intensity = 1.2f;
         light.shadows = LightShadows.None;
@@ -193,6 +199,34 @@ public class RE4AmmoBox : MonoBehaviour
             Prims.Make(PrimitiveType.Cube, box.visual, pos, scaleB, redMat, false);
         }
         foreach (Transform c in box.visual) c.gameObject.layer = 2;
+        return box;
+    }
+
+    static Material gold;
+
+    /// <summary>A little heap of coins. They shine by themselves: with one a kill, a light each would be too many.</summary>
+    public static RE4AmmoBox SpawnMoney(Vector3 at, int amount)
+    {
+        if (!gold)
+        {
+            gold = Prims.Lit(new Color(0.95f, 0.72f, 0.25f));
+            RE4Streets.SetGloss(gold, 0.75f);
+            gold.EnableKeyword("_EMISSION");
+            gold.SetColor("_EmissionColor", new Color(0.5f, 0.33f, 0.08f));
+        }
+        var box = MakeBox(at, "Money", null);
+        box.isMoney = true;
+        box.amount = amount;
+        int coins = Mathf.Clamp(amount / 40, 2, 6);
+        for (int i = 0; i < coins; i++)
+        {
+            // A short stack, then the rest leaning against it
+            bool stacked = i < 3;
+            Vector3 p = stacked ? new Vector3(0.008f * i, 0.015f + 0.022f * i, 0f)
+                                : Quaternion.Euler(0f, i * 120f, 0f) * new Vector3(0f, 0.04f, 0.1f);
+            Prims.Make(PrimitiveType.Cylinder, box.visual, p, new Vector3(0.14f, 0.009f, 0.14f), gold, false,
+                       stacked ? Quaternion.identity : Quaternion.Euler(0f, i * 120f, 0f) * Quaternion.Euler(-50f, 0f, 0f)).layer = 2;
+        }
         return box;
     }
 
@@ -255,6 +289,14 @@ public class RE4AmmoBox : MonoBehaviour
 
     void TryPickup()
     {
+        if (isMoney)
+        {
+            RE4Inventory.Earn(amount);
+            PlayPickup(Sfx.Pickup.Money);
+            Destroy(gameObject);
+            return;
+        }
+
         if (isHealth)
         {
             int healed = player ? player.Heal(amount) : 0;
