@@ -179,14 +179,10 @@ public class RE4Target : MonoBehaviour
     public bool LastHitKnockdown { get; private set; }
     /// <summary>Launch velocity of the kick or blast that landed last (zero if the last hit was something else).</summary>
     public Vector3 LastDropKick { get; private set; }
-    /// <summary>The last drop kick was a slide tackle: legs swept out (at the slide's speed), it topples over head first.</summary>
+    /// <summary>The last drop kick was a slide tackle: legs swept out, it topples over head first.</summary>
     public bool LastHitSweep { get; private set; }
     /// <summary>Kicked or blown off its feet: the body is a live physics ragdoll until ZombieBody stands it back up (EndRagdoll).</summary>
     public bool Ragdolled { get; private set; }
-    /// <summary>Standing, kneeling or all but back up from a knockdown: there are legs under it to take out.</summary>
-    public bool OnItsFeet => IsAlive && !Ragdolled && !IsFlying && !Crawling
-                             && (state != State.Knockdown || stateUntil - Time.time < RiseTime);
-    const float RiseTime = 0.9f; // the end of a knockdown, from crouching to standing (ZombieBody.FallPose)
     /// <summary>Raised when a kick or blast sends it flying as a ragdoll (alive), with the launch velocity.</summary>
     public event System.Action<Vector3> Ragdolling;
 
