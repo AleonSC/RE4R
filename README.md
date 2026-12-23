@@ -27,7 +27,7 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 | Left Alt | Dash (RE3R-style) |
 | T | Flashlight on / off |
 | Tab / I | Open the case (inventory) |
-| G | Take a weapon from a weapon case |
+| G | Take a weapon from a weapon case / trade with the trader |
 | Esc | Pause menu (rebind keys, mouse sensitivity, invert Y) |
 | Click | Recapture mouse (e.g. after alt-tab) |
 
@@ -39,6 +39,14 @@ Defaults listed; every key except Esc can be rebound.
 - **Tab / I** opens the case (game pauses): 10 x 7 grid, items take fixed blocks (handgun 3x2, shotgun 6x2, rifles 7x2, bolt thrower 4x3, rocket launcher 8x2, ammo 1x1 / 1x2). Click to pick up and put down (or drag), R / right-click turns, drop ammo on the same ammo to merge, **Equip**, **Drop on the ground**, **Auto-sort** (biggest first).
 - Only weapons in the case can be equipped; pickups only take what fits ("No room in the case"). Dropped weapons go back in a weapon case at your feet. The knife stays on the belt; medkits heal on pickup as before.
 - Code: `RE4Inventory` (grid, UI, follows each gun's ammo), `RE4WeaponCase`, loadout + placements in `RE4DemoBootstrap`.
+
+## Trader & money
+- **Coins**: every enemy drops some; walk over them. Zombies 50–150 ptas, sprinters 100–200, fliers 150–300. The total is top right, under the wave.
+- **Trader**: a hooded man with a blue lantern. Every 5 minutes of play he turns up in another random area (streets, plaza, market hall, service yard, construction site, back alleys), at least 20 m from you, and stays until he moves on. A **TRADER** marker shows the way. Shots and zombies leave him alone.
+- **G** next to him opens the trade screen (game pauses), with two tabs. Pick something, then one or a whole stack.
+  - **Buy**: every weapon you don't carry (7,000–20,000 ptas), ammo for those you do, grenades, and first aid (600 ptas, heals 50 on the spot). He asks twice what he pays and never runs out. It has to fit in the case; if it doesn't, he offers to sort it. Weapons lying in the city stay there.
+  - **Sell**: everything in the case. Weapons ask twice. The knife isn't in the case, so it can't be sold.
+- Code: `RE4Trader` (areas, `interval`, marker), `RE4TraderBody` (looks), wares and prices in `RE4Inventory` (`Restock`, `WeaponPrice`, `AmmoPrice`, `Asks`), coins in `RE4AmmoBox` (`MoneyFor`).
 
 ## Pause menu & keybinds
 - **Esc** pauses (time and audio freeze) and frees the mouse; the game also pauses when the window loses focus.
@@ -177,6 +185,7 @@ Defaults listed; every key except Esc can be rebound.
 - Spawned bodies disappear 6 s after death and are pooled for reuse; corpses count toward the max, so the scene never holds more bodies than the slider allows. The hand-placed zombies still respawn where they started.
 - Top-right shows wave, zombies alive / max, and kills. All numbers are tunable on the spawner.
 - **Ammo drops**: any enemy has a 40% chance to drop an ammo box for a random gun you carry (colour-coded: brass pistol, red shotgun, green sniper, blue TMP, grey bolts, olive rocket — rockets are 5× rarer than the rest). Walk over it to pick it up; it blinks then vanishes after 60 s. Code: `RE4AmmoBox` (hooks `RE4Target.AnyDied`).
+- **Coins**: every enemy drops some, see [Trader & money](#trader--money).
 - **Health drops**: separately, a 20% chance of a first-aid kit (white, red cross) that heals 20–35 HP. It stays on the ground while you're at full health.
 - **Grenade drops**: separately, a 12% chance of 1 hand grenade (25% of the time 2), lying on the ground as the real grenade model.
 

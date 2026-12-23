@@ -1684,13 +1684,13 @@ public static class Sfx
 
     // ------------------------------------------------------------------ pickups
 
-    public enum Pickup { Rounds, Shells, Rifle, Bolts, Rocket, Medkit, OneBolt, Grenade }
+    public enum Pickup { Rounds, Shells, Rifle, Bolts, Rocket, Medkit, OneBolt, Grenade, Money }
 
     /// <summary>
     /// Picking something up off the ground, by what it is: a box of handgun rounds rattling as it's stuffed in
     /// a pouch, shotgun shells (duller plastic), a few heavy rifle cartridges, a bundle of bolts knocking
     /// together, a rocket swung onto the back with its strap buckle, a first-aid kit (case latches, a wrapper
-    /// torn open), or a single bolt slid back into the quiver.
+    /// torn open), a handful of coins, or a single bolt slid back into the quiver.
     /// </summary>
     public static Bank PickupSound(Pickup kind) => new Bank(2, v =>
     {
@@ -1744,6 +1744,12 @@ public static class Sfx
                 for (int i = 0; i < 4; i++) Click(d, r, Range(r, 0.05f, 0.2f), Range(r, 3200f, 4200f), 0.12f); // spoon and pin ring jingle
                 Sweep(d, r, 0.22f, 0.15f, 800f, 1600f, 1f, 0.25f);                // onto the vest
                 Clack(d, r, 0.38f, 1900f, 0.4f);                                   // clipped on
+                break;
+            case Pickup.Money:
+                for (int i = 0; i < 9; i++)                                        // coins landing on coins
+                    Metal(d, r, Range(r, 0f, 0.2f), Range(r, 3000f, 5200f), Range(r, 16f, 30f), Range(r, 0.08f, 0.2f), 3);
+                Sweep(d, r, 0.2f, 0.12f, 900f, 1800f, 1f, 0.2f);                  // into the purse
+                Metal(d, r, 0.3f, Range(r, 2600f, 3000f), 26f, 0.1f, 3);
                 break;
             default: // one bolt back in the quiver
                 Sweep(d, r, 0f, 0.14f, 2200f, 4000f, 2.5f, 0.35f);

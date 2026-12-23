@@ -882,11 +882,11 @@ public class RE4Target : MonoBehaviour
         }
     }
 
-    /// <summary>Sum of pushes away from nearby enemies: each (0.9 m - distance) along the direction away.</summary>
+    /// <summary>Sum of pushes away from nearby enemies (and the trader): each (0.9 m - distance) along the direction away.</summary>
     Vector3 Separation(Vector3 p)
     {
         BuildGrid();
-        Vector3 push = Vector3.zero;
+        Vector3 push = RE4Trader.KeepOff(p);
         int cx = Mathf.FloorToInt(p.x), cz = Mathf.FloorToInt(p.z);
         for (int dx = -1; dx <= 1; dx++)
             for (int dz = -1; dz <= 1; dz++)
