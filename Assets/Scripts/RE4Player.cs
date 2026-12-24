@@ -159,6 +159,7 @@ public class RE4Player : MonoBehaviour
             Cam.nearClipPlane = 0.02f;
             go.AddComponent<AudioListener>();
         }
+        RE4Kit.LeaveOutFarDetail(Cam);
         camBase = Cam.transform.localPosition;
         Cam.fieldOfView = hipFov;
 

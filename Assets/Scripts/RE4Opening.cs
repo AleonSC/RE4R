@@ -60,6 +60,16 @@ public sealed class RE4Opening
         return o;
     }
 
+    /// <summary>Everything added since there were <paramref name="from"/> of them is turned and set down elsewhere (see RE4CityBlock.Turned).</summary>
+    public static void Move(int from, System.Func<Vector3, Vector3> to, Quaternion turn)
+    {
+        for (int i = from; i < All.Count; i++)
+        {
+            var o = All[i];
+            All[i] = new RE4Opening(to(o.Foot), turn * o.In, o.Width, o.Height, o.Wall, o.Window);
+        }
+    }
+
     public void Board(RE4Barricade b)
     {
         Barricade = b;

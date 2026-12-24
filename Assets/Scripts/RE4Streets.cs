@@ -10,6 +10,10 @@ using UnityEngine;
 public static class RE4Streets
 {
     public static Material Asphalt, Paving, Cobbles, Concrete, Dirt;
+    internal static Material KerbStone => kerb;
+    internal static Material GutterStone => gutter;
+    internal static Material PaintWhite => paintWhite;
+    internal static Material PaintYellow => paintYellow;
     static Material kerb, gutter, patch, paintWhite, paintYellow, iron, grate, lampPost, lampGlow, hydrant, bin;
 
     const float Kerb = 0.25f, KerbH = 0.165f, GutterW = 0.4f;

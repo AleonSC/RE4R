@@ -36,7 +36,8 @@ public static class RE4DemoBootstrap
         // As far as the middle of the boundary walls: anything beyond shows from the air
         float gw = RE4CityBlock.Width + 2f * RE4CityBlock.WallMargin + RE4CityBlock.WallThickness, gd = RE4CityBlock.Depth + 2f * RE4CityBlock.WallMargin + RE4CityBlock.WallThickness;
         groundMat.mainTextureScale = new Vector2(gw, gd) * 0.5f;
-        var ground = Prims.Make(PrimitiveType.Plane, null, Vector3.zero, new Vector3(gw * 0.1f, 1f, gd * 0.1f), groundMat);
+        // (a safety net: the city has its own streets, and below them the canal)
+        var ground = Prims.Make(PrimitiveType.Plane, null, Vector3.down * 6f, new Vector3(gw * 0.1f, 1f, gd * 0.1f), groundMat);
         ground.name = "Ground";
 
         RE4TimeOfDay.Init();   // day or night, from the pause menu setting

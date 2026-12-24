@@ -28,7 +28,8 @@ public static class ZombieNav
     // A barricade on the way counts as 120 m of walking: they'd sooner go right round to any side of the building that's
     // still open, but not up through the house next door and over the roofs.
     const int Barred = 2400;
-    const int ColumnsPerFrame = 2500;
+    const int ColumnsPerFrame = 3500;
+    const int Horizon = 220;               // cells: routes to someone aren't worked out from further off than this, as the crow flies
     const int LinksPerFrame = 40000;
     const int MaxLayers = 8;
     const float StepUp = 0.55f;            // highest step between neighbouring cells (ramps rise ~0.35 per cell)
@@ -149,7 +150,7 @@ public static class ZombieNav
         {
             colStart[c] = nodeYList.Count;
             Vector3 top = Center(c) + Vector3.up * ScanTop;
-            int n = Physics.RaycastNonAlloc(top, Vector3.down, rays, ScanTop + 1f, Mask, QueryTriggerInteraction.Ignore);
+            int n = Physics.RaycastNonAlloc(top, Vector3.down, rays, ScanTop + 4f, Mask, QueryTriggerInteraction.Ignore);
             surf.Clear();
             for (int i = 0; i < n; i++)
                 if (rays[i].normal.y > 0.6f && !Ignored(rays[i].collider) && !rays[i].collider.GetComponent<RE4Slick>()) surf.Add(rays[i].point.y);
@@ -350,7 +351,7 @@ public static class ZombieNav
         public int Version = -1;
         public bool Busy { get; private set; }
         int[] next;
-        int goal, startedAt;
+        int goal, goalX, goalZ, startedAt;
         readonly MinHeap heap = new MinHeap(4096);
 
         public void Reset(int nodes) { Cost = new int[nodes]; next = new int[nodes]; Aim(-1); }
@@ -362,6 +363,8 @@ public static class ZombieNav
             Busy = node >= 0;
             Clear(Busy ? next : Cost);
             if (!Busy) { Target = -1; Version = startedAt; return; }
+            goalX = nodeCol[node] % W;
+            goalZ = nodeCol[node] / W;
             heap.Count = 0;
             next[node] = 0;
             heap.Push(0, node);
@@ -373,6 +376,8 @@ public static class ZombieNav
             {
                 heap.Pop(out int cc, out int i);
                 if (cc > next[i]) continue;
+                int dx = nodeCol[i] % W - goalX, dz = nodeCol[i] / W - goalZ;
+                if (dx * dx + dz * dz > Horizon * Horizon) continue;
                 for (int k = 0; k < 8; k++)
                 {
                     int n = links[i * 8 + k];

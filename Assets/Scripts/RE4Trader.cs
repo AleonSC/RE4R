@@ -28,10 +28,19 @@ public class RE4Trader : MonoBehaviour
         ("in the market hall", 39f, 39f, 42f, 22f),
         ("in the service yard", 83f, 30f, 16f, 28f),
         ("at the construction site", 85f, 59f, 29f, 20f),
-        ("in the north back alley", -20f, -29f, 165f, 4.5f),
-        ("in the east back alley", 149.5f, -20f, 4.5f, 130f),
-        ("in the south back alley", -20f, 114.5f, 165f, 4.5f),
-        ("in the west back alley", -29f, -20f, 4.5f, 130f),
+        ("on the north back street", -20f, -29f, 165f, 4.5f),
+        ("on the east back street", 149.5f, -20f, 4.5f, 130f),
+        ("on the south back street", -20f, 114.5f, 165f, 4.5f),
+        ("on the west back street", -29f, -20f, 4.5f, 130f),
+        ("at Kings Circus", -73f, -73f, 30f, 30f),
+        ("by Harrow Crescent", 38f, -62f, 49f, 30f),
+        ("at Needle Corner", 156f, -62f, 40f, 34f),
+        ("on Lantern Wharf", 173f, -10f, 8f, 116f),
+        ("by the gasworks", 160f, 126f, 48f, 38f),
+        ("on Viaduct Row", 0f, 143f, 130f, 20f),
+        ("in Beacon Park", -84f, 127f, 46f, 34f),
+        ("in the market square", -74f, 27f, 27f, 30f),
+        ("in the Old Lanes", -67f, 74f, 15f, 46f),
     };
 
     RE4Player player;

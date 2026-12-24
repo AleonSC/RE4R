@@ -7,17 +7,17 @@ using UnityEngine;
 public static partial class RE4CityBlock
 {
     /// <summary>Flying is held to this far from the middle of the city, and this high.</summary>
-    public const float SkyRadius = 270f, SkyTop = 230f;
+    public const float SkyRadius = 330f, SkyTop = 230f;
 
     enum Style { Stepped, Slab, Octagon, Twin, Garden }
 
-    /// <summary>North-west corner, footprint, height, look. (Plan coordinates; the walls run from -32 to 157 and -32 to 122.)</summary>
+    /// <summary>North-west corner, footprint, height, look. (Plan coordinates; the walls run from -88 to 213 and -88 to 178.)</summary>
     static readonly (float x, float s, float w, float d, float h, Style style)[] scrapers =
     {
-        (8f, -78f, 20f, 20f, 96f, Style.Stepped), (58f, -66f, 24f, 16f, 66f, Style.Slab), (110f, -92f, 20f, 20f, 128f, Style.Octagon),
-        (176f, -12f, 16f, 24f, 82f, Style.Slab), (192f, 42f, 22f, 22f, 150f, Style.Stepped), (174f, 98f, 20f, 18f, 58f, Style.Garden),
-        (106f, 142f, 18f, 18f, 104f, Style.Octagon), (40f, 146f, 40f, 16f, 88f, Style.Twin), (-6f, 160f, 20f, 18f, 62f, Style.Garden),
-        (-62f, 98f, 18f, 18f, 72f, Style.Slab), (-78f, 38f, 20f, 20f, 118f, Style.Octagon), (-64f, -16f, 18f, 22f, 60f, Style.Garden),
+        (-14f, -134f, 20f, 20f, 96f, Style.Stepped), (52f, -122f, 24f, 16f, 66f, Style.Slab), (126f, -148f, 20f, 20f, 128f, Style.Octagon),
+        (232f, -34f, 16f, 24f, 82f, Style.Slab), (248f, 38f, 22f, 22f, 150f, Style.Stepped), (230f, 116f, 20f, 18f, 58f, Style.Garden),
+        (122f, 198f, 18f, 18f, 104f, Style.Octagon), (36f, 202f, 40f, 16f, 88f, Style.Twin), (-34f, 216f, 20f, 18f, 62f, Style.Garden),
+        (-118f, 118f, 18f, 18f, 72f, Style.Slab), (-134f, 34f, 20f, 20f, 118f, Style.Octagon), (-120f, -40f, 18f, 22f, 60f, Style.Garden),
     };
 
     /// <summary>Where you'd stand on each skyscraper's roof (world space).</summary>

@@ -33,7 +33,7 @@ public static partial class RE4Buildings
         public readonly List<Opening> openings = new List<Opening>();
     }
 
-    static readonly List<Face> faces = new List<Face>();
+    static List<Face> faces = new List<Face>();
     static readonly Style plain = new Style();
 
     /// <summary>
@@ -125,6 +125,64 @@ public static partial class RE4Buildings
             });
         }
         if (style.quoins) Quoins(x, s, w, d, h);
+    }
+
+    /// <summary>
+    /// The walls <paramref name="build"/> puts up are finished on the spot, on their own: for buildings turned to an angle
+    /// (see RE4Kit.Turned), whose walls mustn't be mistaken for anyone else's.
+    /// </summary>
+    internal static void OwnWalls(System.Action build)
+    {
+        var rest = faces;
+        faces = new List<Face>();
+        try { build(); RaiseWalls(); }
+        finally { faces = rest; }
+    }
+
+    /// <summary>
+    /// One wall of a building of any shape: from plan (0, 0) to (len, 0), its outside to the south. Mouldings run its whole
+    /// length and stop dead at the corners, which want a pier over them (<see cref="Pier"/>).
+    /// </summary>
+    internal static void SideWall(float len, float h, Material m, int seed, bool plinth, bool bands, Cornice cornice, float storey = 3f)
+    {
+        var w = new Facing(true, 0f, false);
+        faces.Add(new Face { w = w, a0 = 0f, a1 = len, y0 = 0f, y1 = h, m = m, tile = TileOf(m), style = StyleFor(seed), plinth = plinth });
+        if (bands)
+            for (int k = 1; k < Mathf.CeilToInt(h / storey); k++)
+            {
+                float y = storey * k + 0.25f;
+                if (y + 0.75f >= h - 0.6f) continue;
+                w.Mould(0f, len, 0f, stone, V(0f, y - 0.03f), V(0.03f, y), V(0.06f, y + 0.03f), V(0.06f, y + 0.12f), V(0f, y + 0.15f));
+                w.Hold(0f, len, 0f, 0.06f, y, y + 0.15f, stone);
+            }
+        if (cornice == Cornice.Full)
+        {
+            w.Mould(0f, len, 0f, stone, V(0f, h - 0.86f), V(0.05f, h - 0.83f), V(0.05f, h - 0.78f), V(0f, h - 0.76f));
+            w.Mould(0f, len, 0f, stone, V(0f, h - 0.58f), V(0.07f, h - 0.52f), V(0.21f, h - 0.44f), V(0.25f, h - 0.4f), V(0.25f, h - 0.26f), V(0.21f, h - 0.2f), V(0f, h - 0.2f));
+            w.Mould(0f, len, 0f, stone, V(0f, h - 0.2f), V(0.12f, h - 0.2f), V(0.12f, h), V(0f, h));
+            w.Hold(0f, len, 0f, 0.25f, h - 0.5f, h - 0.2f, stone);
+            w.Hold(0f, len, 0f, 0.12f, h - 0.2f, h, stone);
+            int n = Mathf.RoundToInt(len / 0.8f);
+            for (int k = 0; k <= n; k++)
+            {
+                float a = 0.1f + (len - 0.32f) * k / n;
+                w.Mould(a, a + 0.12f, h - 0.76f, stone, V(0f, 0f), V(0.05f, 0.02f), V(0.18f, 0.24f), V(0.18f, 0.31f), V(0f, 0.31f));
+            }
+        }
+        else if (cornice == Cornice.Thin)
+        {
+            w.Mould(0f, len, 0f, stone, V(0f, h - 0.3f), V(0.05f, h - 0.25f), V(0.1f, h - 0.18f), V(0.1f, h), V(0f, h));
+            w.Hold(0f, len, 0f, 0.1f, h - 0.25f, h, stone);
+        }
+    }
+
+    /// <summary>A round stone pier up the corner of a building, for the mouldings either side to run into.</summary>
+    internal static void Pier(Vector3 foot, float h, bool grand)
+    {
+        if (grand)
+            RE4Kit.Lathe(foot, Vector3.up, stone, 10, false, true, 1.5f, V(0.36f, 0f), V(0.36f, 0.7f), V(0.26f, 0.8f), V(0.24f, h - 0.95f), V(0.34f, h - 0.9f), V(0.34f, h - 0.78f), V(0.24f, h - 0.74f),
+                         V(0.26f, h - 0.6f), V(0.46f, h - 0.42f), V(0.46f, h - 0.2f), V(0.3f, h - 0.18f), V(0.3f, h + 0.62f), V(0.36f, h + 0.66f), V(0.3f, h + 0.8f), V(0f, h + 0.92f));
+        else RE4Kit.Lathe(foot, Vector3.up, stone, 8, false, true, 1.5f, V(0.2f, 0f), V(0.2f, h - 0.3f), V(0.26f, h - 0.2f), V(0.26f, h + 0.02f), V(0f, h + 0.04f));
     }
 
     static Style StyleFor(int seed)
