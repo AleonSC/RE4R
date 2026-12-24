@@ -6,16 +6,16 @@ using UnityEngine;
 /// - Lunge: jump while heading for an edge close in front of you and you leap off it, about 40% further than a sprint jump.
 /// - Climb / mantle: jump at (or hold Space in the air against) a ledge up to ~2.3 m above your feet.
 /// - Vault: sprint + jump at a low, thin obstacle to hop over it without losing speed.
-///   Vault launch: press Space during (or just after) a vault to fling yourself forward. Off a climb / mantle too, but
-///   only with Shift held: tapping Space to get up a wall mustn't throw you off the roof.
+///   Vault launch: press Space during (or just after) a vault to fling yourself forward. Not off a climb or mantle:
+///   tapping Space to get up a wall mustn't throw you off the roof.
 /// - Vertical wall run: jump at a tall wall head-on holding Space + forward to run up it (once per airtime),
 ///   then mantle the top or grab the highest handhold in reach. Shift makes it win over grabbing a low hold.
 ///   Shift + Space while hanging: pull up and run up the wall to the next hold / ledge above.
 ///   Another Space on the way up does nothing, unless you look away (aimed leap) or hold S (kick back off the wall).
 /// - Free climb (Assassin's Creed style): hold Space + forward in the air, or fall pushing forward, against a wall
 ///   with handholds (anything sticking out ~5 cm+: sills, lintels, trim bands, crate lips, wall tops) to grab one.
-///   While hanging: W climbs to the next hold up, or up and across to one beside you (or mantles onto the top), S climbs
-///   down, A/D shimmies along. Space leaps to the hold you're looking at, else further up, or sideways when holding A/D.
+///   While hanging: W climbs to the next hold up (or mantles onto the top), S climbs down, both across to one beside you
+///   if there's none in line, A/D shimmies along. Space leaps to the hold you're looking at, else further up, or sideways when holding A/D.
 ///   Crouch lets go, and you drop until you let go of W or hold Space.
 /// - Aimed leap: on any wall (hanging, running up or along it, sliding down it) look away from it and press Space to
 ///   jump to what you're looking at: a hold or ledge (you catch it by yourself), a wall, a roof, the ground. A marker
@@ -138,7 +138,7 @@ public partial class RE4Parkour : MonoBehaviour
     [Tooltip("W reaches holds up to this far above the current one; Space leaps up to climbLeapReach.")]
     public float climbReachUp = 2f, climbLeapReach = 2.8f;
     public float climbReachDown = 1.8f;
-    [Tooltip("With nothing straight above, W also reaches holds up to this far to either side.")]
+    [Tooltip("With nothing straight above (or below), W (or S) also reaches holds up to this far to either side.")]
     public float climbReachSide = 1.2f;
     public float climbLeapSide = 2f;
     public float shimmySpeed = 1.8f;
@@ -406,7 +406,7 @@ public partial class RE4Parkour : MonoBehaviour
     // Vault launch
     Vector3 launchVel;
     float launchStart, vaultEndedAt = -10f;
-    bool launching, vaultWasClimb;
+    bool launching;
     float lungedAt = -10f;
 
     // Aimed leap
@@ -643,7 +643,7 @@ public partial class RE4Parkour : MonoBehaviour
         }
 
         // Space right after a vault: launch off it, unless there's something to climb right in front (then flow on up it).
-        if (jumpBuffered && now - vaultEndedAt <= vaultLaunchWindow && MayLaunch(vaultWasClimb))
+        if (jumpBuffered && now - vaultEndedAt <= vaultLaunchWindow)
         {
             if (TryClimbOrVault(planarVel, Flat(transform.forward), !grounded))
             {
@@ -1179,9 +1179,6 @@ public partial class RE4Parkour : MonoBehaviour
         return pos;
     }
 
-    /// <summary>Space launches off any vault, but off a climb only with Shift: there a second tap is usually just a second tap.</summary>
-    static bool MayLaunch(bool climb) => !climb || GameInput.Sprint;
-
     Control TickScripted(ref Vector3 planarVel, ref float vy)
     {
         float t = Time.time - moveStart;
@@ -1190,8 +1187,8 @@ public partial class RE4Parkour : MonoBehaviour
         planarVel = new Vector3(vel.x, 0f, vel.z);
         vy = 0f;
 
-        // Space pressed during a vault or climb: launch once we're over the top / the lip.
-        if (jumpPressedAt > moveStart && Time.time - jumpPressedAt <= jumpBuffer && player.InputLocked && MayLaunch(State == Move.Climbing)
+        // Space pressed during a vault: launch once we're over the top. (Not a climb: there it's usually just a second tap.)
+        if (jumpPressedAt > moveStart && Time.time - jumpPressedAt <= jumpBuffer && player.InputLocked && State == Move.Vaulting
             && t >= pathRise && (offZombie || Vector3.Dot(pos - holdPoint, holdInward) > 0f))
         {
             VaultLaunch(ref planarVel, ref vy);
@@ -1200,9 +1197,8 @@ public partial class RE4Parkour : MonoBehaviour
 
         if (t >= moveDur)
         {
-            vaultEndedAt = Time.time; // a vault or a climb: Space just after still launches
-            vaultWasClimb = State == Move.Climbing;
-            if (!MayLaunch(vaultWasClimb)) jumpPressedAt = -10f; // a spare tap on the way up isn't a jump off the top either
+            if (State == Move.Vaulting) vaultEndedAt = Time.time; // Space just after still launches
+            else jumpPressedAt = -10f;                            // a spare tap on the way up a climb isn't a jump off the top either
             Carry(exitVel.magnitude);
             State = Move.None;
             planarVel = exitVel;
@@ -1459,6 +1455,7 @@ public partial class RE4Parkour : MonoBehaviour
             }
             if (p < 1f) return Control.Override;
             hopping = false;
+            if (move.y < -0.5f && jumpPressedAt > hopStart) jumpBuffered = true; // S + Space pushes off, even if S had us hopping down first
         }
         if (!player.InputLocked) return Control.Override;
 
@@ -1526,7 +1523,7 @@ public partial class RE4Parkour : MonoBehaviour
         if (move.y > 0.5f && (TryClimbInWindow() || TryMantleFromHang(0f) || TryHop(holdPoint, top + 0.3f, top + climbReachUp) || TryMantleFromHang(1.5f)
                               || TryPipeUp(climbReachUp) || TryHopBeside(move.x, right, top + 0.3f, top + climbReachUp)))
             return Control.Override;
-        if (move.y < -0.5f && (TryHopDown(top) || TryPipeDown())) return Control.Override;
+        if (move.y < -0.5f && (TryHopDown(top) || TryPipeDown() || TryHopBeside(move.x, right, top - climbReachDown, top - 0.3f))) return Control.Override;
 
         // Shimmy along the hold, easing in and out. Ends of the hold (or a corner) stop us.
         shimmyV = Mathf.MoveTowards(shimmyV, Mathf.Abs(move.x) > 0.1f ? move.x * shimmySpeed : 0f, shimmyAccel * dt);
@@ -1607,11 +1604,11 @@ public partial class RE4Parkour : MonoBehaviour
         return true;
     }
 
-    /// <summary>Nothing straight up: the nearest hold up and to one side (the side you're pushing towards, if you are).</summary>
+    /// <summary>Nothing straight up (or down): the nearest hold between those heights to one side (the side you're pushing towards, if you are).</summary>
     bool TryHopBeside(float push, Vector3 right, float yMin, float yMax)
     {
         if (Time.time < nextSideTry) return false;
-        nextSideTry = Time.time + 0.1f; // (a lot of looking, for every frame W is down)
+        nextSideTry = Time.time + 0.1f; // (a lot of looking, for every frame the key is down)
         float first = push < -0.1f ? -1f : 1f;
         for (float d = 0.2f; d <= climbReachSide + 0.01f; d += 0.2f)
             if (TryHop(holdPoint + right * (first * d), yMin, yMax)
