@@ -33,6 +33,7 @@ public static class ZombieNav
     const int LinksPerFrame = 40000;
     const int MaxLayers = 8;
     const float StepUp = 0.55f;            // highest step between neighbouring cells (ramps rise ~0.35 per cell)
+    const float StreetTop = 0.5f;          // anything higher is a box, a car or a roof, not the street
     const float ScanTop = 56f;             // above every roof (and the 50 m boundary walls)
     const int Mask = ~(1 << 2);
 
@@ -50,6 +51,8 @@ public static class ZombieNav
     static int[] nodeCol;
     static int[] links;                    // 8 per node: the neighbour node that way, or -1
     static int[] comp;                     // connected component of each node
+    static bool[] street;                  // open street under the sky, joined to the rest: where zombies can turn up
+    static readonly List<bool> nodeOpenList = new List<bool>();
     static int mainComp = -1;              // the biggest one: the streets and everything joined to them
 
     // Ways into buildings. Nodes in a doorway know which one it is; nodes under a window know what's on the other side.
@@ -119,6 +122,7 @@ public static class ZombieNav
         colStart = new int[W * H + 1];
         nodeYList.Clear();
         nodeColList.Clear();
+        nodeOpenList.Clear();
         scanCursor = linkCursor = 0;
         // Nobody walks along a window sill: leave those columns' sills out of the grid
         sills.Clear();
@@ -152,8 +156,13 @@ public static class ZombieNav
             Vector3 top = Center(c) + Vector3.up * ScanTop;
             int n = Physics.RaycastNonAlloc(top, Vector3.down, rays, ScanTop + 4f, Mask, QueryTriggerInteraction.Ignore);
             surf.Clear();
+            float highest = float.MinValue;
             for (int i = 0; i < n; i++)
-                if (rays[i].normal.y > 0.6f && !Ignored(rays[i].collider) && !rays[i].collider.GetComponent<RE4Slick>()) surf.Add(rays[i].point.y);
+            {
+                if (Ignored(rays[i].collider)) continue;
+                highest = Mathf.Max(highest, rays[i].point.y);
+                if (rays[i].normal.y > 0.6f && !rays[i].collider.GetComponent<RE4Slick>()) surf.Add(rays[i].point.y);
+            }
             surf.Sort((p, q) => q.CompareTo(p)); // highest first
             float last = float.MaxValue;
             int layers = 0;
@@ -165,6 +174,7 @@ public static class ZombieNav
                 if (!Clear(Center(c) + Vector3.up * (y + 1.12f), half)) continue;
                 nodeYList.Add(y);
                 nodeColList.Add(c);
+                nodeOpenList.Add(y < StreetTop && y > highest - 0.01f);
                 if (++layers >= MaxLayers) break;
             }
         }
@@ -176,6 +186,7 @@ public static class ZombieNav
         nodeCol = nodeColList.ToArray();
         links = new int[nodeY.Length * 8];
         comp = new int[nodeY.Length];
+        street = nodeOpenList.ToArray();
         A.Reset(nodeY.Length);
         B.Reset(nodeY.Length);
         phase = 1;
@@ -334,6 +345,7 @@ public static class ZombieNav
             }
             if (size > bestSize) { bestSize = size; mainComp = id; }
         }
+        for (int i = 0; i < street.Length; i++) street[i] &= comp[i] == mainComp;
     }
 
     /// <summary>
@@ -553,6 +565,58 @@ public static class ZombieNav
         if (!Ready) return false;
         int i = FindNode(p, 0.3f, 0.3f, 0);
         return i >= 0 && comp[i] == mainComp;
+    }
+
+    // ------------------------------------------------------------------ places for zombies to turn up (RE4ZombieSpawner)
+
+    /// <summary>The open street at p (whatever its height), if that's what is there. Just a look at the grid: costs next to nothing.</summary>
+    public static bool StreetAt(Vector3 p, out Vector3 spot)
+    {
+        spot = default;
+        int c = Ready ? ToCell(p) : -1;
+        if (c < 0) return false;
+        for (int j = colStart[c]; j < colStart[c + 1]; j++)
+            if (street[j]) { spot = NodePos(j); return true; }
+        return false;
+    }
+
+    static int[] reached;                  // per node: the last Gather that got to it
+    static int gathering;
+    static readonly Queue<int> edge = new Queue<int>();
+
+    /// <summary>
+    /// Room for a pack: up to <paramref name="count"/> spots on the open street, <paramref name="gap"/> m apart, spreading
+    /// out from the one at <paramref name="from"/>. They all join up, so nobody ends up on the far side of a wall.
+    /// </summary>
+    public static void Gather(Vector3 from, int count, float gap, List<Vector3> into)
+    {
+        into.Clear();
+        int start = Ready ? FindNode(from, 0.3f, 0.3f, 0) : -1;
+        if (start < 0 || !street[start]) return;
+        if (reached == null || reached.Length != nodeY.Length) reached = new int[nodeY.Length];
+        gathering++;
+        edge.Clear();
+        edge.Enqueue(start);
+        reached[start] = gathering;
+        while (edge.Count > 0 && into.Count < count)
+        {
+            int i = edge.Dequeue();
+            Vector3 p = NodePos(i);
+            bool room = true;
+            for (int k = into.Count - 1; k >= 0 && room; k--)
+            {
+                float dx = into[k].x - p.x, dz = into[k].z - p.z;
+                room = dx * dx + dz * dz >= gap * gap;
+            }
+            if (room) into.Add(p);
+            for (int k = 0; k < 8; k++)
+            {
+                int n = links[i * 8 + k];
+                if (n < 0 || !street[n] || reached[n] == gathering) continue;
+                reached[n] = gathering;
+                edge.Enqueue(n);
+            }
+        }
     }
 
     /// <summary>True if a zombie at <paramref name="from"/> can walk to the player (up stairs included).</summary>

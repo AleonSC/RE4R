@@ -35,6 +35,9 @@ public class ZombieBody : MonoBehaviour
     // LOD: far / off-screen zombies animate less often and wear a simpler mesh; settled corpses don't animate at all.
     float pendingDt;
     int slot;
+    bool due;
+    /// <summary>In somebody's view (or casting a shadow into it).</summary>
+    public bool Visible => rig != null && rig.skin.isVisible;
     bool farDetail, castShadows = true;
 
     RE4Target.State lastState;
@@ -216,6 +219,7 @@ public class ZombieBody : MonoBehaviour
         System.Array.Clear(O, 0, N);
         System.Array.Clear(Vel, 0, N);
         springsReady = prone = false;
+        due = true; // out of whatever pose it lay in straight away
         getUpBlendStart = -10f;
         ragdoll.Deactivate(); // was lying ragdolled when it was pooled
         gore.Regrow();
@@ -705,9 +709,13 @@ public class ZombieBody : MonoBehaviour
 
         float d2 = (transform.position - ViewerPos()).sqrMagnitude;
         Lod(d2);
-        int every = !rig.skin.isVisible ? 8 : d2 < 15f * 15f ? 1 : d2 < 35f * 35f ? 2 : 4;
+        float zoom = RE4Target.Zoom, near = d2 * zoom * zoom; // (through a scope, far isn't far)
+        int every = !rig.skin.isVisible ? 8 : near < 15f * 15f ? 1 : near < 35f * 35f ? 2 : 4;
         bool stepped = Mathf.Abs(transform.position.y - lastPos.y) > 0.05f; // up a kerb: hide the jump now, not next time round
-        if (every > 1 && !stepped && (Time.frameCount + slot) % every != 0) return;
+        if (every == 1 || stepped || (Time.frameCount + slot) % every == 0) due = true;
+        // Far off it moves in steps (RE4Target.Stepped): pose it along with those, or its speed would seem to stop and start
+        if (!due || !target.Stepped) return;
+        due = false;
 
         float gone = pendingDt, dt = Mathf.Min(gone, 0.1f);
         pendingDt = 0f;
@@ -748,7 +756,7 @@ public class ZombieBody : MonoBehaviour
                 eyeEmis[i] = target.flier ? ZombieWings.EyeColor * 6f                       // fliers: bright cyan, seen in the dark
                            : target.sprinter ? new Color(1f, 0.1f, 0.05f) * 2.5f : eyeBase[i]; // sprinters: red eyes
         }
-        if ((target.sprinter || target.flier) && target.Aggro && !shrieked) { shrieked = true; Shriek(); }
+        if ((target.sprinter || target.flier) && target.Aggro && !target.Marching && !shrieked) { shrieked = true; Shriek(); }
 
         if (target.IsAlive && Time.time > nextGroan)
         {
