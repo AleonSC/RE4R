@@ -830,7 +830,7 @@ public static partial class RE4CityBlock
             Prims.Make(PrimitiveType.Quad, null, c + n * 0.19f, new Vector3(5f, 5f, 1f), dial, false, Quaternion.LookRotation(-n)).name = "Clock";
         }
         // Updraft vent at the tower's foot: paraglide in and ride it up past the roof.
-        RE4Updraft.Create(P(17.5f, 31f, 0.15f), 2.5f, 32f);
+        RE4Updraft.Create(P(17.5f, 31f, 0.15f), 4.5f, 32f);
     }
 
     // ------------------------------------------------------------------ B: tenements (12 m, 3 m gaps)
@@ -1161,7 +1161,7 @@ public static partial class RE4CityBlock
         }
 
         // Updraft by the market hall's west wall: open the glider (Shift) and ride it up to the roofs
-        RE4Updraft.Create(P(33f, 48f), 2.5f, 18f);
+        RE4Updraft.Create(P(33f, 48f), 4.2f, 18f);
     }
 
     // ------------------------------------------------------------------ C: market hall (8 m, hollow)

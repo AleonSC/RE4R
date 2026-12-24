@@ -49,9 +49,10 @@ using UnityEngine;
 ///     E again or Space cancels.
 ///   * Anything else with room to swing under it (beams, undersides, walls you pass alongside): hold E to swing.
 ///     Steer with WASD, let go of E to fly off with your momentum, Space to jump off with a boost.
-/// - Paraglider: press Shift in the air (2.5 m+ off the ground) to open it. Look to steer, W to dive faster,
-///   S to slow down, A/D to drift. Updraft vents (<see cref="RE4Updraft"/>) carry you up. Shift, Space or crouch
-///   stows it; it also stows on landing or hitting a wall. Push forward into a ledge to grab it.
+/// - Paraglider: press Shift in the air (2.5 m+ off the ground) to open it, or Space again when it's a long way down.
+///   Look to steer. Look down to dive and pick up speed, up to turn that speed back into height. W flies a little faster,
+///   S brakes (and flares), A/D drift. Updraft vents (<see cref="RE4Updraft"/>) carry you up; hold S to stay in one.
+///   Space or crouch stows it; so does landing. Push forward into a ledge to grab it.
 /// RE4Player calls <see cref="Tick"/> once per frame from its movement step.
 /// </summary>
 [RequireComponent(typeof(RE4Player))]
@@ -261,16 +262,26 @@ public partial class RE4Parkour : MonoBehaviour
 
     [Header("Paraglider")]
     public float glideMinHeight = 2.5f;
-    public float glideSpeed = 9f;
-    [Tooltip("Extra speed holding W (dive) / speed lost holding S.")]
-    public float glideDiveExtra = 4f, glideSlowExtra = 3f;
-    public float glideStrafe = 2.5f;
-    public float glideSink = 2.2f;
-    [Tooltip("Extra sink rate holding W.")]
-    public float glideDiveSink = 3f;
+    [Tooltip("Pressing the key this long before the glider can open still opens it.")]
+    public float glideBuffer = 0.35f;
+    [Tooltip("Flying speed hands off; W adds a little, S takes some off.")]
+    public float glideSpeed = 9f, glidePushExtra = 1f, glideSlowExtra = 3.5f;
+    [Tooltip("How fast you sink, and how fast holding S.")]
+    public float glideSink = 2.2f, glideSlowSink = 1.6f;
+    public float glideStrafe = 3f;
     public float glideAccel = 8f;
-    [Tooltip("How fast the heading swings round to where you look (deg/s).")]
-    public float glideTurnRate = 120f;
+    [Tooltip("Speed above that bleeds off this fast (m/s², more the faster you go); S brakes this hard.")]
+    public float glideDrag = 1.2f, glideBrake = 9f;
+    [Tooltip("The heading swings round to where you look at up to this rate (deg/s), easing in and out over this long.")]
+    public float glideTurnRate = 170f, glideTurnTime = 0.16f;
+    [Tooltip("Looking down this far (degrees) starts a dive; this far is a full one.")]
+    public float glideDiveFrom = 20f, glideDiveFull = 60f;
+    [Tooltip("Extra sink rate in a full dive, and how much of that height comes back as speed (0-1).")]
+    public float glideDiveSink = 6.3f, glideDiveGain = 0.95f;
+    [Tooltip("How steeply pulling up climbs: m/s for every m/s above flying speed.")]
+    public float glideClimb = 1.3f;
+    [Tooltip("How hard an updraft eases you towards its middle (m/s).")]
+    public float glideUpdraftPull = 3f;
     [Tooltip("How hard opening the glider brakes a fall (m/s²).")]
     public float glideOpenBrake = 30f;
 
@@ -472,8 +483,11 @@ public partial class RE4Parkour : MonoBehaviour
     bool hookTargetPerch, anchorPerch; // hooked a lamp post: it clangs, and sways when you land on top
 
     // Paraglider
-    Vector3 glideDir;
-    float glideStart, glideBank;
+    Vector3 glideDir, glideVel, glideDrift;       // heading; flat velocity asked for; the sideways part of it (A/D, updrafts)
+    float glideAir, glideTurn;                    // airspeed; how fast the heading is turning (deg/s)
+    float glideStart, glideBank, glideTilt, glideJolt, gliderYaw, glidePressedAt = -10f;
+    bool glideMoved, glideBySpace;
+    AudioClip gliderOpenClip, gliderCloseClip;
     Transform glider;
     LineRenderer[] gliderLines;
     Transform[] gliderTips;
@@ -572,7 +586,7 @@ public partial class RE4Parkour : MonoBehaviour
         moveInput = move;
         WallSliding = false;
 
-        if (grounded) { lastGrounded = now; lastGroundY = transform.position.y; wallClimbUsed = false; jumpedThisAir = false; wallChain = 0; leaptFrom = Vector3.zero; }
+        if (grounded) { lastGrounded = now; lastGroundY = transform.position.y; wallClimbUsed = false; jumpedThisAir = false; wallChain = 0; leaptFrom = Vector3.zero; glidePressedAt = -10f; }
         if (grounded && prevGrounded) softLanding = false;
         if (input && GameInput.JumpPressed) jumpPressedAt = now;
         bool jumpBuffered = now - jumpPressedAt <= jumpBuffer;
@@ -727,10 +741,10 @@ public partial class RE4Parkour : MonoBehaviour
             bool aimed = launching && leaping && now - launchStart < 0.25f;
             if (!aimed && (jumpHeld || jumpBuffered || now < pipeReachUntil) && TryGrabPipe()) return Control.Override;
 
-            // Shift in the air: open the glider (after the wall-run checks, so Shift at a wall still runs on / up it).
-            if (GameInput.SprintPressed && now - lastGrounded > 0.25f && CanDeployGlider())
+            // Shift (or Space again) in the air: open the glider (after the wall-run checks, so Shift at a wall still runs on / up it).
+            if (WantsGlider(planarVel, vy))
             {
-                StartGlide(planarVel);
+                StartGlide(planarVel, vy);
                 return Control.NoGravity;
             }
 
@@ -3293,10 +3307,10 @@ public partial class RE4Parkour : MonoBehaviour
     void LateUpdate()
     {
         if (State == Move.Gliding)
-            for (int k = 0; k < 2; k++)
+            for (int k = 0; k < gliderLines.Length; k++)
             {
                 gliderLines[k].SetPosition(0, gliderTips[k].position);
-                gliderLines[k].SetPosition(1, GliderHandle(k == 0 ? -1f : 1f));
+                gliderLines[k].SetPosition(1, GliderHandle(k % 2 == 0 ? -1f : 1f));
             }
         if (State != Move.Grappling) return;
 
@@ -3329,67 +3343,172 @@ public partial class RE4Parkour : MonoBehaviour
         !Physics.Raycast(transform.position + Vector3.up * 0.1f, Vector3.down, glideMinHeight + 0.1f, Mask,
                          QueryTriggerInteraction.Ignore);
 
-    void StartGlide(Vector3 planarVel)
+    /// <summary>
+    /// Shift in the air opens the glider. So does another press of Space, when the jump you're in would end in a fall
+    /// that hurts: not with a wall ahead to grab or climb, nor on the way to a roof you'd simply run on from.
+    /// A press a little early (still too low, or only just off the edge) is remembered for a moment.
+    /// </summary>
+    bool WantsGlider(Vector3 planarVel, float vy)
+    {
+        float now = Time.time;
+        if (GameInput.SprintPressed) { glidePressedAt = now; glideBySpace = false; }
+        else if (GameInput.JumpPressed) { glidePressedAt = now; glideBySpace = true; }
+        if (now - glidePressedAt > glideBuffer || now - lastGrounded <= 0.25f || !CanDeployGlider()) return false;
+        if (!glideBySpace) return true;
+
+        if (launching && leaping || now - offWallAt < 0.3f) return false;
+        Vector3 at = transform.position + Vector3.up * 0.5f, v = new Vector3(planarVel.x, vy, planarVel.z);
+        if (Physics.Raycast(at + Vector3.up * 0.5f, Flat(transform.forward), 2.5f, Mask, QueryTriggerInteraction.Ignore)) return false;
+        const float step = 0.1f;
+        for (float t = 0f; t < 1.5f; t += step)
+        {
+            v.y += player.gravity * step;
+            Vector3 d = v * step;
+            // (a little further than the step, or one that ends just touching something would start the next inside it, and miss it)
+            if (Physics.SphereCast(at, 0.3f, d.normalized, out var h, d.magnitude + 0.1f, Mask, QueryTriggerInteraction.Ignore))
+                return h.normal.y > 0.6f && vy * Mathf.Abs(vy) + 2f * player.gravity * (transform.position.y - h.point.y) < -fallDamageSpeed * fallDamageSpeed;
+            at += d;
+        }
+        return true;
+    }
+
+    void StartGlide(Vector3 planarVel, float vy)
     {
         State = Move.Gliding;
         glideStart = Time.time;
-        Vector3 hv = new Vector3(planarVel.x, 0f, planarVel.z);
-        glideDir = hv.sqrMagnitude > 1f ? hv.normalized : transform.forward;
-        glideBank = 0f;
+        glidePressedAt = jumpPressedAt = -10f;
+        glideVel = new Vector3(planarVel.x, 0f, planarVel.z);
+        glideAir = glideVel.magnitude;                                         // it keeps whatever speed you bring
+        glideDir = glideAir > 1f ? glideVel / glideAir : transform.forward;
+        glideDrift = Vector3.zero;
+        glideTurn = glideBank = glideTilt = gliderYaw = 0f;
+        glideMoved = false;
+        glideJolt = Mathf.InverseLerp(-3f, 16f, -vy);
+        Punch(3f + 6f * glideJolt, 0.2f + 0.3f * glideJolt);
+        hookSfx.PlayOneShot(gliderOpenClip, 0.6f + 0.4f * glideJolt);
     }
 
-    void StowGlider()
+    void StowGlider(bool sound = true)
     {
         State = Move.None;
+        if (sound) hookSfx.PlayOneShot(gliderCloseClip);
     }
 
+    /// <summary>
+    /// The glider has one airspeed and a heading that swings round to where you look, so turning never costs speed.
+    /// Looking down trades height for speed and looking up (or S) trades it back; without extra speed it just sinks slowly.
+    /// </summary>
     Control TickGlide(Vector2 move, bool jumpBuffered, bool grounded, ref Vector3 planarVel, ref float vy, float dt)
     {
-        float t = Time.time - glideStart;
-        bool input = player.InputLocked;
-        if (grounded || !input) { StowGlider(); return Control.Normal; }
-        if (GameInput.CrouchPressed || (jumpBuffered && t > 0.2f) || (GameInput.SprintPressed && t > 0.2f))
+        // Paused, or in the case: hang there, and carry on afterwards.
+        if (dt <= 0f || Time.timeScale == 0f)
         {
-            jumpPressedAt = -10f;
+            glideMoved = false;
+            planarVel = glideVel;
+            return Control.NoGravity;
+        }
+        bool input = player.InputLocked;
+        if (grounded)
+        {
+            StowGlider();
+            if (move.y > 0.1f) Carry(glideVel.magnitude); // land running
+            return Control.Normal;
+        }
+        if (input && (GameInput.CrouchPressed || jumpBuffered && jumpPressedAt > glideStart + 0.35f)) // (not on the tail of a double tap)
+        {
+            jumpPressedAt = glidePressedAt = -10f;
             StowGlider();
             return Control.Normal;
         }
 
         // Fly into a ledge while pushing forward: grab it.
-        if (move.y > 0.1f && (TryClimbOrVault(planarVel, transform.forward) || TryGrabHold())) return Control.Override;
+        if (input && move.y > 0.1f && (TryClimbOrVault(glideVel, transform.forward) || TryGrabHold())) return Control.Override;
 
-        // Real velocity from last frame (walls / ceilings take their share), not the air-damped one.
-        Vector3 vel = t > 0.05f ? cc.velocity : planarVel + Vector3.up * vy;
-        Vector3 hv = new Vector3(vel.x, 0f, vel.z);
-        if (t > 0.3f && (cc.collisionFlags & CollisionFlags.Sides) != 0 && hv.magnitude < 2f)
+        if (glideMoved && (cc.collisionFlags & CollisionFlags.Sides) != 0) GlideHit();
+
+        // Heading: swings round to where you look, easing in and out of the turn. Slower the faster you fly.
+        float extra = Mathf.Max(0f, glideAir - (glideSpeed + glidePushExtra));
+        float rate = glideTurnRate * Mathf.Lerp(1f, 0.65f, extra / 10f);
+        float turn = Mathf.SmoothDampAngle(0f, Vector3.SignedAngle(glideDir, transform.forward, Vector3.up), ref glideTurn, glideTurnTime, rate, dt);
+        glideDir = Flat(Quaternion.AngleAxis(turn, Vector3.up) * glideDir);
+        glideBank = Mathf.Lerp(glideBank, Mathf.Clamp(glideTurn * 0.28f + move.x * 12f, -45f, 45f), 1f - Mathf.Exp(-9f * dt));
+
+        // What the stick and the view ask for
+        float push = Mathf.Max(0f, move.y), brake = Mathf.Max(0f, -move.y);
+        float trim = glideSpeed + push * glidePushExtra - brake * glideSlowExtra;
+        float sink = Mathf.Lerp(glideSink, glideSlowSink, brake);
+        float dive = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(glideDiveFrom, glideDiveFull, player.LookPitch)) * (1f - brake);
+        float pull = Mathf.Max(Mathf.InverseLerp(5f, 25f, -player.LookPitch), brake * 0.8f);
+        float rise = pull * extra * glideClimb;                                // only speed from a dive or a launch lifts you
+
+        // Rising air: carries you up, eases you in towards its middle, and slows you so you can stay in it. W flies on out.
+        float lift = RE4Updraft.LiftAt(transform.position + Vector3.up, out float share, out Vector3 inward);
+        float air = lift + share * glideSink;
+        float inside = Mathf.Clamp01(share * 5f);
+        trim *= Mathf.Lerp(1f, Mathf.Lerp(0.45f, 0.85f, push), inside);
+
+        // Height for speed, speed for height (never more back than you put in)
+        float climbing = vy - air + sink;
+        float traded = climbing < 0f ? glideDiveGain * Mathf.Max(climbing, -dive * glideDiveSink) : Mathf.Min(climbing, rise);
+        glideAir += player.gravity * traded / Mathf.Max(glideAir, 5f) * dt;
+        if (glideAir < trim) glideAir = Mathf.MoveTowards(glideAir, trim, glideAccel * dt);
+        else
         {
-            StowGlider(); // slammed into a wall
-            return Control.Normal;
+            float drag = climbing > 0f && rise > 0f ? 0f : glideDrag + 0.2f * (glideAir - trim); // extra speed lasts
+            glideAir = Mathf.MoveTowards(glideAir, trim, Mathf.Max(drag, glideBrake * Mathf.Max(rise > 0f ? 0f : brake, inside * (1f - push))) * dt);
         }
 
-        // Heading swings round to where you look.
-        Vector3 fwd = transform.forward;
-        glideBank = Vector3.SignedAngle(glideDir, fwd, Vector3.up);
-        glideDir = Vector3.RotateTowards(glideDir, fwd, glideTurnRate * Mathf.Deg2Rad * dt, 0f);
-        glideDir.y = 0f;
-        glideDir.Normalize();
+        Vector3 aside = transform.right * (move.x * glideStrafe)
+                        + inward * (glideUpdraftPull * Mathf.Clamp01(inward.magnitude * 1.6f) * (1f - 0.7f * push)) / Mathf.Max(inward.magnitude, 0.01f);
+        glideDrift = Vector3.MoveTowards(glideDrift, aside, 10f * dt);
+        planarVel = glideVel = glideDir * glideAir + glideDrift;
 
-        float speed = glideSpeed + (move.y > 0f ? move.y * glideDiveExtra : move.y * glideSlowExtra);
-        Vector3 want = glideDir * speed + transform.right * (move.x * glideStrafe);
-        planarVel = Vector3.MoveTowards(hv, want, glideAccel * dt);
-
-        float lift = RE4Updraft.LiftAt(transform.position + Vector3.up);
-        float targetVy = lift > 0f ? lift : -(glideSink + Mathf.Max(0f, move.y) * glideDiveSink);
-        float rate = vel.y < targetVy - 2f ? glideOpenBrake : lift > 0f ? 12f : 6f;
-        vy = Mathf.MoveTowards(vel.y, targetVy, rate * dt);
+        float want = air - sink - dive * glideDiveSink + rise;
+        float grip = vy < want ? (vy < want - 6f && lift <= 0f ? glideOpenBrake : 20f)
+                   : vy > 0f ? -player.gravity                                 // thrown upwards: no higher than you'd go without it
+                   : 10f;
+        vy = Mathf.MoveTowards(vy, want, grip * dt);
+        glideTilt = Mathf.Lerp(glideTilt, Mathf.Clamp((want - air + sink) * -2f, -16f, 16f), 1f - Mathf.Exp(-6f * dt));
+        glideMoved = true;
         return Control.NoGravity;
+    }
+
+    /// <summary>
+    /// Into a wall: it takes the speed that was going into it and turns you along it. Head-on, that leaves you
+    /// sinking slowly in front of it with the glider still open, until you turn away.
+    /// </summary>
+    void GlideHit()
+    {
+        Vector3 into = glideVel - new Vector3(cc.velocity.x, 0f, cc.velocity.z);
+        if (into.sqrMagnitude < 0.1f) return;
+        into.Normalize();
+        glideDrift -= into * Mathf.Max(0f, Vector3.Dot(glideDrift, into));
+        float hit = Vector3.Dot(glideDir, into) * glideAir;
+        if (hit <= 0f) return;
+        if (hit > 4f)
+        {
+            Punch(0f, 0.4f);
+            hookSfx.PlayOneShot(gliderCloseClip, 0.8f);
+        }
+        Vector3 left = glideDir * glideAir - into * hit;
+        glideAir = left.magnitude;
+        if (glideAir > 0.5f && Vector3.Angle(left, glideDir) < 75f)
+        {
+            glideDir = left / glideAir;
+            glideTurn = 0f;
+        }
     }
 
     void BuildGlider()
     {
+        gliderOpenClip = Sfx.GliderOpen();
+        gliderCloseClip = Sfx.GliderClose();
+
+        // Swings about your shoulders. Out in front far enough that you see its front edge and the drooping tips when looking level.
         glider = new GameObject("Paraglider").transform;
         glider.SetParent(transform, false);
-        glider.localPosition = new Vector3(0f, 3.4f, 0.5f);
+        glider.localPosition = new Vector3(0f, 1.5f, 0f);
+        Vector3 canopy = new Vector3(0f, 2.0f, 2.1f);
 
         var cloth = Prims.Lit(new Color(0.85f, 0.42f, 0.1f));
         var trim = Prims.Lit(new Color(0.15f, 0.15f, 0.17f));
@@ -3399,22 +3518,21 @@ public partial class RE4Parkour : MonoBehaviour
         {
             float a = (i - (segs - 1) * 0.5f) * step;
             float rad = a * Mathf.Deg2Rad;
-            var pos = new Vector3(Mathf.Sin(rad) * R, Mathf.Cos(rad) * R - R, 0f);
+            var pos = canopy + new Vector3(Mathf.Sin(rad) * R, Mathf.Cos(rad) * R - R, 0f);
             Prims.Make(PrimitiveType.Cube, glider, pos, new Vector3(0.74f, 0.06f, 1.5f), i % 2 == 0 ? cloth : trim,
                        false, Quaternion.Euler(0f, 0f, -a)).name = "Cell";
         }
 
-        // Lines from the wingtips down to the harness
-        float tipA = (segs - 1) * 0.5f * step * Mathf.Deg2Rad;
-        gliderTips = new Transform[2];
-        gliderLines = new LineRenderer[2];
+        // Lines from the canopy down to the handles: three a side, the outermost from the wingtip
+        gliderTips = new Transform[6];
+        gliderLines = new LineRenderer[6];
         var lineMat = Prims.Unlit(new Color(0.1f, 0.1f, 0.1f));
-        for (int k = 0; k < 2; k++)
+        for (int k = 0; k < 6; k++)
         {
-            float side = k == 0 ? -1f : 1f;
+            float side = k % 2 == 0 ? -1f : 1f, tipA = (3 - k / 2) * step * Mathf.Deg2Rad;
             gliderTips[k] = new GameObject("Tip").transform;
             gliderTips[k].SetParent(glider, false);
-            gliderTips[k].localPosition = new Vector3(Mathf.Sin(tipA) * R * side, Mathf.Cos(tipA) * R - R, 0f);
+            gliderTips[k].localPosition = canopy + new Vector3(Mathf.Sin(tipA) * R * side, Mathf.Cos(tipA) * R - R, 0f);
             var lr = new GameObject("GliderLine").AddComponent<LineRenderer>();
             lr.sharedMaterial = lineMat;
             lr.positionCount = 2;
@@ -3434,10 +3552,11 @@ public partial class RE4Parkour : MonoBehaviour
         foreach (var lr in gliderLines) lr.enabled = show;
         if (!show) return;
 
-        // Pop open, bank with the turn
+        // Pops open; points the way you're flying, not the way you look; banks into turns, tips forward to dive and back to climb
         float open = Mathf.SmoothStep(0.2f, 1f, Mathf.Clamp01((Time.time - glideStart) / 0.3f));
         glider.localScale = Vector3.one * open;
-        glider.localRotation = Quaternion.Euler(0f, 0f, Mathf.Clamp(-glideBank * 0.3f, -15f, 15f));
+        gliderYaw = Mathf.LerpAngle(gliderYaw, Vector3.SignedAngle(transform.forward, glideDir, Vector3.up), 1f - Mathf.Exp(-20f * Time.deltaTime));
+        glider.localRotation = Quaternion.Euler(glideTilt, gliderYaw, -glideBank * 0.35f);
     }
 
     // ------------------------------------------------------------------ camera
@@ -3521,8 +3640,14 @@ public partial class RE4Parkour : MonoBehaviour
                 }
                 break;
             case Move.Gliding:
-                roll = Mathf.Clamp(-glideBank * 0.4f, -12f, 12f) - (player.InputLocked ? GameInput.Move.x * 4f : 0f);
+            {
+                float jerk = Mathf.Sin(Mathf.Clamp01((Time.time - glideStart) / 0.45f) * Mathf.PI) * glideJolt; // the harness catching you
+                roll = -glideBank * 0.32f;
+                pitch = -7f * jerk;
+                eye = -0.18f * jerk;
+                trauma = Mathf.Max(trauma, Mathf.InverseLerp(13f, 22f, speed) * 0.28f);                         // buffeting in a dive
                 break;
+            }
             case Move.Sliding:
             {
                 roll = 3f - Mathf.Clamp(slideTurn * 0.08f, -9f, 9f);                     // down on your hip, leaning into the turn
@@ -3635,7 +3760,8 @@ public partial class RE4Parkour : MonoBehaviour
 
         string hint = State == Move.Hanging ? "W/S climb   A/D shimmy   Space jump where you look   Shift+Space wall run up   Crouch let go"
                     : State == Move.PoleClimbing ? "W/S climb   Shift faster / slide down   A/D go round   Space climb off / leap where you look   Crouch let go"
-                    : State == Move.BarHanging ? "W/S climb   A/D shimmy   Space leap (look away to jump off)   Crouch let go" : null;
+                    : State == Move.BarHanging ? "W/S climb   A/D shimmy   Space leap (look away to jump off)   Crouch let go"
+                    : State == Move.Gliding ? "Look to steer, down to dive, up to climb   S brake   A/D drift   Space close" : null;
         if (hint != null && player.InputLocked)
         {
             if (hintStyle == null)
@@ -3662,7 +3788,7 @@ public partial class RE4Parkour : MonoBehaviour
         if (cc) cc.enabled = true;
         if (reelSrc) reelSrc.Stop();
         carrySpeed = 0f;
-        slideEndedAt = slideJumpedAt = rollPressedAt = lungedAt = hookPressedAt = hookGraceUntil = -10f;
+        slideEndedAt = slideJumpedAt = rollPressedAt = lungedAt = hookPressedAt = hookGraceUntil = glidePressedAt = -10f;
         lastTickDt = 0f;
         prevGrounded = true;
         State = Move.None;
