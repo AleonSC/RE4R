@@ -370,6 +370,7 @@ public static class RE4ItemIcons
             Cross(a, b, at, ref x0, ref x1);
             Cross(b, c, at, ref x0, ref x1);
             Cross(c, a, at, ref x0, ref x1);
+            if (x0 > x1) continue;                                    // misses it: these are still +-MaxValue, which as ints would be the whole row
             int from = Mathf.Max(0, Mathf.CeilToInt(x0 - 0.5f)), to = Mathf.Min(W - 1, Mathf.CeilToInt(x1 - 0.5f) - 1);
             for (int x = from; x <= to; x++)
             {
