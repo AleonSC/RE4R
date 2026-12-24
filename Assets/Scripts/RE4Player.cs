@@ -104,7 +104,8 @@ public class RE4Player : MonoBehaviour
     public float flySpeed = 8f, flyFastSpeed = 22f;
     bool flying;
     Vector3 flyVel;
-    /// <summary>In the Stormglass suit: <see cref="RE4Suit"/> does the moving, and looks after the camera.</summary>
+    /// <summary>In the Stormglass suit: <see cref="RE4Suit"/> does the moving, and looks after the camera. (Not while it's
+    /// disarmed: then it's still on, <see cref="RE4Suit.Worn"/>, but everything works as it does without it.)</summary>
     [System.NonSerialized] public bool Suited;
     public RE4Suit Suit { get; private set; }
     public RE4Knife Knife { get; private set; }
@@ -517,7 +518,7 @@ public class RE4Player : MonoBehaviour
     /// <summary>Raw damage (enemy hits, fall damage). Respawns at the start on death.</summary>
     public void TakeDamage(int damage)
     {
-        if (Suited && Suit) damage = Suit.Absorb(damage);
+        if (Suit && Suit.Worn) damage = Suit.Absorb(damage);
         if (damage <= 0 || BuildMode) return;
         Health -= damage;
         DamageFlash = 1f;
@@ -527,7 +528,7 @@ public class RE4Player : MonoBehaviour
         if (Health <= 0)
         {
             Health = maxHealth;
-            if (Suited && Suit) Suit.Lose();
+            if (Suit && Suit.Worn) Suit.Lose();
             if (Parkour) Parkour.ResetState(); // off any ledge / cable / rope, or it would pull us back
             cc.enabled = false;
             transform.position = spawnPos;

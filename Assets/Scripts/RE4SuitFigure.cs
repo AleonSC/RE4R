@@ -9,6 +9,11 @@ using UnityEngine;
 /// Each plate hangs from its joint but can be let go: drifting apart on the stand, circling, or flying in to lock
 /// (<see cref="Loose"/>). <see cref="Pose"/> moves the joints.
 /// </para>
+/// <para>
+/// The helmet and the plates of the arms and legs also fold away while it's worn (<see cref="Fold"/>): they run up the
+/// limb and stack as rings under the shoulder plates and the belt, and the helmet lies open behind the neck. The arms and
+/// legs that come out are the player's own, in jacket and jeans.
+/// </para>
 /// </summary>
 public class RE4SuitFigure : MonoBehaviour
 {
@@ -27,13 +32,21 @@ public class RE4SuitFigure : MonoBehaviour
     public int HelmetFrom => plates.Count - VaneCount - 2;
     public int VanesFrom => plates.Count - VaneCount;
 
+    /// <summary>The parts that fold away together: an arm or a leg (left, right), or the head. -1: a plate that stays on.</summary>
+    public const int Arms = 0, Legs = 2, HeadLimb = 4, Body = 5;
+    int LimbOf(int plate) => plate < 6 ? Legs + plate % 2 : plate >= 12 && plate < HelmetFrom ? Arms + plate % 2 : plate >= HelmetFrom && plate < VanesFrom ? HeadLimb : -1;
+    /// <summary>Upper arm or thigh 0, forearm or shin 1, glove or boot 2.</summary>
+    static int SegmentOf(int plate) => plate < 6 ? 2 - plate / 2 : (plate - 12) / 2;
+    public bool Folds(int plate) => LimbOf(plate) >= 0;
+
     Transform hips, chest, head;
     readonly Transform[] shoulder = new Transform[2], elbow = new Transform[2], hand = new Transform[2],
                          thigh = new Transform[2], knee = new Transform[2], foot = new Transform[2], vane = new Transform[VaneCount];
     readonly TrailRenderer[] trails = new TrailRenderer[2];
-    Transform under;
+    enum Look { Hidden, Whole, Shadow, Torso }
+    Look look = Look.Whole;
     Renderer[] all;
-    bool visible = true, shadowOnly;
+    readonly HashSet<Renderer> limbs = new HashSet<Renderer>();     // left out when you look down at yourself
 
     public Transform Head => head;
     public Transform Chest => chest;
@@ -173,26 +186,143 @@ public class RE4SuitFigure : MonoBehaviour
             RE4Surfaces.NoShadows(tr);
         }
         all = GetComponentsInChildren<MeshRenderer>(true);
+        fold = new float[plates.Count];
+        home = new bool[plates.Count];
+        for (int i = 0; i < plates.Count; i++)
+        {
+            home[i] = true;
+            if (i >= HelmetFrom && i < VanesFrom) limbs.UnionWith(plates[i].t.GetComponentsInChildren<MeshRenderer>(true));
+        }
+        for (int i = 0; i < Body; i++) foreach (var g in skins[i]) limbs.UnionWith(g.GetComponentsInChildren<MeshRenderer>(true));
         Rest();
     }
 
     void BuildUnder()
     {
-        void Skin(Transform joint, System.Action build) { var t = RE4Kit.Part("Under", joint, build); under = under ? under : t; unders.Add(t.gameObject); }
-        Skin(hips, () => Hull(dark, (-0.14f, 0.09f, 0.075f, 0f, 0f), (-0.04f, 0.15f, 0.1f, 0f, 0f), (0.1f, 0.13f, 0.09f, 0f, 0f)));
-        Skin(chest, () => Hull(dark, (-0.14f, 0.125f, 0.088f, 0f, 0f), (0.05f, 0.15f, 0.105f, 0f, 0f), (0.24f, 0.18f, 0.105f, 0f, 0f), (0.34f, 0.1f, 0.07f, 0f, 0f), (0.42f, 0.055f, 0.055f, 0.01f, 0f)));
-        Skin(head, () => RE4Kit.Blob(V(0f, 0.125f, 0.012f), V(0.17f, 0.25f, 0.2f), dark, 14));
+        for (int i = 0; i < skins.Length; i++) skins[i] = new List<GameObject>();
+        void Skin(int limb, Transform joint, System.Action build) => skins[limb].Add(RE4Kit.Part("Under", joint, build).gameObject);
+        Skin(Body, hips, () => Hull(dark, (-0.14f, 0.09f, 0.075f, 0f, 0f), (-0.04f, 0.15f, 0.1f, 0f, 0f), (0.1f, 0.13f, 0.09f, 0f, 0f)));
+        Skin(Body, chest, () => Hull(dark, (-0.14f, 0.125f, 0.088f, 0f, 0f), (0.05f, 0.15f, 0.105f, 0f, 0f), (0.24f, 0.18f, 0.105f, 0f, 0f), (0.34f, 0.1f, 0.07f, 0f, 0f), (0.42f, 0.055f, 0.055f, 0.01f, 0f)));
+        Skin(HeadLimb, head, () => RE4Kit.Blob(V(0f, 0.125f, 0.012f), V(0.17f, 0.25f, 0.2f), dark, 14));
         for (int i = 0; i < 2; i++)
         {
-            Skin(shoulder[i], () => { RE4Kit.Ball(Vector3.zero, 0.068f, dark, 10); RE4Kit.Tube(Vector3.zero, V(0f, -0.3f, 0f), 0.055f, dark, 10, true, true, 0.045f); });
-            Skin(elbow[i], () => { RE4Kit.Ball(Vector3.zero, 0.047f, dark, 10); RE4Kit.Tube(Vector3.zero, V(0f, -0.27f, 0f), 0.045f, dark, 10, true, true, 0.032f); });
-            Skin(hand[i], () => Hull(dark, (0f, 0.028f, 0.035f, 0f, 0f), (-0.08f, 0.03f, 0.042f, 0f, 0f), (-0.15f, 0.018f, 0.03f, 0.01f, 0f)));
-            Skin(thigh[i], () => RE4Kit.Tube(V(0f, 0.03f, 0f), V(0f, -0.45f, 0f), 0.088f, dark, 12, true, true, 0.058f));
-            Skin(knee[i], () => { RE4Kit.Ball(Vector3.zero, 0.058f, dark, 10); RE4Kit.Tube(Vector3.zero, V(0f, -0.43f, 0f), 0.056f, dark, 12, true, true, 0.04f); });
-            Skin(foot[i], () => RE4Kit.Blob(V(0f, -0.035f, 0.05f), V(0.085f, 0.08f, 0.24f), dark, 10));
+            int arm = Arms + i, leg = Legs + i;
+            Skin(arm, shoulder[i], () => { RE4Kit.Ball(Vector3.zero, 0.068f, dark, 10); RE4Kit.Tube(Vector3.zero, V(0f, -0.3f, 0f), 0.055f, dark, 10, true, true, 0.045f); });
+            Skin(arm, elbow[i], () => { RE4Kit.Ball(Vector3.zero, 0.047f, dark, 10); RE4Kit.Tube(Vector3.zero, V(0f, -0.27f, 0f), 0.045f, dark, 10, true, true, 0.032f); });
+            Skin(arm, hand[i], () => Hull(dark, (0f, 0.028f, 0.035f, 0f, 0f), (-0.08f, 0.03f, 0.042f, 0f, 0f), (-0.15f, 0.018f, 0.03f, 0.01f, 0f)));
+            Skin(leg, thigh[i], () => RE4Kit.Tube(V(0f, 0.03f, 0f), V(0f, -0.45f, 0f), 0.088f, dark, 12, true, true, 0.058f));
+            Skin(leg, knee[i], () => { RE4Kit.Ball(Vector3.zero, 0.058f, dark, 10); RE4Kit.Tube(Vector3.zero, V(0f, -0.43f, 0f), 0.056f, dark, 12, true, true, 0.04f); });
+            Skin(leg, foot[i], () => RE4Kit.Blob(V(0f, -0.035f, 0.05f), V(0.085f, 0.08f, 0.24f), dark, 10));
         }
     }
-    readonly List<GameObject> unders = new List<GameObject>();
+    readonly List<GameObject>[] skins = new List<GameObject>[Body + 1];
+
+    // ------------------------------------------------------------------ Your own clothes
+
+    static Material jacket, denim, face, hair, shade;
+    readonly RE4ArmRig[] sleeves = new RE4ArmRig[2];
+    readonly RE4LegRig[] trousers = new RE4LegRig[2];
+    GameObject coat, seat, bare;
+    readonly bool[] dressed = new bool[Body + 1];
+    bool underOn = true;
+
+    /// <summary>What you had on when you stepped into it: made the first time it's needed.</summary>
+    void BuildClothes()
+    {
+        if (coat) return;
+        if (!jacket)
+        {
+            jacket = Prims.Lit(new Color(0.165f, 0.111f, 0.075f));
+            RE4Streets.SetGloss(jacket, 0.36f);
+            denim = Prims.Lit(new Color(0.095f, 0.122f, 0.182f));
+            RE4Streets.SetGloss(denim, 0.05f);
+            face = Prims.Lit(new Color(0.66f, 0.47f, 0.37f));
+            RE4Streets.SetGloss(face, 0.35f);
+            hair = Prims.Lit(new Color(0.075f, 0.052f, 0.037f));
+            RE4Streets.SetGloss(hair, 0.4f);
+            shade = Prims.Lit(new Color(0.03f, 0.028f, 0.03f));
+            RE4Streets.SetGloss(shade, 0.8f);
+        }
+        seat = RE4Kit.Part("Jeans", hips, () => Hull(denim, (-0.14f, 0.1f, 0.082f, 0f, 0f), (-0.04f, 0.15f, 0.1f, 0f, 0f), (0.1f, 0.13f, 0.09f, 0f, 0f))).gameObject;
+        coat = RE4Kit.Part("Jacket", chest, () =>
+        {
+            Hull(jacket, (-0.17f, 0.132f, 0.094f, 0f, 0f), (-0.12f, 0.128f, 0.09f, 0f, 0f), (0.05f, 0.15f, 0.105f, 0f, 0f), (0.24f, 0.18f, 0.105f, 0f, 0f), (0.33f, 0.105f, 0.072f, 0f, 0f), (0.375f, 0.074f, 0.068f, 0.004f, 0f));
+            foreach (float k in new[] { -1f, 1f }) RE4Kit.Blob(V(k * 0.185f, 0.25f, 0f), V(0.17f, 0.15f, 0.165f), jacket, 12);
+            foreach (float k in new[] { -1f, 1f }) Shard(jacket, V(k * 0.022f, 0.3f, 0.082f), V(k * 0.072f, 0.42f, -0.01f), V(1f, 0f, k * 0.5f), 0.03f, 0.008f);     // collar
+            RE4Kit.Beam(V(0f, -0.16f, 0.095f), V(0f, 0.27f, 0.107f), 0.012f, 0.004f, shade, 1f, false, false);
+        }).gameObject;
+        bare = RE4Kit.Part("Bare", head, () =>
+        {
+            RE4Kit.Tube(V(0f, -0.11f, -0.012f), V(0f, 0.06f, 0f), 0.056f, face, 12, true, true, 0.052f);
+            RE4Kit.Blob(V(0f, 0.15f, 0f), V(0.152f, 0.2f, 0.19f), face, 16);
+            RE4Kit.Blob(V(0f, 0.075f, 0.03f), V(0.112f, 0.115f, 0.125f), face, 14);
+            Shard(face, V(0f, 0.1f, 0.093f), V(0f, 0.152f, 0.082f), Vector3.right, 0.015f, 0.014f);
+            RE4Kit.Blob(V(0f, 0.183f, -0.02f), V(0.166f, 0.17f, 0.185f), hair, 16);
+            RE4Kit.Blob(V(0f, 0.12f, -0.055f), V(0.146f, 0.16f, 0.1f), hair, 12);
+            foreach (float k in new[] { -1f, 1f })
+            {
+                RE4Kit.Blob(V(k * 0.078f, 0.125f, -0.005f), V(0.018f, 0.058f, 0.036f), face, 8);
+                RE4Kit.Blob(V(k * 0.032f, 0.142f, 0.079f), V(0.03f, 0.013f, 0.016f), shade, 8);
+                RE4Kit.Beam(V(k * 0.014f, 0.158f, 0.092f), V(k * 0.052f, 0.162f, 0.075f), 0.012f, 0.006f, hair, 1f, false, false);
+            }
+            RE4Kit.Beam(V(-0.02f, 0.072f, 0.0905f), V(0.02f, 0.072f, 0.0905f), 0.004f, 0.005f, shade, 1f, false, false);
+        }).gameObject;
+        for (int i = 0; i < 2; i++)
+        {
+            sleeves[i] = new RE4ArmRig(transform, i == 0);
+            trousers[i] = new RE4LegRig(transform, i == 0 ? "LeftLeg" : "RightLeg");
+            foreach (var root in new[] { sleeves[i].root, trousers[i].root })
+                foreach (var r in root.GetComponentsInChildren<SkinnedMeshRenderer>(true)) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+        }
+        Refresh();
+    }
+
+    /// <summary>Your clothes under one limb (or all of it), or the suit's dark skin.</summary>
+    public void Dress(bool on) { for (int i = 0; i < dressed.Length; i++) Dress(i, on); }
+    void Dress(int limb, bool on)
+    {
+        if (on) BuildClothes();
+        if (dressed[limb] == on) return;
+        dressed[limb] = on;
+        if (!on && limb < Body) for (int i = 0; i < plates.Count; i++) if (LimbOf(i) == limb && home[i]) plates[i].t.localScale = Vector3.one;
+        Refresh();
+    }
+
+    void Refresh()
+    {
+        bool limbsToo = look != Look.Torso;
+        static void Set(GameObject g, bool on) { if (g && g.activeSelf != on) g.SetActive(on); }
+        for (int i = 0; i < skins.Length; i++) foreach (var g in skins[i]) Set(g, underOn && !dressed[i]);
+        if (!coat) return;
+        Set(coat, underOn && dressed[Body]);
+        Set(seat, underOn && dressed[Body]);
+        Set(bare, underOn && dressed[HeadLimb] && limbsToo);
+        for (int i = 0; i < 2; i++)
+        {
+            sleeves[i].Shown = underOn && dressed[Arms + i] && limbsToo;
+            trousers[i].Shown = underOn && dressed[Legs + i] && limbsToo;
+        }
+    }
+
+    /// <summary>The clothes' arms and legs along the figure's own.</summary>
+    void PlaceClothes()
+    {
+        if (!coat) return;
+        for (int i = 0; i < 2; i++)
+        {
+            float k = i == 0 ? -1f : 1f;
+            if (sleeves[i].Shown)
+            {
+                Vector3 a = shoulder[i].position, e = elbow[i].position, w = hand[i].position;
+                sleeves[i].Place(a, w, Quaternion.LookRotation(-hand[i].up, hand[i].right * k), e - (a + w) * 0.5f - transform.forward * 0.01f, 1f);
+            }
+            if (trousers[i].Shown)
+            {
+                Vector3 a = thigh[i].position, e = knee[i].position, w = foot[i].position + foot[i].up * 0.02f;
+                trousers[i].Place(a, w, foot[i].rotation, e - (a + w) * 0.5f + thigh[i].forward * 0.01f);
+            }
+        }
+    }
 
     static void Boot()
     {
@@ -353,29 +483,53 @@ public class RE4SuitFigure : MonoBehaviour
         float k = side == 0 ? -1f : 1f;
         var root = new GameObject("SuitArm").transform;
         root.SetParent(parent, false);
-        RE4Kit.Part("Forearm", root, () => { Forearm(k); RE4Kit.Tube(Vector3.zero, V(0f, -0.27f, 0f), 0.045f, dark, 10, true, true, 0.032f); });
+        RE4Kit.Part("Forearm", root, () => Forearm(k));
         RE4Kit.Part("Glove", root, () => Glove(k)).localPosition = V(0f, -0.27f, 0f);
+        RE4Kit.Part("Under", root, () => RE4Kit.Tube(Vector3.zero, V(0f, -0.27f, 0f), 0.045f, dark, 10, true, true, 0.032f));
         foreach (var r in root.GetComponentsInChildren<MeshRenderer>()) RE4Surfaces.NoShadows(r);
         return root;
     }
 
+    /// <summary>The same arm with the glove and the forearm <paramref name="off"/> (0-1) of the way back up it, your own hand coming out.</summary>
+    public static void SlideAlone(Transform arm, float gloveOff, float foreOff)
+    {
+        Transform fore = arm.GetChild(0), glove = arm.GetChild(1), skin = arm.GetChild(2);
+        bool off = gloveOff > 0f || foreOff > 0f;
+        if (skin.gameObject.activeSelf == off) skin.gameObject.SetActive(!off);
+        float loose = off ? 1f + 0.22f * Smooth(Mathf.Max(gloveOff, foreOff) * 8f) : 1f, g = Smooth(gloveOff), f = Smooth(foreOff);
+        glove.localPosition = V(0f, Mathf.Lerp(-0.27f, 0.16f, g), 0f);
+        glove.localScale = V(loose + 0.25f * g, 1f - 0.45f * g, loose + 0.25f * g);
+        fore.localPosition = V(0f, 0.42f * f, 0f);
+        fore.localScale = V(loose, 1f - 0.3f * f, loose);
+        if (glove.gameObject.activeSelf == gloveOff >= 1f) glove.gameObject.SetActive(gloveOff < 1f);
+        if (fore.gameObject.activeSelf == foreOff >= 1f) fore.gameObject.SetActive(foreOff < 1f);
+    }
+
+    static float Smooth(float t) { t = Mathf.Clamp01(t); return t * t * (3f - 2f * t); }
+
     // ------------------------------------------------------------------ Showing it
 
     /// <summary>Seen or not; or not seen but still throwing a shadow (looking out of it).</summary>
-    public void Show(bool on, bool onlyShadow = false)
+    public void Show(bool on, bool onlyShadow = false) => SetLook(!on ? Look.Hidden : onlyShadow ? Look.Shadow : Look.Whole);
+
+    /// <summary>Only what you see of it on yourself: no head, arms or legs, and no shadow (you have none either).</summary>
+    public void ShowTorso() => SetLook(Look.Torso);
+
+    void SetLook(Look to)
     {
-        if (on == visible && onlyShadow == shadowOnly) return;
-        visible = on;
-        shadowOnly = onlyShadow;
+        if (to == look) return;
+        look = to;
+        var cast = to == Look.Shadow ? UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly : to == Look.Torso ? UnityEngine.Rendering.ShadowCastingMode.Off : UnityEngine.Rendering.ShadowCastingMode.On;
         foreach (var r in all)
         {
             if (!r) continue;
-            r.enabled = on;
-            r.shadowCastingMode = onlyShadow ? UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly : UnityEngine.Rendering.ShadowCastingMode.On;
+            r.enabled = to != Look.Hidden && (to != Look.Torso || !limbs.Contains(r));
+            r.shadowCastingMode = cast;
         }
+        Refresh();
     }
 
-    public void ShowUnder(bool on) { foreach (var g in unders) if (g.activeSelf != on) g.SetActive(on); }
+    public void ShowUnder(bool on) { if (underOn == on) return; underOn = on; Refresh(); }
 
     public void Trails(bool on) { foreach (var t in trails) if (t && t.emitting != on) t.emitting = on; }
 
@@ -383,11 +537,17 @@ public class RE4SuitFigure : MonoBehaviour
     public void Loose(int i, Vector3 at, Quaternion turn, float fit, float size = 1f)
     {
         var p = plates[i];
-        if (fit >= 1f)
+        home[i] = fit >= 1f;
+        if (home[i])
         {
+            // Over your clothes until the last one of that limb is there: then they clamp down
+            int limb = LimbOf(i);
+            bool all = limb >= 0 && dressed[limb];
             p.t.localPosition = Vector3.zero;
             p.t.localRotation = Quaternion.identity;
-            p.t.localScale = Vector3.one;
+            p.t.localScale = all && limb < HeadLimb ? V(Swell, 1f, Swell) : Vector3.one;
+            for (int j = 0; j < plates.Count && all; j++) all = LimbOf(j) != limb || home[j];
+            if (all) { Dress(limb, false); if (limb == HeadLimb) Dress(Body, false); }
             return;
         }
         Quaternion q = Quaternion.Slerp(turn, p.joint.rotation, fit);
@@ -398,6 +558,108 @@ public class RE4SuitFigure : MonoBehaviour
     }
 
     public Vector3 Home(int i) => plates[i].joint.TransformPoint(plates[i].middle);
+
+    // ------------------------------------------------------------------ Folding it back
+
+    const float Swell = 1.16f;          // how far a limb's plates open to clear the sleeve or trouser leg
+    float[] fold;
+    bool[] home;
+    bool folding;
+
+    /// <summary>
+    /// Plate i of the helmet, an arm or a leg <paramref name="off"/> of the way (0-1) to where it's stowed. Shown at the
+    /// next <see cref="Settle"/>.
+    /// </summary>
+    public void Fold(int i, float off) { fold[i] = off; folding = true; }
+
+    /// <summary>Nothing folded any more (it's leaving, or being put on afresh).</summary>
+    public void Unfold()
+    {
+        folding = false;
+        System.Array.Clear(fold, 0, fold.Length);
+        foreach (var p in plates) p.t.gameObject.SetActive(true);
+    }
+
+    /// <summary>After posing: everything that hangs on the pose, but not by a joint of its own.</summary>
+    public void Settle()
+    {
+        if (folding)
+        {
+            bool any = false;
+            for (int limb = 0; limb < Body; limb++)
+            {
+                float most = 0f;
+                for (int i = 0; i < plates.Count; i++) if (LimbOf(i) == limb) most = Mathf.Max(most, fold[i]);
+                any |= most > 0f;
+                Dress(limb, most > 0f);
+                if (limb == HeadLimb) Dress(Body, most > 0f);
+                float loose = Mathf.Lerp(1f, Swell, Smooth(most * 8f));
+                for (int i = 0; i < plates.Count; i++)
+                {
+                    if (LimbOf(i) != limb) continue;
+                    if (limb == HeadLimb) FoldHelmet(i, fold[i]); else Slide(i, limb, fold[i], loose);
+                    // Looking down at yourself, the arms the plates run along aren't yours
+                    bool seen = look != Look.Torso || limb >= Legs || fold[i] >= 1f;
+                    if (plates[i].t.gameObject.activeSelf != seen) plates[i].t.gameObject.SetActive(seen);
+                }
+            }
+            folding = any;
+            if (!any) foreach (var p in plates) if (!p.t.gameObject.activeSelf) p.t.gameObject.SetActive(true);
+        }
+        PlaceClothes();
+    }
+
+    // Where the plates of a limb stack: metres down from its root joint, how thin and how wide they get
+    static readonly Vector3[] armStack = { V(0.080f, 0.17f, 1.14f), V(0.112f, 0.13f, 1.28f), V(0.142f, 0.20f, 1.50f) },
+                              legStack = { V(0.095f, 0.11f, 1.07f), V(0.133f, 0.085f, 1.42f), V(0.165f, 0.28f, 1.72f) };
+
+    void Slide(int i, int limb, float off, float loose)
+    {
+        var p = plates[i];
+        int seg = SegmentOf(i), side = limb % 2;
+        bool arm = limb < Legs;
+        if (off <= 0f)
+        {
+            p.t.localPosition = Vector3.zero;
+            p.t.localRotation = Quaternion.identity;
+            p.t.localScale = V(loose, 1f, loose);
+            return;
+        }
+        Transform a = arm ? shoulder[side] : thigh[side], b = arm ? elbow[side] : knee[side], c = arm ? hand[side] : foot[side];
+        float l1 = arm ? 0.3f : 0.45f, l2 = arm ? 0.27f : 0.43f, k = Smooth(off);
+        var stack = (arm ? armStack : legStack)[seg];
+        float from = -p.middle.y + (seg > 0 ? l1 : 0f) + (seg > 1 ? l2 : 0f), d = Mathf.Lerp(from, stack.x, k);
+
+        // Along the bent limb, turning with it as it passes a joint
+        Vector3 at = d < l1 ? a.position - a.up * d : d < l1 + l2 ? b.position - b.up * (d - l1) : c.position - c.up * (d - l1 - l2);
+        Quaternion q = Quaternion.Slerp(Quaternion.Slerp(a.rotation, b.rotation, Mathf.InverseLerp(l1 - 0.07f, l1 + 0.07f, d)), c.rotation, Mathf.InverseLerp(l1 + l2 - 0.06f, l1 + l2 + 0.04f, d));
+        float wide = Mathf.Lerp(loose, stack.z, k);
+        var size = V(wide, Mathf.Lerp(1f, stack.y, k), !arm && seg == 2 ? Mathf.Lerp(loose, 0.68f, k) : wide);
+        p.t.localScale = size;
+        p.t.SetPositionAndRotation(at - q * Vector3.Scale(size, p.middle), q);
+    }
+
+    /// <summary>One half of the helmet: out to its side, back over the shoulder, and flat behind the neck.</summary>
+    void FoldHelmet(int i, float off)
+    {
+        var p = plates[i];
+        if (off <= 0f)
+        {
+            p.t.localPosition = Vector3.zero;
+            p.t.localRotation = Quaternion.identity;
+            p.t.localScale = Vector3.one;
+            return;
+        }
+        float k = i == HelmetFrom ? -1f : 1f, open = Smooth(off * 2.4f), back = Smooth((off - 0.28f) / 0.72f);
+        Quaternion q0 = head.rotation * Quaternion.Euler(0f, k * 38f * open, k * -16f * open), q1 = chest.rotation * Quaternion.Euler(-112f, k * 12f, k * 8f);
+        Vector3 at0 = p.joint.TransformPoint(p.middle + V(k * 0.12f * open, 0.02f * open, -0.02f * open)), at1 = chest.TransformPoint(V(k * 0.062f, 0.345f, -0.205f));
+        Vector3 over = chest.TransformPoint(V(k * 0.2f, 0.62f, -0.2f));
+        Vector3 at = Vector3.Lerp(Vector3.Lerp(at0, over, back), Vector3.Lerp(over, at1, back), back);
+        Quaternion q = Quaternion.Slerp(q0, q1, back);
+        var size = Vector3.Lerp(Vector3.one, V(0.92f, 0.42f, 0.62f), back);
+        p.t.localScale = size;
+        p.t.SetPositionAndRotation(at - q * Vector3.Scale(size, p.middle), q);
+    }
 
     // ------------------------------------------------------------------ Moving it
 
@@ -424,6 +686,30 @@ public class RE4SuitFigure : MonoBehaviour
 
     static Quaternion Q(float x, float y, float z) => Quaternion.Euler(x, y, z);
 
+    /// <summary>
+    /// On someone seen through their own eyes: the shoulders here, the back along <paramref name="up"/>. Shorter in the
+    /// waist than the figure stands, as your eyes are lower than its own.
+    /// </summary>
+    public void Wear(Vector3 shoulders, Vector3 up, Vector3 fwd)
+    {
+        const float waist = 0.15f;
+        var q = Quaternion.LookRotation(Vector3.ProjectOnPlane(fwd, up), up);
+        hips.localPosition = Vector3.up;
+        chest.localPosition = V(0f, waist, 0f);
+        hips.localRotation = chest.localRotation = head.localRotation = Quaternion.identity;
+        for (int i = 0; i < 2; i++)
+        {
+            float s = i == 0 ? -1f : 1f;
+            shoulder[i].localRotation = Q(0f, 0f, s * 9f);
+            thigh[i].localRotation = Q(0f, 0f, s * 2f);
+            elbow[i].localRotation = hand[i].localRotation = knee[i].localRotation = foot[i].localRotation = Quaternion.identity;
+        }
+        for (int i = 0; i < VaneCount; i++) vane[i].localRotation = Folded(i);
+        transform.SetPositionAndRotation(shoulders - q * V(0f, 1f + waist + 0.27f, 0f), q);
+    }
+
+    static Quaternion Folded(int i) => Q(-6f, 0f, (i % 2 == 0 ? 1f : -1f) * (i < 2 ? 172f : 176f));
+
     /// <summary><paramref name="k"/>: how much of the way to the new pose to go (1: all of it).</summary>
     public void Pose(in Doing d, float k, float time)
     {
@@ -436,6 +722,7 @@ public class RE4SuitFigure : MonoBehaviour
         // Standing: feet planted; hovering: hanging a little forward, one knee up; at speed: straight as a dart
         float dip = Mathf.Abs(Mathf.Cos(d.stride)) * d.step * (1f - fly) * 0.035f;
         hips.localPosition = Vector3.Lerp(hips.localPosition, V(0f, 1f - dip - 0.34f * d.slam + 0.03f * air * breathe, 0f), k);
+        chest.localPosition = Vector3.Lerp(chest.localPosition, V(0f, 0.22f, 0f), k);
         Turn(hips, Q(4f * air + 24f * d.slam + 6f * d.step * (1f - fly), 0f, 0f));
         Turn(chest, Q(-4f * air - 10f * fast + 16f * d.slam - 8f * d.hold + breathe * 0.8f, -swing * 9f, 0f));
         Turn(head, Q(-52f * fast * (1f - 0.4f * d.slam) - 14f * d.hold + Mathf.Clamp(d.lookPitch, -45f, 45f) * 0.5f * (1f - fast), 0f, 0f));
@@ -483,7 +770,7 @@ public class RE4SuitFigure : MonoBehaviour
             float s = i % 2 == 0 ? -1f : 1f;
             bool upper = i < 2;
             float flick = Mathf.Sin(time * (upper ? 5.2f : 6.3f) + i) * 3f * air;
-            Quaternion folded = Q(-6f, 0f, -s * (upper ? 172f : 176f)), open = Q(-20f, 0f, -s * ((upper ? 52f : 112f) + flick)), swept = Q(-24f, 0f, -s * (upper ? 142f : 160f));
+            Quaternion folded = Folded(i), open = Q(-20f, 0f, -s * ((upper ? 52f : 112f) + flick)), swept = Q(-24f, 0f, -s * (upper ? 142f : 160f));
             Turn(vane[i], Quaternion.Slerp(folded, Quaternion.Slerp(open, swept, fast), d.spread));
         }
     }
