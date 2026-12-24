@@ -12,6 +12,8 @@ using UnityEngine;
 /// - Zipline, swing bar, paraglider, grappling hook: hands round the handle, the bar, the steering lines, the launcher.
 /// - Poles: hand over hand, thumbs up, boots gripping it from both sides. Bars: like a hold, fingers right round.
 /// - Slides and drop kicks: boots first.
+/// With the suit on but folded back (<see cref="RE4Suit.Disarmed"/>) your legs carry you in plain sight as well, under its
+/// belt, and the suit is told where your hips are (<see cref="RE4Suit.Wear"/>).
 /// The gun is stowed when its hand is needed (<see cref="RE4Parkour.HandsBusy"/>).
 /// </summary>
 [RequireComponent(typeof(RE4Parkour))]
@@ -116,6 +118,10 @@ public class RE4ClimbBody : MonoBehaviour
     readonly HandPose[] pipePoses = new HandPose[pipeSizes.Length];
     Transform launcher;
     Transform[] lineGrips;
+    bool worn;                                              // the suit's chest and belt are on you, its arms and legs aren't
+
+    /// <summary>The suit's gauntlets (left, right) while they slide on or off: your hands are in them. Null otherwise.</summary>
+    [System.NonSerialized] public Transform[] gauntlets;
 
     void Awake()
     {
@@ -207,6 +213,7 @@ public class RE4ClimbBody : MonoBehaviour
     {
         float dt = Time.deltaTime;
         state = parkour.State;
+        worn = player.Suit && player.Suit.Disarmed && !player.BuildMode;
         if (state != last) { stateAt = Time.time; if (Hangs) wasHopping = false; }
         Vector3 moved = transform.position - lastPos;
         if (moved.sqrMagnitude > 4f)                         // put somewhere else: start afresh there
@@ -232,6 +239,7 @@ public class RE4ClimbBody : MonoBehaviour
         UpdateLegs(moved, dt);
 
         if (Hangs) wasHopping = parkour.Hopping;
+        if (player.Suit && player.Suit.Worn) { Vector3 fwd = Facing(); player.Suit.Wear(Hips(fwd), fwd, state == RE4Parkour.Move.Rolling ? parkour.CameraPitch : 0f); }
         lastPos = transform.position;
         lastVel = vel;
         last = state;
@@ -265,6 +273,26 @@ public class RE4ClimbBody : MonoBehaviour
         return transform.forward;
     }
 
+    /// <summary>The middle of the hips.</summary>
+    Vector3 Hips(Vector3 fwd)
+    {
+        Vector3 up = Vector3.up, feet = transform.position, eye = player.Cam.transform.position;
+        switch (state)
+        {
+            case RE4Parkour.Move.Hanging: case RE4Parkour.Move.BarHanging: return feet + up * 0.95f - fwd * 0.05f;
+            case RE4Parkour.Move.Ziplining: return eye - up * 0.68f - fwd * 0.12f;
+            case RE4Parkour.Move.Swinging: return eye - (up * Mathf.Cos(parkour.BarAngle) - fwd * Mathf.Sin(parkour.BarAngle)) * 0.68f;
+            case RE4Parkour.Move.Sliding: return feet + up * Mathf.Max(0.16f, eye.y - feet.y - 0.68f) + fwd * 0.10f;
+            case RE4Parkour.Move.DropKicking: return eye - up * 0.52f + fwd * 0.05f;
+            case RE4Parkour.Move.None: case RE4Parkour.Move.WallRunning: case RE4Parkour.Move.Grappling: case RE4Parkour.Move.Vaulting:
+                if (!worn) break;
+                // On your feet: lower and further back the more you crouch
+                float tall = Mathf.InverseLerp(1f, 1.6f, eye.y - feet.y);
+                return new Vector3(eye.x, feet.y, eye.z) + up * Mathf.Lerp(0.46f, 0.97f, tall) - fwd * Mathf.Lerp(0.26f, 0.07f, tall);
+        }
+        return feet + up * 0.95f;
+    }
+
     // ------------------------------------------------------------------ arms
 
     void UpdateArm(Arm a, Vector3 moved, float dt)
@@ -276,8 +304,17 @@ public class RE4ClimbBody : MonoBehaviour
         HandPose pose = null;
         float scale = 1f;
         RE4Grip grip = null;
-        bool scenery = OnScenery(a, fwd, right, ref g, ref pose);
+        Transform gauntlet = gauntlets != null ? gauntlets[a.side < 0f ? 0 : 1] : null;
+        bool scenery = !gauntlet && OnScenery(a, fwd, right, ref g, ref pose);
         if (scenery) g.key = ((int)state * 1000 + a.plants % 1000) * 2 + 1;
+        else if (gauntlet)
+        {
+            g.key = 4;
+            g.pos = gauntlet.TransformPoint(new Vector3(0f, -0.27f, 0f));
+            g.rot = Quaternion.LookRotation(-gauntlet.up, gauntlet.right * a.side);
+            g.time = 0.15f;
+            pose = HandPose.Relaxed;
+        }
         else
         {
             grip = RE4Grip.Find(a.side < 0f);
@@ -300,7 +337,7 @@ public class RE4ClimbBody : MonoBehaviour
                 pose = HandPose.Relaxed;
             }
         }
-        bool free = !scenery && !grip, shown = a.rig.Shown;
+        bool free = !scenery && !grip && !gauntlet, shown = a.rig.Shown;
 
         // Coming into view: hands on scenery come up from below; weapons bring theirs along
         if (!shown)
@@ -315,7 +352,7 @@ public class RE4ClimbBody : MonoBehaviour
         }
         if (free && Scoped) { a.rig.Shown = false; return; }           // eye to the scope: the gun isn't drawn either
 
-        bool jumped = a.glide.Follow(g, moved, grip && (!shown && !grip.joins || grip.snap));
+        bool jumped = a.glide.Follow(g, moved, grip ? !shown && !grip.joins || grip.snap : gauntlet && !shown);
         if (jumped) { a.from.Set(a.now); a.fromScale = a.scale; }
         float left = a.glide.left;
         if (free && left <= 0.001f) { a.rig.Shown = false; a.onScenery = false; return; }
@@ -347,6 +384,13 @@ public class RE4ClimbBody : MonoBehaviour
         {
             const float most = (RE4BodyMesh.UpperArm + RE4BodyMesh.Forearm) * 1.12f;
             hand = a.glide.pos = shoulder + Vector3.ClampMagnitude(hand - shoulder, most);
+        }
+        if (gauntlet)
+        {
+            // The forearm where the gauntlet's is, whatever that takes further up
+            Vector3 elbow = gauntlet.position + hand - g.pos;
+            shoulder = elbow + (withView - elbow).normalized * RE4BodyMesh.UpperArm;
+            pole = elbow - (shoulder + hand) * 0.5f;
         }
         a.rig.Shown = true;
         a.rig.Pose(a.now);
@@ -670,6 +714,7 @@ public class RE4ClimbBody : MonoBehaviour
     {
         Vector3 up = Vector3.up, fwd = Facing(), right = Vector3.Cross(up, fwd), feet = transform.position, eye = player.Cam.transform.position;
         float p = parkour.MoveProgress;
+        Vector3 hips = Hips(fwd);
 
         // Dangling legs lag behind: a damped pendulum pushed by the body speeding up and slowing down
         float push = dt > 0f ? Mathf.Clamp(Vector3.Dot(vel - lastVel, fwd) / dt, -25f, 25f) : 0f;
@@ -679,7 +724,7 @@ public class RE4ClimbBody : MonoBehaviour
         foreach (var l in legs)
         {
             float s = l.side;
-            Vector3 hip = feet + up * 0.95f + right * (0.10f * s);
+            Vector3 hip = hips + right * ((worn ? 0.085f : 0.10f) * s);
             Goal g = default;
             g.key = (int)state * 1000 + 1;
             g.time = 0.18f;
@@ -693,7 +738,6 @@ public class RE4ClimbBody : MonoBehaviour
                     break;
                 case RE4Parkour.Move.Hanging:
                 case RE4Parkour.Move.BarHanging:
-                    hip += -fwd * 0.05f;
                     Brace(l, hip, feet, fwd, right, ref g);
                     break;
                 case RE4Parkour.Move.Climbing:
@@ -731,7 +775,6 @@ public class RE4ClimbBody : MonoBehaviour
                 {
                     // Trailing, knees soft, ankles nearly together
                     float a = 0.34f + swing + Mathf.Sin(Time.time * 2.3f + s * 0.5f) * 0.04f;
-                    hip = eye - up * 0.68f - fwd * 0.12f + right * (0.10f * s);
                     g.pos = hip - up * (0.80f * Mathf.Cos(a)) - fwd * (0.80f * Mathf.Sin(a)) - right * (0.03f * s);
                     g.rot = Quaternion.LookRotation(fwd * 0.75f - up * 0.65f, up);
                     break;
@@ -740,8 +783,6 @@ public class RE4ClimbBody : MonoBehaviour
                 {
                     // Legs lead the swing: kicked out in front going forward, tucked under coming back
                     float a = parkour.BarAngle + Mathf.Clamp(parkour.BarSpeed * 0.24f, -0.75f, 0.9f) + s * 0.04f;
-                    Vector3 body = up * Mathf.Cos(parkour.BarAngle) - fwd * Mathf.Sin(parkour.BarAngle);
-                    hip = eye - body * 0.68f + right * (0.10f * s);
                     float len = Mathf.Lerp(0.74f, 0.89f, Mathf.Clamp01(parkour.BarSpeed * 0.3f + 0.5f));
                     Vector3 down = -up * Mathf.Cos(a) + fwd * Mathf.Sin(a);
                     g.pos = hip + down * len - right * (0.04f * s);
@@ -760,7 +801,6 @@ public class RE4ClimbBody : MonoBehaviour
                 {
                     // Right leg out straight, the left one folded under it
                     float shake = Mathf.Sin(Time.time * 47f + s) * 0.006f;
-                    hip = feet + up * Mathf.Max(0.16f, eye.y - feet.y - 0.68f) + fwd * 0.10f + right * (0.10f * s);
                     g.pos = s > 0f ? hip + fwd * 0.90f + up * (shake + 0.06f) : hip + fwd * 0.50f + up * (shake - 0.03f) - right * 0.06f;
                     g.pole = s > 0f ? up : up - right * 0.7f;
                     g.rot = Quaternion.LookRotation(up * (s > 0f ? 1f : 0.55f) + fwd * 0.55f, -fwd);
@@ -770,7 +810,6 @@ public class RE4ClimbBody : MonoBehaviour
                 case RE4Parkour.Move.DropKicking:
                 {
                     float o = parkour.KickLanded ? 0f : 1f;
-                    hip = eye - up * 0.52f + fwd * 0.05f + right * (0.10f * s);
                     g.key += (int)o;
                     g.pos = hip + fwd * (0.70f + 0.21f * o) + up * (0.02f + 0.13f * o) - right * (0.02f * s);
                     g.pole = up + right * (0.3f * s);
@@ -778,6 +817,10 @@ public class RE4ClimbBody : MonoBehaviour
                     g.time = parkour.KickLanded ? 0.3f : 0.14f;
                     break;
                 }
+                case RE4Parkour.Move.None: case RE4Parkour.Move.WallRunning: case RE4Parkour.Move.Grappling: case RE4Parkour.Move.Vaulting:
+                    on = worn;
+                    if (on) OnFoot(l, hip, feet, fwd, right, ref g);
+                    break;
                 default:
                     on = false;
                     break;
@@ -789,6 +832,32 @@ public class RE4ClimbBody : MonoBehaviour
             l.rig.Shown = true;
             l.rig.Place(hip, l.glide.pos, l.glide.rot, l.knee);
         }
+    }
+
+    /// <summary>Standing, walking and running in step with the view's bob; drawn up a little in the air.</summary>
+    void OnFoot(Leg l, Vector3 hip, Vector3 feet, Vector3 fwd, Vector3 right, ref Goal g)
+    {
+        float s = l.side, eye = player.Cam.transform.position.y - feet.y, low = Mathf.InverseLerp(1.6f, 1.05f, eye);
+        bool wall = state == RE4Parkour.Move.WallRunning;
+        if (!player.IsGrounded && !wall)
+        {
+            float up = Mathf.Clamp(vel.y * 0.02f, -0.06f, 0.06f), split = state == RE4Parkour.Move.Vaulting ? 0.3f : 0.13f;
+            g.key += 1;
+            g.pos = hip - Vector3.up * (0.76f - up - 0.24f * low) + fwd * (s > 0f ? split : -split - 0.1f);
+            g.rot = Quaternion.LookRotation(fwd * 0.85f - Vector3.up * (s > 0f ? 0.25f : 0.6f), Vector3.up);
+            return;
+        }
+        Vector3 flat = new Vector3(vel.x, 0f, vel.z);
+        float speed = flat.magnitude, go = Mathf.Clamp01(speed / 2.4f), phase = (wall ? StateTime * 13f : player.StridePhase) + (s > 0f ? 0f : Mathf.PI);
+        float reach = go * Mathf.Lerp(0.27f, 0.42f, Mathf.InverseLerp(2.8f, 5.5f, speed)) * (1f - 0.35f * low), lift = Mathf.Max(0f, -Mathf.Sin(phase)) * go;
+        Vector3 way = speed > 0.1f ? flat / speed : fwd;
+        // Crouched: one foot ahead, the other back on its toes
+        Vector3 at = feet + right * ((0.10f + 0.03f * low) * s) + fwd * (Mathf.Lerp(0.03f * s, s < 0f ? 0.16f : -0.36f, low) * (1f - 0.6f * go) - 0.05f) + way * (reach * Mathf.Cos(phase));
+        if (!wall) at = OnTop(at, 0.7f);
+        float heel = Mathf.Max(s > 0f ? 0.45f * low * (1f - go) : 0f, lift * 0.7f);
+        g.pos = at + Vector3.up * (0.10f + 0.13f * lift + 0.10f * heel);
+        g.rot = Quaternion.LookRotation(fwd * (1f - 0.4f * heel) - Vector3.up * heel + right * (0.12f * s), Vector3.up);
+        g.pole = fwd + right * (0.16f * s);
     }
 
     /// <summary>The ball of the foot on a wall, heel hanging back.</summary>

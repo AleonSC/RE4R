@@ -3,12 +3,18 @@ using UnityEngine;
 
 /// <summary>
 /// Wearing the Stormglass suit. Claimed from its stand at the top of the spire (<see cref="RE4SuitStand"/>), where it
-/// builds itself round you; from then on the Suit key calls it down out of the sky, or sends it away.
+/// builds itself round you; from then on the Suit key calls it down out of the sky. While it's worn a tap disarms it or arms
+/// it again, and holding the key sends it away.
 /// <para>
 /// In it you walk, take off with Jump and fly where you look: Crouch goes down and lands, Sprint is a boost. Fire throws
 /// lightning that jumps from one zombie to the next, holding Aim gathers a strike out of the sky, and Melee is a shock all
 /// round you, or a dive to the ground from higher up. All of it draws on a charge that comes back by itself.
 /// Falls don't hurt, hits hurt less, and the walls round the city no longer hold you.
+/// </para>
+/// <para>
+/// Disarmed, the helmet folds back and the plates of the arms and legs run up under the shoulders and the belt: only the
+/// chest and the belt stay on, and you're yourself again, with your weapons, your hook and everything else you do on foot
+/// (<see cref="RE4Player.Suited"/> is false). Arming it works anywhere, whatever you're hanging from, and keeps your speed.
 /// </para>
 /// Added automatically by RE4Player, which hands over moving (<see cref="Drive"/>) while it's worn.
 /// </summary>
@@ -27,9 +33,18 @@ public class RE4Suit : MonoBehaviour
     public float boltRange = 90f, strikeTime = 0.8f;
     [Range(0f, 1f), Tooltip("Share of a hit that gets through.")]
     public float damageTaken = 0.3f;
+    [Range(0f, 1f), Tooltip("The same while it's disarmed.")]
+    public float damageTakenDisarmed = 0.6f;
 
-    enum Phase { Off, Claiming, Calling, On }
+    // On: in full. Disarming, Disarmed, Arming: see above. RE4Player.Suited (the suit does the moving) in all but Off and Disarmed.
+    enum Phase { Off, Claiming, Calling, On, Disarming, Disarmed, Arming }
     Phase phase;
+    const float DisarmTime = 0.8f, ArmTime = 0.6f, HoldTime = 0.5f;
+    const float LetGoAt = 0.62f;              // how far folded back (0-1) before you're on your own again
+    float away;                               // the helmet and limbs: 0 on, 1 folded back
+    bool pressing;                            // the Suit key is down, and will count when it's let go or held long enough
+    float pressedAt;
+    Vector3 lastAt, went;                     // how fast you're really going, whatever is moving you
     bool claimed, flying, diving, inside;     // inside: looking out of the helmet
     float charge = 100f, usedAt, airSince, diveFrom, diveSince, landedAt = -10f;
     Vector3 vel;
@@ -65,9 +80,13 @@ public class RE4Suit : MonoBehaviour
 
     AudioSource wind, buzz;
     Sfx.Bank spark, bigSpark, plate, boost, step, thunder;
-    AudioClip wake, sleep;
+    AudioClip wake, sleep, foldUp, foldOut;
 
     public bool Flying => phase != Phase.Off && flying;
+    /// <summary>It's on you, armed or not.</summary>
+    public bool Worn => phase != Phase.Off;
+    /// <summary>On you, but the helmet, arms and legs are folded back and you move as if it weren't there.</summary>
+    public bool Disarmed => phase == Phase.Disarmed;
     static Color Storm => RE4SuitFigure.Storm;
     const int Solid = ~(1 << 2);
 
@@ -96,6 +115,8 @@ public class RE4Suit : MonoBehaviour
         thunder = Sfx.Thunder();
         wake = Sfx.SuitWake();
         sleep = Sfx.SuitSleep();
+        foldUp = Sfx.SuitFold(false);
+        foldOut = Sfx.SuitFold(true);
     }
 
     // ------------------------------------------------------------------ On and off
@@ -107,18 +128,20 @@ public class RE4Suit : MonoBehaviour
         if (!torch) torch = player.Cam.GetComponent<RE4Flashlight>();
         if (!weapons) weapons = player.Cam.GetComponent<RE4WeaponSwitcher>();
         if (!climbBody) climbBody = GetComponent<RE4ClimbBody>();
-        if (climbBody) climbBody.enabled = false;
+        if (climbBody) { climbBody.enabled = false; climbBody.gauntlets = null; }
         if (f) figure = f;
         if (!figure) figure = RE4SuitFigure.Create();
         if (!arms[0])
             for (int i = 0; i < 2; i++) arms[i] = RE4SuitFigure.ArmAlone(player.Cam.transform, i);
-        foreach (var a in arms) a.gameObject.SetActive(false);
+        foreach (var a in arms) { RE4SuitFigure.SlideAlone(a, 0f, 0f); a.gameObject.SetActive(false); }
         figure.gameObject.SetActive(true);
+        figure.Unfold();
         figure.Show(true);
         player.Suited = true;
         charge = 100f;
         strike = shake = 0f;
-        diving = boosting = false;
+        diving = boosting = pressing = false;
+        away = 0f;
         marked = null;
         wind.volume = buzz.volume = 0f;
         wind.Play();
@@ -152,9 +175,10 @@ public class RE4Suit : MonoBehaviour
     void TakeOff()
     {
         if (!RE4CityBlock.InsideWalls(transform.position, 1.5f)) { RE4AmmoBox.ShowNotice("Not out here. Fly back over the wall first"); return; }
+        bool armed = player.Suited;
         Vector3 v = vel;
         Lose();
-        player.LeaveSuit(Vector3.ClampMagnitude(v, 12f));
+        if (armed) player.LeaveSuit(Vector3.ClampMagnitude(v, 12f));
     }
 
     /// <summary>It's gone, at once (sent away, or you went down in it).</summary>
@@ -162,32 +186,45 @@ public class RE4Suit : MonoBehaviour
     {
         if (phase == Phase.Off) return;
         StopAllCoroutines();
-        phase = Phase.Off;
-        flying = diving = false;
-        orbitShare = strike = 0f;
-        vel = Vector3.zero;
-        player.Cam.transform.localRotation = Quaternion.identity;
-        player.LeaveSuit(Vector3.zero);
-        foreach (var a in arms) a.gameObject.SetActive(false);
-        wind.Stop();
-        buzz.Stop();
-        if (mark) mark.gameObject.SetActive(false);
-        if (torch) torch.from = null;
-        if (climbBody) climbBody.enabled = true;
-        if (!player.BuildMode) { GameInput.Suppressed = false; if (weapons) weapons.Holstered = false; }
+        Release();
         RE4CityBlock.OpenSky(false);
         Sfx.Play2D(sleep, 0.8f);
-        figure.Trails(false);
         figure.Show(true);
         figure.ShowUnder(false);
         RE4SuitFigure.Power(1f);
         StartCoroutine(Leaving());
+        figure.Unfold();
+    }
+
+    /// <summary>Everything the suit had hold of is yours again. (Disarmed, most of it was already.)</summary>
+    void Release()
+    {
+        bool armed = player.Suited;
+        phase = Phase.Off;
+        flying = diving = boosting = pressing = false;
+        orbitShare = strike = viewBack = 0f;
+        vel = Vector3.zero;
+        if (armed) player.LeaveSuit(Vector3.zero);
+        LetGo();
+    }
+
+    /// <summary>Hands, eyes and ears back to normal; the weapon comes out again.</summary>
+    void LetGo()
+    {
+        foreach (var a in arms) if (a) a.gameObject.SetActive(false);
+        if (wind) { wind.Stop(); buzz.Stop(); }
+        if (mark) mark.gameObject.SetActive(false);
+        if (torch) torch.from = null;
+        if (climbBody) { climbBody.gauntlets = null; climbBody.enabled = true; }
+        if (figure) figure.Trails(false);
+        if (!player.BuildMode) { GameInput.Suppressed = false; if (weapons) weapons.Holstered = false; }
     }
 
     /// <summary>What gets through of a hit.</summary>
     public int Absorb(int damage)
     {
         if (phase == Phase.Claiming || damage <= 0) return 0;
+        if (phase == Phase.Disarmed) { Sfx.Play2D(spark.Next(), 0.4f); return Mathf.Max(1, Mathf.RoundToInt(damage * damageTakenDisarmed)); }
         shake = Mathf.Max(shake, 0.4f);
         Crackle(3);
         return Mathf.Max(1, Mathf.RoundToInt(damage * damageTaken));
@@ -195,8 +232,174 @@ public class RE4Suit : MonoBehaviour
 
     void OnDisable()
     {
-        if (phase != Phase.Off) { phase = Phase.Off; player.Suited = false; GameInput.Suppressed = false; }
+        if (phase == Phase.Off) return;
+        StopAllCoroutines();
+        if (player && cc && player.Cam) Release();
+        phase = Phase.Off;
+        GameInput.Suppressed = false;
+        RE4CityBlock.OpenSky(false);
+        if (figure) figure.gameObject.SetActive(false);
     }
+
+    // ------------------------------------------------------------------ Disarming and arming
+
+    /// <summary>
+    /// The Suit key. Nothing on: it's called at once. Worn: let go of it soon and the suit folds back or closes again; keep
+    /// it down and it's sent away.
+    /// </summary>
+    void Key()
+    {
+        if (KeyBindings.Pressed(GameAction.Suit))
+        {
+            if (!claimed) RE4AmmoBox.ShowNotice("The Stormglass suit is at the top of the spire");
+            else if (phase == Phase.Off) { if (!player.ActionLocked) Call(); }
+            else if (phase != Phase.Claiming && phase != Phase.Calling) { pressing = true; pressedAt = Time.time; }
+        }
+        if (!pressing) return;
+        if (!KeyBindings.Held(GameAction.Suit))
+        {
+            pressing = false;
+            if (phase == Phase.On || phase == Phase.Arming) Disarm();
+            else if (!player.ActionLocked) Arm();
+        }
+        else if (Time.time - pressedAt >= HoldTime) { pressing = false; TakeOff(); }
+    }
+
+    /// <summary>Fold back the helmet, arms and legs. Out beyond the walls only with something under your feet.</summary>
+    void Disarm()
+    {
+        if (diving) return;
+        if (!RE4CityBlock.InsideWalls(transform.position, 1.5f) && (flying || !cc.isGrounded)) { RE4AmmoBox.ShowNotice("Not out here. Land on something first"); return; }
+        phase = Phase.Disarming;
+        strike = aimLeft = aimRight = recoil = 0f;
+        boosting = false;
+        marked = null;
+        ShowMark(false, Vector3.up);
+        Sfx.Play2D(foldUp, 0.8f);
+        Crackle(4);
+    }
+
+    /// <summary>It's folded back far enough: down to you now, going the way you were.</summary>
+    void OnYourOwn()
+    {
+        phase = Phase.Disarmed;
+        Vector3 v = flying ? vel : new Vector3(vel.x, 0f, vel.z);
+        flying = false;
+        shake = viewBack = 0f;
+        vel = Vector3.zero;
+        lastAt = transform.position;
+        went = v;
+        player.LeaveSuit(Vector3.ClampMagnitude(v, 16f));
+        LetGo();
+        RE4SuitFigure.Power(0.55f);
+    }
+
+    /// <summary>Close it round you again, wherever you are: you let go of whatever you're holding on to, and keep your speed.</summary>
+    void Arm()
+    {
+        bool own = phase == Phase.Disarmed;
+        phase = Phase.Arming;
+        Sfx.Play2D(foldOut, 0.8f);
+        if (!own) return;                     // changed your mind halfway: it never let go of you
+        if (player.Parkour) player.Parkour.ResetState();
+        cc.enabled = true;
+        MakeRoom();
+        player.Suited = true;
+        vel = Vector3.ClampMagnitude(went, 45f);
+        flying = !Physics.Raycast(transform.position + Vector3.up * 0.3f, Vector3.down, 0.45f, Solid, QueryTriggerInteraction.Ignore) || vel.y > 1f;
+        diving = boosting = false;
+        airSince = Time.time;
+        strike = shake = viewBack = hold = spread = 0f;
+        pose = default;
+        wind.volume = buzz.volume = 0f;
+        wind.Play();
+        buzz.Play();
+        if (torch) torch.from = figure.Head;
+        if (climbBody && !inside) climbBody.enabled = false;
+        for (int i = 0; i < 2; i++) { arms[i].localPosition = new Vector3(i == 0 ? -0.36f : 0.36f, -0.6f, 0.1f); arms[i].localRotation = Quaternion.Euler(-40f, 0f, 0f); }
+    }
+
+    /// <summary>Halfway over a ledge or through a window you may be in no place to stand: step out to the nearest that is.</summary>
+    void MakeRoom()
+    {
+        bool Free(Vector3 at) => !Physics.CheckCapsule(at + Vector3.up * (cc.radius + 0.05f), at + Vector3.up * (cc.height - cc.radius), cc.radius * 0.9f, Solid, QueryTriggerInteraction.Ignore);
+        Vector3 at = transform.position;
+        if (Free(at)) return;
+        for (float d = 0.2f; d < 1.3f; d += 0.2f)
+            foreach (var way in new[] { Vector3.up, -transform.forward, Vector3.up - transform.forward, transform.right, -transform.right, transform.forward, Vector3.up + transform.forward, Vector3.down })
+            {
+                if (!Free(at + way * d)) continue;
+                cc.enabled = false;
+                transform.position = at + way * d;
+                cc.enabled = true;
+                return;
+            }
+    }
+
+    /// <summary>When each plate goes, as shares of the whole: the helmet and the gloves first, the thighs last.</summary>
+    float FoldOf(int i, float all)
+    {
+        float from = i >= figure.HelmetFrom ? 0f : i >= 16 ? 0.05f : i >= 14 ? 0.16f : i >= 12 ? 0.3f : i >= 4 ? 0.6f : i >= 2 ? 0.44f : 0.28f;
+        float time = i >= figure.HelmetFrom ? 0.34f : i >= 12 ? 0.29f : 0.34f;
+        return Mathf.Clamp01((all - from - (i % 2) * 0.03f) / time);
+    }
+
+    void FoldPlates(float dt)
+    {
+        float was = away;
+        away = Mathf.MoveTowards(away, phase == Phase.Arming ? 0f : 1f, dt / (phase == Phase.Arming ? ArmTime : DisarmTime));
+        if (was == away && phase != Phase.Arming) return;
+        for (int i = 0; i < figure.VanesFrom; i++)
+        {
+            if (!figure.Folds(i)) continue;
+            float a = FoldOf(i, was), b = FoldOf(i, away);
+            figure.Fold(i, b);
+            if (a == b || b > 0f && b < 1f) continue;
+            // Home, or stowed
+            Vector3 at = figure.plates[i].t.position;
+            if (i % 2 == 0) Sfx.Play2D(plate.Next(), 0.4f);
+            if (phase != Phase.Disarmed && !onYou) for (int k = 0; k < 2; k++) RE4Lightning.Strike(at, at + Random.onUnitSphere * 0.3f, 0.04f, 0.12f, Storm);
+            if (phase != Phase.Disarmed) shake = Mathf.Max(shake, 0.1f);
+        }
+        if (inside && phase != Phase.Disarmed)
+        {
+            // Your own hands come out of the gauntlets as they slide off them
+            const float start = 0.16f;
+            for (int i = 0; i < 2; i++) RE4SuitFigure.SlideAlone(arms[i], (away - start - i * 0.03f) / 0.3f, (away - 0.32f - i * 0.03f) / 0.25f);
+            if (climbBody) { climbBody.gauntlets = arms; climbBody.enabled = away > start; }
+        }
+        if (phase == Phase.Arming && away <= 0f)
+        {
+            phase = Phase.On;
+            if (climbBody) { climbBody.enabled = false; climbBody.gauntlets = null; }
+            Sfx.Play2D(bigSpark.Next(), 0.35f);
+            RE4Lightning.Ring(figure.Chest.position, Vector3.up, 2.6f, 0.4f, Storm);
+            Crackle(4);
+        }
+    }
+
+    /// <summary>
+    /// Where your body is, from <see cref="RE4ClimbBody"/> once it has placed your limbs: what's left on you of the suit goes
+    /// along. Leaning back from the hips to the shoulders, or rolling head over heels with you.
+    /// </summary>
+    public void Wear(Vector3 hips, Vector3 fwd, float roll)
+    {
+        if (!onYou) return;
+        const float below = 0.19f;                              // the shoulders, seen from the eyes
+        Vector3 eye = player.Cam.transform.position, up = Vector3.up, right = Vector3.Cross(up, fwd), to = eye - hips;
+        // To look down at yourself you put your head forward: the chest gets out of the way of the belt
+        float behind = Mathf.Lerp(0.14f, 0.215f, Mathf.InverseLerp(0.4f, 0.95f, Vector3.Dot(player.Cam.transform.forward, -to.normalized)));
+        if (roll != 0f) up = Quaternion.AngleAxis(roll, right) * up;
+        else if (to.sqrMagnitude > 0.06f)
+            up = Quaternion.AngleAxis(-Mathf.Asin(behind / to.magnitude) * Mathf.Rad2Deg, right) * to.normalized;
+        fwd = Vector3.Cross(right, up).normalized;
+        figure.Wear(eye - up * below - fwd * behind, up, fwd);
+        figure.Settle();
+    }
+    bool onYou;                               // looking out of it: only the chest and the belt are shown, where you'd see them
+
+    /// <summary>Beyond the walls and coming down: at the first storeys, or faster than you'd care to land.</summary>
+    bool Astray() => !player.BuildMode && !RE4CityBlock.InsideWalls(transform.position, 0f) && (transform.position.y < 4f || !player.IsGrounded && went.y < -11f);
 
     // ------------------------------------------------------------------ Putting it on
 
@@ -255,7 +458,7 @@ public class RE4Suit : MonoBehaviour
             if (down > 0f) at = Vector3.Lerp(up, top, down);
             transform.position = at;
             figure.transform.position = t < rise ? Vector3.Lerp(from, up, Ease(t / rise)) : at;
-            if (!shown && t > shownAt) { shown = true; figure.ShowUnder(true); }
+            if (!shown && t > shownAt) { shown = true; figure.Dress(true); figure.ShowUnder(true); }
             hold = Mathf.MoveTowards(hold, t > rise * 0.6f && t < tEnd ? 1f : 0f, dt * 2f);
             pose.body = facing;
             pose.flying = down < 0.5f ? 0.55f : 0f;
@@ -353,6 +556,7 @@ public class RE4Suit : MonoBehaviour
         const float flight = 0.5f, gap = 0.018f;
         int n = figure.plates.Count;
         figure.ShowUnder(true);
+        figure.Dress(true);
         figure.transform.SetPositionAndRotation(transform.position, Quaternion.Euler(0f, transform.eulerAngles.y, 0f));
         hold = spread = 0f;
         power = 0f;
@@ -396,8 +600,9 @@ public class RE4Suit : MonoBehaviour
         var way = new Vector3[n];
         for (int i = 0; i < n; i++)
         {
-            at[i] = figure.Home(i);
-            turn[i] = figure.plates[i].joint.rotation;
+            var p = figure.plates[i];           // (folded back, perhaps)
+            at[i] = p.t.TransformPoint(p.middle);
+            turn[i] = p.t.rotation;
             way[i] = (at[i] - figure.Chest.position + Random.insideUnitSphere * 0.4f + Vector3.up * 0.5f).normalized * Random.Range(1.8f, 3.4f);
         }
         for (float t = 0f; t < life; t += Time.deltaTime)
@@ -416,7 +621,8 @@ public class RE4Suit : MonoBehaviour
     public void Drive(Vector2 move, float dt)
     {
         if (phase == Phase.Claiming || !cc.enabled || dt <= 0f) return;
-        bool input = player.InputLocked && !player.BuildMode;
+        if (phase == Phase.Disarming && flying) { Fall(dt); return; }
+        bool input = player.InputLocked && !player.BuildMode && phase != Phase.Disarming;
         bool up = input && GameInput.Jump, down = input && GameInput.CrouchRaw, fast = input && GameInput.Sprint;
         Quaternion look = player.CamPivot.rotation;
         Vector3 fwd = look * Vector3.forward, right = transform.right, before = transform.position;
@@ -442,6 +648,7 @@ public class RE4Suit : MonoBehaviour
             }
             if (boosting) boostedAt = Time.time;
             vel = Vector3.Lerp(vel, wish * speed, 1f - Mathf.Exp(-(wish.sqrMagnitude < 0.01f ? 3f : boosting ? 2.4f : 3.6f) * dt));
+            if (phase == Phase.Arming && vel.y < 0f && !down) vel.y *= Mathf.Exp(-4f * dt);       // it catches you
             Limits(dt);
             cc.Move(vel * dt);
             var hit = cc.collisionFlags;
@@ -480,6 +687,18 @@ public class RE4Suit : MonoBehaviour
             pose.step = Mathf.MoveTowards(pose.step, Mathf.Clamp01(went / dt / (fast ? 7f : 4f)), dt * 6f);
             if (!flying && Mathf.FloorToInt(was / Mathf.PI) != Mathf.FloorToInt(stride / Mathf.PI)) Sfx.Play2D(step.Next(), fast ? 0.75f : 0.5f);
         }
+    }
+
+    /// <summary>In the air with the suit folding back: it no longer holds you up, and lets you down to a speed you can manage.</summary>
+    void Fall(float dt)
+    {
+        Vector3 flat = new Vector3(vel.x, 0f, vel.z);
+        flat = Vector3.MoveTowards(flat, Vector3.ClampMagnitude(flat, 11f), 60f * dt);
+        vel = flat + Vector3.up * (Mathf.Min(vel.y, 12f) + player.gravity * dt);
+        Vector3 before = transform.position;
+        cc.Move(vel * dt);
+        if (cc.collisionFlags != CollisionFlags.None) vel = Vector3.ClampMagnitude((transform.position - before) / dt, vel.magnitude);
+        if (cc.isGrounded) Land(0.7f);
     }
 
     void Land(float hard)
@@ -530,15 +749,15 @@ public class RE4Suit : MonoBehaviour
 
     void Update()
     {
-        if (RE4PauseMenu.IsPaused || RE4Inventory.IsOpen) return;
+        if (RE4PauseMenu.IsPaused || RE4Inventory.IsOpen) { pressing = false; return; }
         bool input = player.InputLocked && !player.BuildMode;
-        if (input && KeyBindings.Pressed(GameAction.Suit))
-        {
-            if (!claimed) RE4AmmoBox.ShowNotice("The Stormglass suit is at the top of the spire");
-            else if (phase == Phase.Off && !player.ActionLocked) Call();
-            else if (phase == Phase.On) { TakeOff(); return; }
-        }
+        if (input) Key(); else pressing = false;
         if (phase == Phase.Off) return;
+        if (phase != Phase.Claiming && Time.time > usedAt + 0.5f) charge = Mathf.Min(100f, charge + recharge * Time.deltaTime);
+        if (phase == Phase.Disarmed)
+        {
+            if (Astray()) Arm(); else return;
+        }
 
         // Both hands are taken: no weapons, no hook, no case. (Set every frame: the map editor sets it too.)
         if (!player.BuildMode)
@@ -548,7 +767,6 @@ public class RE4Suit : MonoBehaviour
         }
         if (phase != Phase.On) return;
         if (input && KeyBindings.Pressed(GameAction.Guard)) inside = !inside;
-        if (Time.time > usedAt + 0.5f) charge = Mathf.Min(100f, charge + recharge * Time.deltaTime);
         Attack(input);
     }
 
@@ -774,13 +992,30 @@ public class RE4Suit : MonoBehaviour
     {
         if (phase == Phase.Off) return;
         float dt = Time.deltaTime;
+        if (phase >= Phase.Disarming && !player.BuildMode) FoldPlates(dt);
+        if (phase == Phase.Disarmed)
+        {
+            if (dt > 0f)
+            {
+                Vector3 v = (transform.position - lastAt) / dt;
+                if (v.sqrMagnitude < 90f * 90f) went = Vector3.Lerp(went, v, 1f - Mathf.Exp(-25f * dt));      // (further: put somewhere else)
+                lastAt = transform.position;
+            }
+            onYou = !player.BuildMode;
+            if (onYou) figure.ShowTorso(); else figure.Show(false);
+            if (!climbBody) Wear(transform.position + Vector3.up * 0.95f, transform.forward, 0f);
+            return;
+        }
         shake = Mathf.MoveTowards(shake, 0f, dt * 1.7f);
         RE4SuitFigure.Power(power * (0.9f + 0.1f * Mathf.Sin(Time.time * 3f)) + 0.6f * recoil + strike);
         if (phase != Phase.Claiming) PoseFigure(dt);
         PlaceCamera(dt);
+        if (onYou) { if (!climbBody || !climbBody.enabled) Wear(transform.position + Vector3.up * 0.97f - transform.forward * 0.11f, transform.forward, 0f); }
+        else figure.Settle();
+        if (phase == Phase.Disarming && away >= LetGoAt && player.Cam.transform.localPosition.magnitude < 0.3f && !player.BuildMode) { OnYourOwn(); return; }
 
         float speed = vel.magnitude, rush = Mathf.Clamp01(speed / boostSpeed);
-        bool loud = phase != Phase.Claiming && flying && !RE4PauseMenu.IsPaused;
+        bool loud = phase != Phase.Claiming && phase != Phase.Disarming && flying && !RE4PauseMenu.IsPaused;
         wind.volume = Mathf.MoveTowards(wind.volume, loud ? 0.3f + 0.7f * rush : 0f, dt * 2f);
         wind.pitch = Mathf.Lerp(0.75f, 1.5f, rush);
         buzz.volume = Mathf.MoveTowards(buzz.volume, strike > 0f ? 0.3f + 0.6f * strike : 0f, dt * 5f);
@@ -830,14 +1065,15 @@ public class RE4Suit : MonoBehaviour
         float rush = Mathf.InverseLerp(flySpeed, boostSpeed, vel.magnitude);
 
         // Behind the right shoulder, a little further off at speed; or in the helmet. Never through a wall.
-        bool out_ = !inside || phase != Phase.On;
-        viewBack = Mathf.MoveTowards(viewBack, out_ ? 1f : 0f, dt * 3.5f);
+        bool out_ = !inside || phase == Phase.Claiming || phase == Phase.Calling;
+        if (phase == Phase.Disarming) viewBack = Mathf.Min(viewBack, 1f - Mathf.Clamp01((away - 0.12f) / 0.42f));      // into your head as it opens
+        else viewBack = Mathf.MoveTowards(viewBack, out_ ? 1f : 0f, dt * (phase == Phase.Arming ? 2.4f : 3.5f));
         float k = Ease(viewBack);
         Vector3 wish = new Vector3(0.62f, 0.32f, -3.5f - 1.3f * rush) * k, world = pivot.rotation * wish;
         float len = world.magnitude, room = len;
         if (len > 0.05f && Physics.SphereCast(pivot.position, 0.22f, world / len, out var hit, len, Solid, QueryTriggerInteraction.Ignore)) room = hit.distance;
         Vector3 local = len > 0.05f ? wish * (room / len) : wish;
-        cam.localPosition = room < len - 0.02f ? local : Vector3.Lerp(cam.localPosition, local, 1f - Mathf.Exp(-(phase == Phase.On ? 18f : 9f) * dt));
+        cam.localPosition = room < len - 0.02f ? local : Vector3.Lerp(cam.localPosition, local, 1f - Mathf.Exp(-(phase == Phase.On ? 18f : phase == Phase.Disarming ? 30f : 9f) * dt));
         float s = shake * shake, t = Time.time * 31f;
         cam.localRotation = Quaternion.Euler((Mathf.PerlinNoise(t, 0f) - 0.5f) * 5f * s, (Mathf.PerlinNoise(0f, t) - 0.5f) * 5f * s, (Mathf.PerlinNoise(t, t) - 0.5f) * 6f * s);
         if (orbitShare > 0f)
@@ -849,8 +1085,10 @@ public class RE4Suit : MonoBehaviour
         player.Cam.fieldOfView = Mathf.Lerp(player.Cam.fieldOfView, fov, 1f - Mathf.Exp(-7f * dt));
 
         // From inside you see your hands, not your back
-        bool near = cam.localPosition.magnitude < 0.7f && orbitShare < 0.02f && phase == Phase.On;
-        figure.Show(true, near);
+        bool near = cam.localPosition.magnitude < 0.7f && orbitShare < 0.02f && phase != Phase.Claiming;
+        onYou = near && phase != Phase.On;
+        if (onYou) figure.ShowTorso(); else figure.Show(true, near);
+        near &= inside && phase != Phase.Calling;
         for (int i = 0; i < 2; i++)
         {
             if (arms[i].gameObject.activeSelf != near) arms[i].gameObject.SetActive(near);
@@ -861,6 +1099,14 @@ public class RE4Suit : MonoBehaviour
             Quaternion q = Quaternion.Slerp(Quaternion.Euler(-52f, s1 * -12f, 0f), Quaternion.Euler(-86f, s1 * -7f, 0f), aim);
             at = Vector3.Lerp(at, new Vector3(0.3f, -0.05f, 0.42f), high);
             q = Quaternion.Slerp(q, Quaternion.Euler(-160f, 0f, 14f), high);
+            if (phase != Phase.On)
+            {
+                // Held up in front of you while the gauntlets slide off, or on
+                Vector3 elbow = new Vector3(s1 * 0.25f, -0.33f, 0.24f), along = new Vector3(s1 * -0.115f, 0.115f, 0.215f).normalized, back = new Vector3(s1 * 0.35f, 0.9f, -0.35f);
+                Vector3 r = Vector3.ProjectOnPlane(back, along).normalized * s1;
+                at = elbow;
+                q = Quaternion.LookRotation(Vector3.Cross(r, -along), -along);
+            }
             float ease = 1f - Mathf.Exp(-16f * dt);
             arms[i].localPosition = Vector3.Lerp(arms[i].localPosition, at + Vector3.up * bob, ease);
             arms[i].localRotation = Quaternion.Slerp(arms[i].localRotation, q, ease);
@@ -871,8 +1117,23 @@ public class RE4Suit : MonoBehaviour
 
     void OnGUI()
     {
-        if (phase == Phase.Off || RE4PauseMenu.IsPaused || player.BuildMode) return;
+        if (phase == Phase.Off || RE4PauseMenu.IsPaused || player.BuildMode || RE4Inventory.IsOpen) return;
         float s = RE4Hud.Scale, cx = Screen.width * 0.5f, cy = Screen.height * 0.5f;
+        var violet = new Color(0.8f, 0.76f, 1f);
+        float held = pressing ? (Time.time - pressedAt) / HoldTime : 0f;
+        if (held > 0.25f)
+        {
+            RE4Hud.Bar(new Rect(cx - 60f * s, cy + 84f * s, 120f * s, 4f * s), held, violet);
+            RE4Hud.Text(new Rect(cx - 200f * s, cy + 92f * s, 400f * s, 22f * s), "Sending the suit away", 14f, RE4Hud.Dim, TextAnchor.UpperCenter);
+        }
+        if (phase == Phase.Disarmed)
+        {
+            // One line over the barricades and the knife, bottom left
+            float x = 44f * s, line = Screen.height - 144f * s;
+            RE4Hud.Bar(new Rect(x, line + 8f * s, 24f * s, 4f * s), charge / 100f, violet);
+            RE4Hud.Text(new Rect(x + 34f * s, line - 2f * s, 420f * s, 24f * s), $"SUIT  {KeyBindings.Label(GameAction.Suit)} arm · hold to send away", 13f, RE4Hud.Dim, TextAnchor.MiddleLeft);
+            return;
+        }
         if (phase == Phase.Claiming)
         {
             // Bars top and bottom, like a film
@@ -885,7 +1146,6 @@ public class RE4Suit : MonoBehaviour
         }
         RE4Hud.Controls(player.InputLocked, Keys());
         RE4Hud.Weapon("Stormglass", Mathf.RoundToInt(charge).ToString(), "%", charge < 15f);
-        var violet = new Color(0.8f, 0.76f, 1f);
         float right = Screen.width - 44f * s, y = Screen.height - 36f * s;
         RE4Hud.Bar(new Rect(right - 190f * s, y, 190f * s, 6f * s), charge / 100f, violet, 5);
         RE4Hud.Text(new Rect(right - 500f * s, y - 34f * s, 300f * s, 28f * s), $"{Mathf.RoundToInt((flying ? vel.magnitude : 0f) * 3.6f)} km/h    {Mathf.RoundToInt(Mathf.Max(0f, transform.position.y))} m", 18f, RE4Hud.Dim, TextAnchor.LowerRight);
@@ -927,7 +1187,7 @@ public class RE4Suit : MonoBehaviour
             ("", ""),
             (L(GameAction.Fire), "lightning"), ("hold " + L(GameAction.Aim), "gather a sky strike, let go to drop it"), (L(GameAction.Melee), "shock · from up high: dive and slam"),
             ("", ""),
-            (L(GameAction.Guard), "look from inside / behind"), (L(GameAction.Flashlight), "light"), (L(GameAction.Suit), "suit off / call it back"),
+            (L(GameAction.Guard), "look from inside / behind"), (L(GameAction.Flashlight), "light"), (L(GameAction.Suit), "disarm / arm: weapons and hands free"), ("hold " + L(GameAction.Suit), "send it away (" + L(GameAction.Suit) + " calls it back)"),
             ("Esc", "pause, all keys"), ("F1", "show this again"),
         };
     }

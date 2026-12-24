@@ -49,6 +49,33 @@ public static partial class Sfx
         return Finish("PlateLock" + v, d, -8f, 0.8f);
     });
 
+    /// <summary>The plates of the arms and legs running up into the shoulders and the belt, or <paramref name="out_"/> along the limbs again.</summary>
+    public static AudioClip SuitFold(bool out_)
+    {
+        var r = new System.Random(out_ ? 5461 : 5460);
+        float run = out_ ? 0.55f : 0.75f;
+        var d = New(run + 0.6f);
+        Sweep(d, r, 0f, run, out_ ? 700f : 4200f, out_ ? 4600f : 600f, 2.2f, 0.4f);
+        // Edge over glass edge, faster as they gather
+        for (int i = 0; i < 11; i++)
+        {
+            float k = i / 10f, t = run * (out_ ? k * k : 1f - (1f - k) * (1f - k)) * 0.95f;
+            Click(d, r, t, Range(r, 2600f, 4200f) * (out_ ? 0.8f + 0.4f * k : 1.2f - 0.4f * k), 0.22f + 0.1f * k);
+            if (i % 3 == 0) Metal(d, r, t, Range(r, 1700f, 2600f), 12f, 0.12f, 3);
+        }
+        float ph = 0f;
+        for (int i = 0; i < d.Length; i++)
+        {
+            float t = i / (float)Rate, u = Mathf.Clamp01(t / run), f = Mathf.Lerp(out_ ? 110f : 330f, out_ ? 330f : 98f, u * u * (3f - 2f * u));
+            ph += f / Rate;
+            d[i] += (Mathf.Sin(6.2832f * ph) + 0.4f * Mathf.Sin(12.566f * ph)) * Mathf.Min(1f, t / 0.06f) * Mathf.Exp(-Mathf.Max(0f, t - run) * 9f) * 0.22f;
+        }
+        Clack(d, r, run, out_ ? 820f : 560f, 0.9f);
+        Thump(d, run, out_ ? 150f : 110f, 55f, 22f, 16f, 0.8f);
+        Reverb(d, 1.2f, 0.24f, 5000f);
+        return Finish(out_ ? "SuitUnfold" : "SuitFold", d, -8f, 0.7f);
+    }
+
     /// <summary>The suit waking up: two notes rising into a chord, over a sweep of air.</summary>
     public static AudioClip SuitWake()
     {
