@@ -14,6 +14,35 @@ public static class RE4Kit
     /// <summary>How big a square of the city goes into one mesh (0: all of it). Bigger is fine far out, where there are no lamps.</summary>
     static float square = Near;
 
+    /// <summary>
+    /// Railings, window bars, rungs and the like are on a layer of their own, and aren't drawn from further off than this. Nor,
+    /// a good way further out, is the odd bit of something: there may be hundreds in view, and each costs as much as a wall.
+    /// </summary>
+    const int FineLayer = 9, SmallLayer = 10;
+    const float FineSeen = 80f, SmallSeen = 150f;
+    /// <summary>Materials seen from any distance, however small the shapes made of them. (So is anything that glows.)</summary>
+    public static readonly HashSet<Material> SeenFar = new HashSet<Material>();
+
+    /// <summary>Have a camera leave out details too far away to make out.</summary>
+    public static void LeaveOutFarDetail(Camera c)
+    {
+        var far = new float[32];
+        far[FineLayer] = FineSeen;
+        far[SmallLayer] = SmallSeen;
+        c.layerCullDistances = far;
+        c.layerCullSpherical = true;
+    }
+
+    static int LayerFor(Material m, Batch b)
+    {
+        if (square != Near || SeenFar.Contains(m) || m.IsKeywordEnabled("_EMISSION")) return 0;
+        float area = 0f;
+        for (int i = 0; i < b.tri.Count; i += 3)
+            area += Vector3.Cross(b.v[b.tri[i + 1]] - b.v[b.tri[i]], b.v[b.tri[i + 2]] - b.v[b.tri[i]]).magnitude * 0.5f;
+        if (area < 2f || area / (b.tri.Count / 3) < 0.03f) return FineLayer;      // a hand's breadth or so to each face
+        return area < 12f ? SmallLayer : 0;
+    }
+
     sealed class Batch
     {
         public readonly List<Vector3> v = new List<Vector3>(), n = new List<Vector3>();
@@ -25,8 +54,31 @@ public static class RE4Kit
     static Dictionary<(Material m, int x, int z, bool shadow), Batch> batches = new Dictionary<(Material, int, int, bool), Batch>();
     static Batch cur;
 
+    // ------------------------------------------------------------------ Turned round
+
+    static bool turned;
+    public static bool IsTurned => turned;
+    static Quaternion turn = Quaternion.identity;
+    static Vector3 turnFrom, turnTo;
+
+    /// <summary>
+    /// Whatever <paramref name="build"/> draws is built square to the plan round <paramref name="from"/>, then turned and set
+    /// down at <paramref name="to"/>: textures and all. (Shapes only: objects made meanwhile are moved by the caller.)
+    /// </summary>
+    public static void Turned(Vector3 from, Vector3 to, Quaternion by, System.Action build)
+    {
+        if (turned) { Debug.LogError("RE4Kit.Turned: already turned"); return; }
+        turned = true; turn = by; turnFrom = from; turnTo = to;
+        try { build(); }
+        finally { turned = false; turn = Quaternion.identity; }
+    }
+
+    /// <summary>Where a point really ends up while building <see cref="Turned"/>.</summary>
+    public static Vector3 Placed(Vector3 p) => turned ? turnTo + turn * (p - turnFrom) : p;
+
     static void Use(Material m, Vector3 at, bool shadow)
     {
+        at = Placed(at);
         var key = square > 0f ? (m, Mathf.FloorToInt(at.x / square), Mathf.FloorToInt(at.z / square), shadow) : (m, 0, 0, shadow);
         if (!batches.TryGetValue(key, out cur)) batches[key] = cur = new Batch();
     }
@@ -49,12 +101,14 @@ public static class RE4Kit
         var scenery = batches;
         var wasCur = cur;
         float wasSquare = square;
+        bool wasTurned = turned;
         batches = new Dictionary<(Material, int, int, bool), Batch>();
         square = 0f;
+        turned = false;
         var root = new GameObject(name).transform;
         if (parent) root.SetParent(parent, false);
         try { build(); MakeMeshes(root, name); }
-        finally { batches = scenery; cur = wasCur; square = wasSquare; }
+        finally { batches = scenery; cur = wasCur; square = wasSquare; turned = wasTurned; }
         return root;
     }
 
@@ -82,6 +136,7 @@ public static class RE4Kit
             mesh.RecalculateBounds();
             var go = new GameObject(name);
             go.transform.SetParent(root, false);
+            go.layer = LayerFor(kv.Key.m, b);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var r = go.AddComponent<MeshRenderer>();
             r.sharedMaterial = kv.Key.m;
@@ -140,6 +195,75 @@ public static class RE4Kit
         return go;
     }
 
+    /// <summary>An unseen solid between two outlines with the same number of corners, going round the same way (a mound, a ramp's flank).</summary>
+    public static GameObject SolidFrustum(Vector3[] foot, Vector3[] top, Material surface)
+    {
+        int n = foot.Length;
+        var v = new Vector3[n * 2];
+        for (int i = 0; i < n; i++) { v[i] = foot[i] - foot[0]; v[n + i] = top[i] - foot[0]; }
+        var tri = new List<int>();
+        for (int i = 0; i < n; i++)
+        {
+            int j = (i + 1) % n;
+            tri.AddRange(new[] { i, j, n + j, i, n + j, n + i });
+            if (i > 0 && j > 0) tri.AddRange(new[] { 0, i, j, n, n + j, n + i });
+        }
+        var mesh = new Mesh { name = "Solid", vertices = v, triangles = tri.ToArray() };
+        mesh.RecalculateBounds();
+        var go = new GameObject("Solid");
+        go.transform.position = foot[0];
+        var c = go.AddComponent<MeshCollider>();
+        c.convex = true;
+        c.sharedMesh = mesh;
+        var r = go.AddComponent<MeshRenderer>();
+        r.sharedMaterial = surface;
+        r.enabled = false;
+        return go;
+    }
+
+    /// <summary>
+    /// A flat floor of any outward-bulging shape (plan corners, in order), cut into squares so that each part is lit by the
+    /// lamps nearest to it.
+    /// </summary>
+    public static void Ground(float y, Material m, float tile, params Vector2[] at)
+    {
+        const float cell = 15f;
+        Vector2 lo = at[0], hi = at[0];
+        foreach (var p in at) { lo = Vector2.Min(lo, p); hi = Vector2.Max(hi, p); }
+        for (float x = Mathf.Floor(lo.x / cell) * cell; x < hi.x; x += cell)
+            for (float s = Mathf.Floor(lo.y / cell) * cell; s < hi.y; s += cell)
+            {
+                var c = new List<Vector2>(at);
+                Clip(c, 0, x, 1f); Clip(c, 0, x + cell, -1f); Clip(c, 1, s, 1f); Clip(c, 1, s + cell, -1f);
+                if (c.Count < 3) continue;
+                Vector2 mid = Vector2.zero;
+                foreach (var p in c) mid += p / c.Count;
+                Use(m, RE4CityBlock.P(mid.x, mid.y, y), false);
+                int first = cur.v.Count;
+                foreach (var p in c) { Vector3 w = RE4CityBlock.P(p.x, p.y, y); Vert(w, Vector3.up, new Vector2(w.x, w.z) / tile, Vector3.right, Vector3.forward); }
+                for (int i = 1; i + 1 < c.Count; i++)
+                {
+                    Vector2 a = c[i] - c[0], b = c[i + 1] - c[0];
+                    if (a.x * b.y - a.y * b.x > 0f) Tri(first, first + i, first + i + 1); else Tri(first, first + i + 1, first + i);
+                }
+            }
+    }
+
+    /// <summary>Keep the part of a shape on one side of a line across the plan.</summary>
+    static void Clip(List<Vector2> at, int axis, float line, float side)
+    {
+        var kept = new List<Vector2>();
+        for (int i = 0; i < at.Count; i++)
+        {
+            Vector2 a = at[i], b = at[(i + 1) % at.Count];
+            float da = (a[axis] - line) * side, db = (b[axis] - line) * side;
+            if (da >= 0f) kept.Add(a);
+            if (da > 0f && db < 0f || da < 0f && db > 0f) kept.Add(Vector2.Lerp(a, b, da / (da - db)));
+        }
+        at.Clear();
+        at.AddRange(kept);
+    }
+
     // ------------------------------------------------------------------ Faces
 
     /// <summary>Which way a texture runs over a face, in world space: level and up on walls, east and north on floors.</summary>
@@ -155,6 +279,7 @@ public static class RE4Kit
     static int Vert(Vector3 p, Vector3 n, Vector2 uv, Vector3 u, Vector3 v)
     {
         if (u == Vector3.zero) Axes(n, out u, out v);
+        if (turned) { p = Placed(p); n = turn * n; u = turn * u; v = turn * v; }
         cur.v.Add(p);
         cur.n.Add(n);
         cur.uv.Add(uv);
@@ -186,8 +311,9 @@ public static class RE4Kit
     public static void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 towards, Material m, float tile, bool shadow = true)
     {
         Use(m, (a + c) * 0.5f, shadow);
-        Vector3 n = Vector3.Cross(b - a, c - a).normalized;
-        Axes(n, out var u, out var v);
+        Vector3 n = Vector3.Cross(b - a, c - a);
+        if (n.sqrMagnitude < 1e-12f) n = Vector3.Cross(c - a, d - a);
+        Axes(n.normalized, out var u, out var v);
         Flat(a, b, c, d, towards, u, v, tile, Vector3.zero);
     }
 

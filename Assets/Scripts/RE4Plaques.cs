@@ -7,7 +7,8 @@ using UnityEngine;
 /// at night. Plaques are decor (no colliders).
 /// <para>
 /// IDs: inner block A (clock tower), B1–B3 (tenements), C (market hall), D (warehouse), E1–E4 (shops),
-/// F (construction site); outer ring R1–R21, numbered clockwise from the north-west corner.
+/// F (construction site); outer ring R1–R21, numbered clockwise from the north-west corner. Beyond it, a letter for each
+/// district and a number (see <see cref="Districts"/>).
 /// </para>
 /// </summary>
 public static class RE4Plaques
@@ -29,9 +30,17 @@ public static class RE4Plaques
         ("R21", "ABBOTT WORKS"),
     };
 
+    /// <summary>The districts round the ring: every building in one has its letter, a number and the district's name.</summary>
+    public static readonly (char letter, string name)[] Districts =
+    {
+        ('K', "KINGS CIRCUS"), ('H', "HARROW CRESCENT"), ('N', "NEEDLE CORNER"), ('W', "LANTERN WHARF"),
+        ('G', "GASWORKS"), ('V', "VIADUCT ROW"), ('P', "BEACON PARK"), ('L', "OLD LANES"),
+    };
+
     public static string NameOf(string id)
     {
         foreach (var (i, n) in Names) if (i == id) return n;
+        foreach (var (c, n) in Districts) if (id.Length > 1 && id[0] == c) return n;
         return id;
     }
 

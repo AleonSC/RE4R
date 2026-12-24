@@ -26,6 +26,8 @@ public static partial class RE4CityBlock
         headlamp = Col(0.75f, 0.76f, 0.72f, 0.9f);
         tailLamp = Col(0.35f, 0.03f, 0.02f, 0.8f);
         barkMat = Col(0.15f, 0.12f, 0.1f, 0.1f);
+        RE4Kit.SeenFar.Clear();
+        RE4Kit.SeenFar.Add(barkMat);
         soil = Col(0.1f, 0.075f, 0.055f, 0.05f);
         sack = RE4Streets.Textured(RE4Surfaces.Burlap(), new Color(0.55f, 0.48f, 0.36f), 0.05f);
         kioskPaint = Col(0.1f, 0.22f, 0.2f, 0.4f);
@@ -605,19 +607,6 @@ public static partial class RE4CityBlock
     /// <summary>Cables strung over the streets, sagging, some with dead lanterns on them.</summary>
     static void Wires()
     {
-        void Line(Vector3 a, Vector3 b, float sag, bool lanterns)
-        {
-            const int n = 12;
-            Vector3 At(float t) => Vector3.Lerp(a, b, t) + Vector3.down * (sag * 4f * t * (1f - t));
-            for (int k = 0; k < n; k++) RE4Kit.Tube(At(k / (float)n), At((k + 1) / (float)n), 0.012f, dark, 4, false, false);
-            if (!lanterns) return;
-            for (int k = 1; k < 8; k++)
-            {
-                Vector3 p = At(k / 8f);
-                RE4Kit.Tube(p, p + Vector3.down * 0.16f, 0.006f, dark, 4, false, false);
-                RE4Kit.Blob(p + Vector3.down * 0.3f, new Vector3(0.26f, 0.3f, 0.26f), k % 3 == 0 ? cloth1 : cloth3, 8);
-            }
-        }
         // Mill Lane, Canal Road, the north and east streets
         Line(P(-10f, 18f, 9.4f), P(10f, 21f, 10.2f), 0.9f, false);
         Line(P(-10f, 40f, 8.6f), P(10f, 23f, 9.2f), 1.1f, false);
@@ -633,6 +622,21 @@ public static partial class RE4CityBlock
         Line(P(37.5f, 42f, 6.6f), P(23f, 25f, 7.6f), 0.9f, true);
         Line(P(44f, 37.5f, 7f), P(42f, 28.75f, 8.2f), 0.5f, true);
         Line(P(72f, 37.5f, 7f), P(70f, 28.75f, 8.2f), 0.5f, true);
+    }
+
+    /// <summary>A cable from a to b, hanging <paramref name="sag"/> below the straight line in the middle, with or without paper lanterns.</summary>
+    static void Line(Vector3 a, Vector3 b, float sag, bool lanterns)
+    {
+        const int n = 12;
+        Vector3 At(float t) => Vector3.Lerp(a, b, t) + Vector3.down * (sag * 4f * t * (1f - t));
+        for (int k = 0; k < n; k++) RE4Kit.Tube(At(k / (float)n), At((k + 1) / (float)n), 0.012f, dark, 4, false, false);
+        if (!lanterns) return;
+        for (int k = 1; k < 8; k++)
+        {
+            Vector3 p = At(k / 8f);
+            RE4Kit.Tube(p, p + Vector3.down * 0.16f, 0.006f, dark, 4, false, false);
+            RE4Kit.Blob(p + Vector3.down * 0.3f, new Vector3(0.26f, 0.3f, 0.26f), k % 3 == 0 ? cloth1 : cloth3, 8);
+        }
     }
 
     /// <summary>Paper, card and leaves blown about the streets.</summary>

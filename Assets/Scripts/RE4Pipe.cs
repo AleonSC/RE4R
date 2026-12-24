@@ -61,6 +61,16 @@ public sealed class RE4Pipe
         return p;
     }
 
+    /// <summary>Everything added since there were <paramref name="from"/> of them is turned and set down elsewhere (see RE4CityBlock.Turned).</summary>
+    public static void Move(int from, System.Func<Vector3, Vector3> to, Quaternion turn)
+    {
+        for (int i = from; i < All.Count; i++)
+        {
+            var p = All[i];
+            All[i] = new RE4Pipe(to(p.A), to(p.B), p.R, turn * p.Out, p.Half) { Cap = p.Cap is Vector3 c ? to(c) : (Vector3?)null };
+        }
+    }
+
     /// <summary>Quick test: could any of it be within <paramref name="d"/> of p?</summary>
     public bool Near(Vector3 p, float d)
     {

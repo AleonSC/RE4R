@@ -19,8 +19,8 @@ public static partial class RE4CityBlock
     public const float StreetMargin = 8f;
     /// <summary>The outer ring of buildings stands between these distances out from the block.</summary>
     public const float RingNear = 10f, RingFar = 24f;
-    /// <summary>The boundary walls stand this far out from the block, behind the outer ring's back alley.</summary>
-    public const float WallMargin = 30f, WallHeight = 260f, WallThickness = 2f;
+    /// <summary>The boundary walls stand this far out from the block, beyond the outer districts.</summary>
+    public const float WallMargin = 86f, WallHeight = 260f, WallThickness = 2f;
 
     public static bool Built { get; private set; }
     /// <summary>South-west corner (Canal Road / Mill Lane), facing north.</summary>
@@ -98,8 +98,7 @@ public static partial class RE4CityBlock
         PropMaterials();
 
         // ---- Ground: road out to the walls, raised pavement inside ----
-        Solid(-WallMargin, -WallMargin, Width + 2f * WallMargin, Depth + 2f * WallMargin, 0.02f, road);
-        Floor(-WallMargin, -WallMargin, Width + 2f * WallMargin, Depth + 2f * WallMargin, 0.02f, road, Tile(road));
+        BuildGround();
         RE4Streets.Sidewalk(7f, 7f, 111f, 76f, RE4Streets.Edge.All);
         BuildGroundDetail();
 
@@ -117,6 +116,7 @@ public static partial class RE4CityBlock
         BuildLinks();
         BuildSlopes();
         BuildStreetProps();
+        BuildDistricts();
         BuildBoundaryWalls();
         BuildSkyscrapers();
         BuildSkyline();
@@ -180,7 +180,7 @@ public static partial class RE4CityBlock
 
     /// <summary>
     /// A row of buildings on each side, across the street from the block, with 6 m cross-streets
-    /// through to the back alley. Corner buildings fill the four corners.
+    /// through to the districts behind. Corner buildings fill the four corners.
     /// <c>Side</c> passed to <see cref="RingBuilding"/> is the direction its street face points.
     /// Each entry is (start, length, height); start/length run along the side (x for N/S, s for W/E).
     /// </summary>
@@ -413,12 +413,16 @@ public static partial class RE4CityBlock
         (-10f, 69.35f, 1.15f), (135f, 40.85f, 1.05f), (-19f, 100f, 2.2f),  // W3 – broken bridge, E2 – pipe bridge, SW – W4
     };
 
+    static readonly System.Collections.Generic.List<(float x, float s, float r)> openings = new System.Collections.Generic.List<(float, float, float)>(Openings);
+    /// <summary>The same for the building being put up at an angle, measured in its own frame.</summary>
+    static readonly System.Collections.Generic.List<(float x, float s, float r)> breaks = new System.Collections.Generic.List<(float, float, float)>();
+
     /// <summary>Low wall along a roof edge with a stone coping.</summary>
     static void Parapet(float x, float s, float w, float d, Material m, float y)
     {
         bool alongX = w > d;
         float a = alongX ? x : s, end = a + (alongX ? w : d), across = (alongX ? s + d * 0.5f : x + w * 0.5f);
-        foreach (var o in Openings)
+        foreach (var o in RE4Kit.IsTurned ? breaks : openings)
         {
             float at = alongX ? o.x : o.s;
             if (Mathf.Abs((alongX ? o.s : o.x) - across) > 0.4f || at < a || at > end) continue;
@@ -564,7 +568,7 @@ public static partial class RE4CityBlock
         }
 
         // Something waiting inside
-        var z = RE4Target.CreateZombie(LP(len * 0.75f, dep * 0.6f, floor0), Random.Range(0f, 360f), interiorVariant++);
+        var z = RE4Target.CreateZombie(RE4Kit.Placed(LP(len * 0.75f, dep * 0.6f, floor0)), Random.Range(0f, 360f), interiorVariant++);
         z.aggroRange = 10f;
         return shell;
     }
@@ -668,13 +672,17 @@ public static partial class RE4CityBlock
         }
         const float far = 2400f;
         var ground = RE4Streets.Textured(CityFloor(out var lamps), new Color(0.7f, 0.7f, 0.7f), 0.1f);
-        ground.mainTextureScale = Vector2.one * (far / 60f);
         ground.EnableKeyword("_EMISSION");
         ground.SetTexture("_EmissionMap", lamps);
         RE4Surfaces.Timed(ground, "_EmissionColor", new Color(1f, 0.66f, 0.34f) * 1.1f, Color.black);
-        var land = Prims.Make(PrimitiveType.Cube, null, P(Width * 0.5f, Depth * 0.5f, -0.6f), new Vector3(far, 1f, far), ground);
-        land.name = "Skyline";
-        land.AddComponent<NoGrapple>();
+        // (in four pieces: the canal is dug through the middle)
+        const float w0 = Width * 0.5f - far * 0.5f, n0 = Depth * 0.5f - far * 0.5f;
+        foreach (var (lx, ls, lw, ld) in new[] { (w0, n0, far, CanalN - n0), (w0, CanalS, far, n0 + far - CanalS), (w0, CanalN, CanalW - w0, CanalS - CanalN), (CanalE, CanalN, w0 + far - CanalE, CanalS - CanalN) })
+        {
+            RE4Kit.Quad(P(lx, ls, -0.1f), P(lx + lw, ls, -0.1f), P(lx + lw, ls + ld, -0.1f), P(lx, ls + ld, -0.1f), Vector3.up, ground, 60f, false);
+            var land = Outside(lx, ls, lw, ld, 1f, ground, -1.1f);
+            land.name = "Skyline";
+        }
 
         var rng = new System.Random(77);
         float R(float a, float b) => a + (float)rng.NextDouble() * (b - a);
@@ -703,15 +711,15 @@ public static partial class RE4CityBlock
         // Beyond them, for whoever sees over: the city going on into the haze. Solid as far out as anyone can fly.
         RE4Kit.InSquaresOf(220f, () =>
         {
-            foreach (var (off, deep, lo, hi) in new[] { (104f, 26f, 18f, 58f), (168f, 40f, 16f, 70f), (260f, 70f, 20f, 90f), (400f, 110f, 25f, 120f), (600f, 160f, 30f, 150f) })
+            foreach (var (off, deep, lo, hi) in new[] { (74f, 26f, 18f, 58f), (138f, 40f, 16f, 70f), (230f, 70f, 20f, 90f), (370f, 110f, 25f, 120f), (570f, 160f, 30f, 150f) })   // (how far beyond the wall)
                 for (int side = 0; side < 4; side++)
                 {
                     bool alongX = side >= 2;
-                    float len = alongX ? Width : Depth, run = alongX ? off + deep : off;
+                    float len = alongX ? Width : Depth, edge = WallMargin + off, run = alongX ? edge + deep : edge;
                     for (float a = -run; a < len + run;)
                     {
-                        float size = off < 200f ? 1f : off < 500f ? 1.7f : 2.6f;
-                        float w = R(14f, 30f) * size, d = R(14f, 24f) * size, h = R(lo, hi) * R(0.6f, 1f), o = off + R(0f, deep - 10f);
+                        float size = off < 200f ? 1f : off < 400f ? 1.7f : 2.6f;
+                        float w = R(14f, 30f) * size, d = R(14f, 24f) * size, h = R(lo, hi) * R(0.6f, 1f), o = edge + R(0f, deep - 10f);
                         float c = side == 0 || side == 2 ? -o - d : alongX ? Depth + o : Width + o;
                         float x = alongX ? a : c, s = alongX ? c : a, bw = alongX ? w : d, bd = alongX ? d : w;
                         var m = mats[rng.Next(3)];
@@ -1482,5 +1490,7 @@ public static partial class RE4CityBlock
         // 4 Service yard
         Z(88f, 44f);
         Z(92f, 50f);
+        // The districts beyond the ring
+        DistrictDead(Z);
     }
 }
