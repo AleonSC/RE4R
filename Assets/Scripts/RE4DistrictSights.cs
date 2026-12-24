@@ -174,10 +174,10 @@ public static partial class RE4CityBlock
             Vector3 mid = (hinge + meet) * 0.5f;
             var q = Quaternion.LookRotation(d, up);
             float len = (meet - hinge).magnitude;
-            // Leaking open at the foot: 1.4 m of the gate is gone, and there's a way through under it
-            var gate = new Vector3(0.3f, 1.05f, len);
-            RE4Kit.Solid(mid + up * -0.5f, gate, q, frameWood).name = "Lock";
-            for (int k = 0; k < 5; k++) RE4Kit.Box(mid + up * (-0.92f + k * 0.21f), new Vector3(0.3f, 0.2f, len), q, frameWood, 1.2f, true, RE4Kit.Side.None, 0.015f, true);
+            // The lower boards have rotted away: there's a way through underneath
+            var gate = new Vector3(0.3f, 0.86f, len);
+            RE4Kit.Solid(mid + up * -0.4f, gate, q, frameWood).name = "Lock";
+            for (int k = 0; k < 4; k++) RE4Kit.Box(mid + up * (-0.72f + k * 0.21f), new Vector3(0.3f, 0.2f, len), q, frameWood, 1.2f, true, RE4Kit.Side.None, 0.015f, true);
             foreach (float t in new[] { 0.08f, 0.5f, 0.95f }) RE4Kit.Beam(hinge + d * (len * t) + up * CanalBed, hinge + d * (len * t) + up * 0.9f, 0.34f, 0.26f, frameWood, 1.2f);
             Boards(hinge + up * 0.1f, meet + up * 0.1f, 0.8f, 3, 0.05f, false, 0.12f);
             Vector3 side = q * Vector3.right * 0.38f;
@@ -293,7 +293,7 @@ public static partial class RE4CityBlock
             Bar(At(k, r + 0.62f, h + 1f), At(k + 1, r + 0.62f, h + 1f), 0.025f, tube);
             RE4Kit.Tube(At(k, r + 0.62f, h), At(k, r + 0.62f, h + 1f), 0.025f, tube, 6, false);
         }
-        Vector3 outward = (At(8, 1f, 0f) - o).normalized, foot = o + outward * (tankR + 0.2f);
+        Vector3 outward = Quaternion.Euler(0f, 255f, 0f) * Vector3.forward, foot = o + outward * (tankR + 0.2f);
         Ladder(foot + up * 0.05f, foot + up * (tankH + 0.3f), outward);
         outward = (At(5, 1f, 0f) - o).normalized;
         Vector3 inner = o + outward * (r - 0.75f);
@@ -316,8 +316,8 @@ public static partial class RE4CityBlock
     static void Stack(float x, float s, float h)
     {
         Vector3 o = P(x, s, 0f), up = Vector3.up;
-        RE4Kit.Box(x - 1.9f, s - 1.9f, 3.8f, 3.8f, 2.6f, wine, 0f, RE4Buildings.BrickTile, true);
-        RE4Kit.Box(x - 2f, s - 2f, 4f, 4f, 0.2f, RE4Buildings.Stone, 2.6f, 1.5f, true, true, RE4Kit.Side.None, 0.04f);
+        RE4Kit.Box(x - 2.6f, s - 2.6f, 5.2f, 5.2f, 2.6f, wine, 0f, RE4Buildings.BrickTile, true);
+        RE4Kit.Box(x - 2.7f, s - 2.7f, 5.4f, 5.4f, 0.2f, RE4Buildings.Stone, 2.6f, 1.5f, true, true, RE4Kit.Side.None, 0.04f);
         RE4Kit.Lathe(o, up, wine, 16, false, true, RE4Buildings.BrickTile, V2(1.55f, 2.8f), V2(1.05f, h - 1.4f), V2(1.3f, h - 1f), V2(1.3f, h - 0.5f), V2(1.1f, h - 0.4f), V2(1.1f, h), V2(0.75f, h), V2(0.75f, h - 0.6f), V2(0f, h - 0.6f));
         foreach (float y in new[] { 8f, 14f, 20f }) { float r = Mathf.Lerp(1.55f, 1.05f, (y - 2.8f) / (h - 4.2f)) + 0.03f; RE4Kit.Lathe(o + up * y, up, steel, 16, false, false, 1.5f, V2(r, 0f), V2(r + 0.03f, 0.02f), V2(r + 0.03f, 0.18f), V2(r, 0.2f)); }
         RE4Kit.SolidFrustum(Octagon(o + up * 2.8f, 1.6f), Octagon(o + up * (h - 0.6f), 1.12f), wine).name = "Stack";
@@ -332,7 +332,6 @@ public static partial class RE4CityBlock
             Bar(a1 + lift + up, b1 + lift + up, 0.022f, tube);
             RE4Kit.Tube(a1 + lift, a1 + lift + up, 0.022f, tube, 6, false);
         }
-        Rooftops.Add(o + up * h);
     }
 
     static Vector3[] Octagon(Vector3 c, float r)
@@ -418,7 +417,7 @@ public static partial class RE4CityBlock
         Pier(-pier, pier);
         if (end) Pier(len - 0.6f, len + 0.4f);
         float x0 = pier, x1 = len - pier, mid = (x0 + x1) * 0.5f, half = (x1 - x0) * 0.5f;
-        float gap0 = 2.4f, gap1 = len - 2.2f;                                 // where the arch came down
+        float gap0 = 3.2f, gap1 = len - 3.2f;                                 // where the arch came down
         const int cuts = 12;
         for (int k = 0; k < cuts; k++)
         {
@@ -628,6 +627,11 @@ public static partial class RE4CityBlock
         const float floor = 3.75f, tall = 3f;
         RE4Kit.Prism(c + up * 3f, c + up * floor, Vector3.right, Vector3.forward, RE4Buildings.Stone, 1.5f, true, Flat(Octagon(Vector3.zero, 4.4f)));
         RE4Kit.SolidPrism(c + up * 3f, c + up * floor, Vector3.right, Vector3.forward, RE4Buildings.Stone, Flat(Octagon(Vector3.zero, 4.4f))).name = "Bandstand";
+        foreach (var (r, y) in new[] { (4.75f, 3.6f), (5.1f, 3.45f) })     // (two steps up to it, all the way round)
+        {
+            RE4Kit.Prism(c + up * 3f, c + up * y, Vector3.right, Vector3.forward, RE4Buildings.Stone, 1.5f, true, Flat(Octagon(Vector3.zero, r)));
+            RE4Kit.SolidPrism(c + up * 3f, c + up * y, Vector3.right, Vector3.forward, RE4Buildings.Stone, Flat(Octagon(Vector3.zero, r))).name = "Bandstand";
+        }
         Vector3[] post = Octagon(c, 3.9f), eave = Octagon(c, 4.7f), edge = Octagon(c, 4.9f);
         for (int k = 0; k < 8; k++)
         {
@@ -733,10 +737,10 @@ public static partial class RE4CityBlock
         {
             Vector2 a = lawn[k], b = k == n ? lawn[0] : lawn[k + 1];
             RE4Kit.Beam(P(a.x, a.y, 0.1f), P(b.x, b.y, 0.1f), 0.3f, 0.2f, RE4Buildings.Stone, 1.5f, false, true, 0.02f);
-            if (k == n || k == 3 || k == 10) continue;
+            if (k == n || k == 6 || k == 7) continue;          // (a way in, opposite the passage)
             Railings(P(a.x, a.y, 0.12f), P(b.x, b.y, 0.12f));
         }
-        foreach (var (x, s, k) in new[] { (52f, -42f, 91), (62.5f, -47f, 92), (73f, -42.5f, 93) }) Trunk(P(x, s, 0.17f), 8f, k);
+        foreach (var (x, s, k) in new[] { (52f, -42f, 91), (57.5f, -47.6f, 92), (73f, -42.5f, 93) }) Trunk(P(x, s, 0.17f), 8f, k);
         Bench(56f, -38f, true); Bench(67f, -38f, true);
         Planter(61.5f, -40.5f, 2f, 2f, 94);
         // The road round: a dashed line, and cars parked against the kerb
@@ -905,7 +909,6 @@ public static partial class RE4CityBlock
         Vector3 hang = P(cx, cs, belfry + tall);
         RE4Kit.Lathe(hang - Vector3.up * 2.1f, Vector3.up, gold, 18, true, true, 1.5f, V2(0.95f, 0f), V2(0.8f, 0.2f), V2(0.62f, 0.6f), V2(0.52f, 1.1f), V2(0.3f, 1.4f), V2(0f, 1.46f));
         RE4Kit.Beam(P(x + pier, cs, belfry + tall - 0.45f), P(x + w - pier, cs, belfry + tall - 0.45f), 0.24f, 0.26f, frameWood, 1.2f, true);
-        Rooftops.Add(P(cx, cs, belfry));
     }
 
     /// <summary>A market stall round plan (0, 0): counter, frame, striped canvas with room under it, what's left of the stock.</summary>
@@ -1037,7 +1040,7 @@ public static partial class RE4CityBlock
         ('G', 127.5f, -24f, 18f, 127.5f, -34f, 12f),        // N4 – H15
         ('G', 148.2f, -24f, 13f, 148.2f, -34f, 18f),        // NE – N1
         ('G', 149f, 45f, 8f, 159f, 45f, 11f),               // E2 – W2
-        ('G', 149f, 65f, 12f, 159f, 65f, 14f),              // E3 – W3
+        ('G', 149f, 72f, 12f, 159f, 72f, 14f),              // E3 – W3
         ('G', 149f, 90f, 5f, 159f, 90f, 7f),                // E4 – W4
         ('G', 126f, 114f, 12f, 126f, 124f, 9f),             // S5 – V7
         ('Z', 60f, 113.2f, 16f, 60f, 130f, 9f),               // S3 – V5
@@ -1054,7 +1057,7 @@ public static partial class RE4CityBlock
         ('G', -24f, -42f, 12f, -18f, -42f, 9f),             // K6 – H9
         ('B', 2f, -40f, 9.02f, 6f, -40f, 7.02f),            // H9 – H10
         ('B', 17f, -40f, 7f, 24.3f, -40.5f, 9f),            // H10 – H1
-        ('G', 101.3f, -66.9f, 12f, 91.7f, -60.6f, 10f),     // H16 – H7
+        ('G', 99.1f, -71f, 12f, 88f, -64.2f, 10f),          // H16 – H6
         ('Z', 132.5f, -44f, 12f, 127.5f, -66f, 9f),             // H15 – H17
         ('G', 147f, -72f, 15f, 154f, -72f, 11f),            // H18 – N2
         ('Z', 163.5f, -47f, 18f, 175f, -36f, 14f),          // N1 – N3
@@ -1089,8 +1092,19 @@ public static partial class RE4CityBlock
             d = d.normalized * 0.4f;
             Vector3 up = Vector3.up * 0.04f;
             if (l.kind == 'Z') { RE4Zipline.Create(a, b); continue; }
-            if (l.kind == 'G') Gangway(a - d + up, b + d + up, 1.6f);
-            else Boards(a - d + up, b + d + up, 0.96f, 4, 0.05f, Mathf.Abs(l.y1 - l.y0) > 0.6f);
+            // At the higher end it levels out before the edge: over the cornice, not up against it
+            Vector3 p = a - d + up, q = b + d + up;
+            void Lay(Vector3 from, Vector3 to, bool cleats)
+            {
+                if (l.kind == 'G') Gangway(from, to, 1.6f);
+                else Boards(from, to, 0.96f, 4, 0.05f, cleats);
+            }
+            if (Mathf.Abs(l.y1 - l.y0) > 0.3f)
+            {
+                Vector3 knee = l.y1 > l.y0 ? b - d * 2.2f + up : a + d * 2.2f + up;
+                if (l.y1 > l.y0) { Lay(knee, q, false); q = knee; } else { Lay(p, knee, false); p = knee; }
+            }
+            Lay(p, q, Mathf.Abs(l.y1 - l.y0) > 0.6f);
         }
         // Where it's too far to jump: bars to swing on, decks to climb, something soft underneath
         RE4Bar.Create(P(-44f, 75.6f, 13.3f), P(-40f, 75.6f, 13.3f), 0f);                                  // L4 – L5

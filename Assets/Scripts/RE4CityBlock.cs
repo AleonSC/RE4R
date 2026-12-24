@@ -19,7 +19,7 @@ public static partial class RE4CityBlock
     public const float StreetMargin = 8f;
     /// <summary>The outer ring of buildings stands between these distances out from the block.</summary>
     public const float RingNear = 10f, RingFar = 24f;
-    /// <summary>The boundary walls stand this far out from the block, behind the outer ring's back alley.</summary>
+    /// <summary>The boundary walls stand this far out from the block, beyond the outer districts.</summary>
     public const float WallMargin = 86f, WallHeight = 260f, WallThickness = 2f;
 
     public static bool Built { get; private set; }
@@ -180,7 +180,7 @@ public static partial class RE4CityBlock
 
     /// <summary>
     /// A row of buildings on each side, across the street from the block, with 6 m cross-streets
-    /// through to the back alley. Corner buildings fill the four corners.
+    /// through to the districts behind. Corner buildings fill the four corners.
     /// <c>Side</c> passed to <see cref="RingBuilding"/> is the direction its street face points.
     /// Each entry is (start, length, height); start/length run along the side (x for N/S, s for W/E).
     /// </summary>

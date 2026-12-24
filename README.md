@@ -30,7 +30,7 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 | Tab / I | Open the case (inventory) |
 | G | Take a weapon from a weapon case / trade with the trader |
 | B | Barricade the door or window in front of you / take the barricade down |
-| X | Stormglass suit off / call it back (once you've claimed it at the top of the spire) |
+| X | Stormglass suit (once you've claimed it at the top of the spire): call it. While wearing it, tap to disarm or arm, hold to send it away |
 | Esc | Pause menu (rebind keys, mouse sensitivity, invert Y) |
 | Click | Recapture mouse (e.g. after alt-tab) |
 
@@ -38,7 +38,8 @@ Defaults listed; every key except Esc can be rebound.
 
 ## Stormglass Spire & suit
 - **Spire:** a 92 m glass tower (142 m to the tip) through the market hall's roof. **On foot:** from the hall roof, seven legs of 12 m wind up the outside, each about a different move: ledges, wall run and pole, swing bars, zipline and wall climbs, paraglider in an updraft, leaps between holds, wall to wall. Anything to hold on to has a violet edge. **Lift:** in the lobby on the hall floor, **G** to ride.
-- **Suit:** on its stand in the glass room at the top. **G** puts it on (hold **Space** to skip the show). From then on **X** calls it down anywhere, even while you're falling, and sends it away again. Dying takes it off.
+- **Suit:** on its stand in the glass room at the top. **G** puts it on (hold **Space** to skip the show). From then on **X** calls it down anywhere, even while you're falling; hold **X** to send it away. Dying takes it off.
+- **Disarm:** tap **X** while wearing it and the helmet, arms and legs fold back. The chest stays on and still takes 40% of each hit, and you move, climb, shoot and hook as normal. Tap again to arm, on the ground or in mid-air. The charge refills either way.
 
 | In the suit | |
 |---|---|
@@ -50,8 +51,8 @@ Defaults listed; every key except Esc can be rebound.
 | F | Shock everyone round you; from more than 4 m up, dive and slam |
 | V | Third person / from inside |
 
-- Attacks use charge (bottom right), which comes back by itself. Hits do 30%, falls nothing. No weapons, hook or case while it's on.
-- **Skyscrapers:** a dozen towers (58–150 m) stand beyond the walls, with roofs to land on and supplies on each. The walls open upwards only for the suit, and it won't come off out there. The storm turns you back about 270 m out and 230 m up.
+- Attacks use charge (bottom right), which comes back by itself. Hits do 30%, falls nothing. No weapons, hook or case unless it's disarmed.
+- **Skyscrapers:** a dozen towers (58–150 m) stand beyond the walls, with roofs to land on and supplies on each. The walls open upwards only for the suit. Out there you can disarm it on a roof but not send it away, and if you fall it closes round you by itself. The storm turns you back about 330 m out and 230 m up.
 - Code: `RE4Spire` (tower and climb), `RE4Lift`, `RE4SuitStand`, `RE4Suit` (flight, attacks, camera, HUD; numbers to tune at the top), `RE4SuitFigure` (looks), `RE4Lightning`, `RE4Skyscrapers`, `SfxStorm`.
 
 ## Case (inventory) & weapon cases
@@ -64,7 +65,7 @@ Defaults listed; every key except Esc can be rebound.
 
 ## Trader & money
 - **Coins**: every enemy drops some; walk over them. Zombies 50–150 ptas, sprinters 100–200, fliers 150–300. The total is top right, under the wave.
-- **Trader**: a hooded man with a blue lantern. Every 5 minutes of play he turns up in another random area (streets, plaza, market hall, service yard, construction site, back alleys), at least 20 m from you, and stays until he moves on. A **TRADER** marker shows the way. Shots and zombies leave him alone.
+- **Trader**: a hooded man with a blue lantern. Every 5 minutes of play he turns up in another random area (streets, plaza, market hall, service yard, construction site, back streets, outer districts), at least 20 m from you, and stays until he moves on. A **TRADER** marker shows the way. Shots and zombies leave him alone.
 - **G** next to him opens the trade screen (game pauses), with two tabs. Pick something, then one or a whole stack.
   - **Buy**: every weapon you don't carry (7,000–20,000 ptas), ammo for those you do, grenades, and first aid (600 ptas, heals 50 on the spot). He asks twice what he pays and never runs out. It has to fit in the case; if it doesn't, he offers to sort it. Weapons lying in the city stay there.
   - **Sell**: everything in the case. Weapons ask twice. The knife isn't in the case, so it can't be sold.
@@ -213,14 +214,14 @@ Defaults listed; every key except Esc can be rebound.
 - **Barricade drops**: separately, a 22% chance of a bundle of boards: one barricade (see **Windows, doors and barricades**).
 
 ## City block: "Block 01 — Market Quarter"
-Built from the level design mockup, 125 × 90 m. This is the whole map: you spawn at its south-west corner (Canal Road / Mill Lane) facing north.
-- **Outer ring:** 21 more buildings (5–18 m) line the far side of every street, with 6 m cross-streets through to a back alley. Fire escapes on the street faces of the taller ones; every cross-street has a way over it, so you can run the whole ring without touching the ground (see **Rooftop loop** below). Water tanks on 12 m+ roofs are grapple points.
+The middle of the map, built from the level design mockup, 125 × 90 m. You spawn at its south-west corner (Canal Road / Mill Lane) facing north. Round it runs the outer ring, and beyond that the [outer districts](#outer-districts).
+- **Outer ring:** 21 more buildings (5–18 m) line the far side of every street, with 6 m cross-streets through to the outer districts. Fire escapes on the street faces of the taller ones; every cross-street has a way over it, so you can run the whole ring without touching the ground (see **Rooftop loop** below). Water tanks on 12 m+ roofs are grapple points.
 - **Rooftop loop** (`RE4Rooftops`): clockwise from the north-west corner, scaffold decks → footbridge with a billboard to wall-run → swing bar → stair tower → steel stairs → boards → decks → swing bar → long drop onto mattresses → fire escape → swing bar → steel stairs → stair tower → swing bar → decks → swing bar → decks → stair tower → swing bar → footbridge and billboard → swing bar. Four extra ziplines run back down from the tall roofs. Roofs carry low ducts to vault, raised ducts to slide under, stair heads, chimneys, solar panels, washing lines and aerials.
 - **Slide loop** (`RE4Slopes`): the street edge of the ring is a slide lane. Clockwise or not, sheet-metal chutes (yellow hoops and arrows mark the top) run down from every tall roof to the next lower one, plank ramps fly you up to the higher ones, slate humps are there to pump over, and a ski jump goes from the west row's 16 m roof across to the 11 m one. More chutes drop from tenement B2 over the market hall to the shops, from the warehouse into the construction site, down to Canal Road's corner, and over the bus. Sprint onto a chute and you slide by yourself. You can run up them; zombies can't (`RE4Slick`).
 - **Street crossings:** a broken truss bridge over Mill Lane (jump the gap), a signal gantry over the north street (bar → catwalk → bar), a pipe bridge over the east street (vault the valve chest, slide under the pipe) and a pedestrian overpass with stairs over Canal Road. Scaffold decks climb from the market hall to tenement B2, and stone ledges climb the clock tower's east wall from B1's roof.
-- **Street props** (`RE4StreetProps`): cars, vans and a stranded bus to climb and vault, concrete barriers, sandbags, trees, benches, bus shelters, phone boxes, a kiosk, crates, pallets, barrels, skips and board fences. The back alleys are a hurdle course.
+- **Street props** (`RE4StreetProps`): cars, vans and a stranded bus to climb and vault, concrete barriers, sandbags, trees, benches, bus shelters, phone boxes, a kiosk, crates, pallets, barrels, skips and board fences. The ring road isn't a plain square: three of its corners have islands (a clock, a tree, a field gun) and 15 kerb build-outs make you weave.
 - **Interiors:** 9 outer-ring buildings are enterable (front door on the street, back door on the alley, and smashed windows on the front, back and one end). Inside: a floor every ~4 m, lamps, tables/shelves/counters as cover, a zombie on the ground floor, and switchback ramps up the back wall to a roof hatch. The space under each ramp is walled in, so nothing gets stuck beneath it.
-- **Walls:** a quarantine wall stands behind the back alley, with the rest of the city over the top. You see 15 m of it, but it stops you up to 260 m. Too tall to climb, and you can't grapple or wall-run on them, so only the Stormglass suit gets you out. Zombies never spawn outside them.
+- **Walls:** a quarantine wall stands behind the outer districts, 86 m out from the block, with the rest of the city over the top. You see 15 m of it, but it stops you up to 260 m. Too tall to climb, and you can't grapple or wall-run on them, so only the Stormglass suit gets you out. Zombies never spawn outside them.
 - **Combat route (beats 1–4):** zombies on Mill Lane (west street) → zombie ambush in the plaza (fountain + barricades for cover) → market hall interior through the west arches (stalls as cover) → service yard crates. Enemies only wake when you get within 14 m, so each beat triggers in turn.
 - **Up top (beats 5–7):** climb the fire-escape stack in the 4 m wall-run alley to the tenement roofs (12 m, 3 m gaps), then grapple the clock tower lip (24 m) for a sniper perch over the plaza.
 - **Shortcut:** from Canal Road climb dumpster → crate → shop roofs, grapple the market hall lantern (G3, on the west end of the roof), then the B2 water tower (G2).
@@ -232,6 +233,23 @@ Built from the level design mockup, 125 × 90 m. This is the whole map: you spaw
 - Grapple: aim at a ledge (yellow marker) and tap **E** to zip up and mantle over it. Aim at a beam / underside (green marker) and hold **E** to swing; release to fly off, **Space** to jump off.
 - Paraglider: in the air (2.5 m+ up), press **Shift** to open it. Look to steer, **W** dive, **S** slow, **A/D** drift. Updraft vents (a faint shaft of mist, with wisps and litter blowing up it) lift you: one at the clock tower's foot, one in the plaza by the market hall's west arches. **Shift** / **Space** / crouch stows it; push forward into a ledge to grab it.
 - Enemies slide around walls instead of walking through them.
+
+## Outer districts
+Eight districts fill the ground between the outer ring and the wall, nearly three times the old playable area: curved and slanting streets, 66 buildings (many of them not square) and some forty gangways, planks and ziplines from roof to roof. Zombies are about, and the trader visits.
+
+| Plaques | District | Where | What's there |
+|---|---|---|---|
+| K | Kings Circus | NW | A roundabout with a 13 m column in the middle you can climb by its bronze bands |
+| H | Harrow Crescent | N | A curved terrace round a railed green, a passage through the middle |
+| N | Needle Corner | NE | A slanting avenue with a derelict tram, ending at a gate in the wall |
+| W | Lantern Wharf | E | A drained canal you can walk along, with ladders, a slipway each end, three bridges, lock gates, barges and cranes |
+| G | Gasworks | SE | A gasholder and a 22 m chimney, both with ladders to the top |
+| V | Viaduct Row | S | A railway on brick arches with a stranded train. Steps up in two places. One span has come down: jump it or walk the rails |
+| P | Beacon Park | SW | A hill with a bandstand on top |
+| L | Old Lanes | W | Narrow bending lanes, a market square, and a church whose bell tower climbs by its ledges |
+
+- Code: `RE4Districts` (streets and buildings; `House` takes any four corners), `RE4DistrictSights` (canal, gasworks, railway, park, square, roof links).
+- Fine details (bars, railings, bolts) aren't drawn beyond 100 m: `RE4Kit.DetailSeen`.
 
 ## Parkour (Dying Light 2 style)
 Use the city's roofs, alleys, fire escapes and containers.
@@ -345,7 +363,7 @@ All sounds are synthesised at startup in `Sfx.cs` (no audio assets): layered cra
 - **Grappling hook**: launcher thunk and line paying out, a steel bite heard from the anchor, the rope snapping taut, a winch ratchet while reeling/zipping, and a release click.
 
 ## Building names
-Every building has a plaque at eye height on its street side (the outer ring's are numbered **R1–R21 clockwise from the north-west corner**). Refer to buildings by ID or name. Code: `RE4Plaques`.
+Every building has a plaque at eye height on its street side (the outer ring's are numbered **R1–R21 clockwise from the north-west corner**; the outer districts use their own letters, see [Outer districts](#outer-districts)). Refer to buildings by ID or name. Code: `RE4Plaques`.
 
 | ID | Name | Where |
 |---|---|---|
