@@ -200,11 +200,13 @@ Defaults listed; every key except Esc can be rebound.
 - A mistimed dash only helps if it carries you out of reach.
 
 ## Endless zombies
-`RE4ZombieSpawner` keeps zombies coming forever. They appear on open street-level ground 18–32 m away (behind or beside you when possible) and head straight for you.
-- Starts at 6 alive, one spawn every 3 s. Every 30 s is a new wave: +1 max alive (up to 24) and spawns 10% faster (down to one every 0.8 s).
-- **Sprinters** join from wave 2 (10% of spawns, +5% a wave, up to 35%). Gaunt, red eyes, a shriek when they spot you, then a full sprint at ~5 m/s, just under your own sprint. Only 5 HP and a quicker swing (0.6 s windup), so drop them before they close or parry the swing. Spawn one yourself with `RE4Target.CreateZombie(pos, yaw, variant, sprinter: true)`.
+`RE4ZombieSpawner` keeps zombies coming forever, in two kinds. Both turn up on the open street, always out of your sight.
+- **Hordes**: a pack gathers 26–46 m away, knows where you are, and marches on you together at 1.6 m/s. Within 18 m they break ranks and each moves at its own speed. The first (8 strong) sets off after 5 s. Each wave (30 s) adds 2 more and brings them 10% closer together: from 40 s apart down to 18 s. Wipe one out and the next sets off 8 s later.
+- **Stragglers**: loners scattered 14–40 m around you. They don't know you're there, and shuffle about until they see or hear you. The ring moves with you.
+- **Max zombies** (pause menu, 1–500, default 24) counts everyone. A quarter are stragglers (40 at most), the rest is room for hordes. A higher max brings bigger hordes (up to 40), more often.
+- **Sprinters** join from wave 2 (10% of spawns, +5% a wave, up to 35%). They keep step with their horde until it breaks ranks. Gaunt, red eyes, a shriek when they come for you, then a full sprint at ~5 m/s, just under your own sprint. Only 5 HP and a quicker swing (0.6 s windup), so drop them before they close or parry the swing. Spawn one yourself with `RE4Target.CreateZombie(pos, yaw, variant, sprinter: true)`.
 - **Fliers** join from wave 3 (8% of spawns, +4% a wave, up to 25%); two also perch on the clock tower. Bat-winged, they take off with a shriek and circle ~6 m above you. When one hovers and glows **orange** it's about to dive-bomb (25 dmg). **Parry** it (RMB with the knife, or V) to knock it out of the air, or **dodge/dash** late so it misses and slams into the ground, stunned and open for a head stab. Any stagger in the air (headshot, shotgun) drops it too. 6 HP. Spawn one with `RE4Target.CreateZombie(pos, yaw, variant, flier: true)`.
-- Spawned bodies disappear 6 s after death and are pooled for reuse; corpses count toward the max, so the scene never holds more bodies than the slider allows. The hand-placed zombies still respawn where they started.
+- Spawned bodies disappear 6 s after death and are pooled for reuse; corpses count toward the max, so the scene never holds more bodies than the slider allows. Anyone you leave far behind (75 m, stragglers 55 m) goes back to the pool while you aren't looking, and turns up nearer to you. The hand-placed zombies still respawn where they started.
 - Top-right shows wave, zombies alive / max, and kills. All numbers are tunable on the spawner.
 - **Ammo drops**: any enemy has a 40% chance to drop an ammo box for a random gun you carry (colour-coded: brass pistol, red shotgun, green sniper, blue TMP, grey bolts, olive rocket — rockets are 5× rarer than the rest). Walk over it to pick it up; it blinks then vanishes after 60 s. Code: `RE4AmmoBox` (hooks `RE4Target.AnyDied`).
 - **Coins**: every enemy drops some, see [Trader & money](#trader--money).
@@ -330,6 +332,8 @@ Spawn more with `RE4Target.CreateZombie(position, yaw, variant)`; `variant` pick
 - **Tactics**: only 2 attack at once; the rest hover at arm's length and circle, so they **surround** you instead of queueing. In the open they **flank**, curving in from your sides.
 - **Aim dodge**: aim at a walker's head from 5–30 m and it may juke sideways (sprinters don't bother).
 - The endless spawner's horde always knows where you are. Tuning: `RE4Target` (Senses / Tactics), `RE4Target.MaxAttackers`.
+
+Spawning is cheap too: places come from the `ZombieNav` grid instead of physics probes, bodies are built ahead of time (one at a time, on quiet frames), and a horde comes up two a frame. Zombies think and move every frame only when close or in view within 15 m; the rest do it 30 or 15 times a second, and each remembers the ground and the way ahead for a few centimetres (`RE4Target`, "how often").
 
 Horde performance: each zombie is one skinned mesh (one renderer); its bone hitboxes ride the ragdoll's kinematic bodies, so moving them is cheap. Pooled zombies come back with the ragdoll switched off. Zombies push apart via a per-frame spatial hash. Animation runs every frame only when close and on screen (every 2nd/4th/8th frame further out or off screen), settled corpses stop animating, and beyond ~15 m they switch to the simpler mesh; bullet holes and shadows drop with distance too. Telegraph lights (4 at a time), idle groans (~6/s horde-wide, only within earshot) and blood drops (ring of 400) are budgeted. You get 0.4 s of invulnerability after an enemy hit.
 
