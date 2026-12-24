@@ -70,6 +70,12 @@ public class RE4Target : MonoBehaviour
     public float memoryTime = 7f;
     [Tooltip("Always knows where you are (the endless spawner's horde).")]
     public bool huntsPlayer = false;
+    [Tooltip("Marching with a horde: everyone keeps this pace (m/s) until they're close, so they arrive together. 0: goes at its own.")]
+    public float packPace = 0f;
+    /// <summary>Close enough to the player to break ranks: from here on it moves at its own speed (sprinters charge).</summary>
+    const float BreakRanks = 18f;
+    /// <summary>Still on its way with its horde, in step with the others.</summary>
+    public bool Marching { get; private set; }
 
     [Header("Tactics")]
     [Tooltip("Distance it hovers at while waiting for its turn to attack.")]
@@ -351,6 +357,7 @@ public class RE4Target : MonoBehaviour
     /// </summary>
     public void ReviveAsZombie(Vector3 pos, float yaw, int variant, bool spr)
     {
+        GetReady();
         var rot = Quaternion.Euler(0f, yaw, 0f);
         transform.SetPositionAndRotation(pos, rot);
         float timeOffset = SetupZombie(variant, spr);
@@ -377,6 +384,8 @@ public class RE4Target : MonoBehaviour
         LeaveWays();
         home = wanderGoal = progressPos = lastKnown = pos;
         lastSeen = searchUntil = nextWander = nextJuke = jukeUntil = stuckUntil = nextCircleFlip = 0f;
+        Marching = huntsPlayer && packPace > 0f; // (or a sprinter would shriek before it has taken a step)
+        lag = nextStep = clearUntil = stoodUntil = 0f;
         nextThink = Time.time + Random.Range(0f, 0.2f);
         nextProgress = Time.time + 1f;
         if (body) body.Revive(variant, timeOffset);
@@ -400,8 +409,16 @@ public class RE4Target : MonoBehaviour
     bool baseCanAttack;
     int armsLost;
 
-    void Start()
+    void Start() => GetReady();
+
+    bool ready;
+    static RE4Player thePlayer;            // found once, not by every zombie
+
+    /// <summary>What Start does, once. A body built ahead of time for the pool is revived before its Start has ever run.</summary>
+    void GetReady()
     {
+        if (ready) return;
+        ready = true;
         baseMove = moveSpeed; baseGrab = grabChance; baseRange = attackRange; baseReach = attackReach; baseCanAttack = canAttack;
         spawnPos = transform.position;
         spawnRot = transform.rotation;
@@ -409,14 +426,15 @@ public class RE4Target : MonoBehaviour
         rends = customBody ? new Renderer[0] : visual.GetComponentsInChildren<Renderer>();
         baseColors = new Color[rends.Length];
         for (int i = 0; i < rends.Length; i++) baseColors[i] = rends[i].material.color;
-        hitboxes = visual.GetComponentsInChildren<Collider>();
+        hitboxes = visual.GetComponentsInChildren<Collider>(true); // (true: still switched off when it comes from the pool)
         foreach (var c in hitboxes)
             if (c.TryGetComponent<TargetHitbox>(out var box) && box.isHead) { skull = box; skullAt = c is SphereCollider s ? s.center : Vector3.zero; }
 #if UNITY_2023_1_OR_NEWER
-        player = FindAnyObjectByType<RE4Player>();
+        if (!thePlayer) thePlayer = FindAnyObjectByType<RE4Player>();
 #else
-        player = FindObjectOfType<RE4Player>();
+        if (!thePlayer) thePlayer = FindObjectOfType<RE4Player>();
 #endif
+        player = thePlayer;
         hp = maxHealth;
         nextAttack = Time.time + Random.Range(0.5f, 2f);
         home = wanderGoal = progressPos = transform.position;
@@ -664,6 +682,15 @@ public class RE4Target : MonoBehaviour
         AnyDied?.Invoke(this);
     }
 
+    /// <summary>Off the street and back to the pool: a corpse whose time is up, or one that was left behind with nobody looking.</summary>
+    public void Recycle()
+    {
+        if (Expired == null) { Destroy(gameObject); return; }
+        LeaveWays();
+        gameObject.SetActive(false);
+        Expired(this);
+    }
+
     void Respawn()
     {
         state = State.Active;
@@ -818,6 +845,8 @@ public class RE4Target : MonoBehaviour
         Vector3 pos = transform.position;
         way = null;
         atWay = false;
+        Marching = packPace > 0f && Mind == Awareness.Alert && !Crawling && dist > BreakRanks;
+        if (Marching) speed = packPace;
 
         if (Mind == Awareness.Alert)
         {
@@ -882,6 +911,7 @@ public class RE4Target : MonoBehaviour
             if (now < jukeUntil)
             {
                 dir = dir.normalized * 0.4f + Vector3.Cross(Vector3.up, toP.normalized) * jukeSign * 1.6f;
+                if (Marching) speed = moveSpeed;
                 speed *= 1.7f;
                 face = toP;
             }
@@ -1046,7 +1076,7 @@ public class RE4Target : MonoBehaviour
     void Turn(Vector3 dir, float degPerSec)
     {
         if (dir.sqrMagnitude < 1e-4f) return;
-        transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(dir), degPerSec * Time.deltaTime);
+        transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(dir), degPerSec * stepTime);
     }
 
     // ------------------------------------------------------------------ crowd separation
@@ -1105,15 +1135,27 @@ public class RE4Target : MonoBehaviour
         foreach (float angle in StepAngles)
         {
             Vector3 dir = Quaternion.Euler(0f, angle, 0f) * forward;
-            if (Blocked(dir)) continue;
+            if (Blocked(dir, distance)) continue;
             transform.position += dir * (distance * (angle == 0f ? 1f : 0.8f));
             return;
         }
     }
 
-    bool Blocked(Vector3 dir)
+    // The last look ahead that found nothing: good for the next few centimetres that way
+    Vector3 clearFrom, clearDir;
+    float clearUntil;
+
+    bool Blocked(Vector3 dir, float distance)
     {
-        return WallHit(transform.position + Vector3.up * Knee, dir, 0.7f) || BoardedOff(dir, 0.5f); // a wall, not an enemy body part
+        if (BoardedOff(dir, Mathf.Max(0.5f, distance + 0.2f))) return true;
+        Vector3 pos = transform.position;
+        if (Time.time < clearUntil && Vector3.Dot(dir, clearDir) > 0.99f && (pos - clearFrom).sqrMagnitude < 0.15f * 0.15f) return false;
+        clearUntil = 0f;
+        if (WallHit(pos + Vector3.up * Knee, dir, Mathf.Max(0.7f, distance + 0.4f))) return true; // a wall, not an enemy body part
+        clearFrom = pos;
+        clearDir = dir;
+        clearUntil = Time.time + 0.1f;
+        return false;
     }
 
     /// <summary>Can't hit a player standing on a rooftop.</summary>
@@ -1170,17 +1212,57 @@ public class RE4Target : MonoBehaviour
         }
     }
 
+    // ------------------------------------------------------------------ how often
+    // Most of a big horde is far away most of the time. Out there it thinks, walks and is posed (ZombieBody) 30 or 15
+    // times a second instead of every frame, in longer steps, and not all on the same frame.
+    const float CloseBy = 7f, FullRate = 15f, HalfRate = 35f; // metres: every frame seen or not, every frame if seen, 30 times a second
+    float lag, nextStep, lastEvery, stepTime;
+    /// <summary>It thought and moved this frame. (If not, there's nothing new to pose.)</summary>
+    public bool Stepped { get; private set; } = true;
+
+    static int zoomFrame = -1;
+    static float zoom = 1f;
+    /// <summary>How much nearer the view brings things: 1 from the hip, less through a scope.</summary>
+    public static float Zoom
+    {
+        get
+        {
+            if (zoomFrame == Time.frameCount) return zoom;
+            zoomFrame = Time.frameCount;
+            var p = thePlayer;
+            return zoom = p && p.Cam ? Mathf.Min(1f, Mathf.Tan(p.Cam.fieldOfView * 0.5f * Mathf.Deg2Rad) / Mathf.Tan(p.hipFov * 0.5f * Mathf.Deg2Rad)) : 1f;
+        }
+    }
+
+    /// <summary>Seconds between steps for one this far off (squared), 0 for every frame.</summary>
+    float StepEvery(float sqrDist)
+    {
+        if (!customBody || flier || state != State.Active || climbing != null) return 0f;
+        if (sqrDist < CloseBy * CloseBy) return 0f;
+        bool seen = body && body.Visible;
+        if (seen) sqrDist *= Zoom * Zoom;
+        return seen && sqrDist < FullRate * FullRate ? 0f : sqrDist < HalfRate * HalfRate ? 0.03f : 0.06f;
+    }
+
     void Update()
     {
-        float now = Time.time, dt = Time.deltaTime;
+        float now = Time.time;
         Vector3 toP = Vector3.zero;
-        float dist = float.MaxValue;
+        float dist = float.MaxValue, every = 0f;
+        lag += Time.deltaTime;
         if (player)
         {
             toP = player.transform.position - transform.position;
+            every = StepEvery(toP.sqrMagnitude);
+            Stepped = every <= 0f || now >= nextStep;
+            if (!Stepped) return;
             toP.y = 0f;
             dist = toP.magnitude;
         }
+        nextStep = now + (lastEvery > 0f ? every : every * Random.value); // (just gone far: not in step with everyone else)
+        lastEvery = every;
+        float dt = stepTime = lag;
+        lag = 0f;
 
         float armTarget = 0f, fallTarget = 0f, tiltTarget = 0f, sway = 0f;
         Color tint = Color.clear;
@@ -1196,7 +1278,7 @@ public class RE4Target : MonoBehaviour
                 if (chasePlayer && player)
                 {
                     ZombieNav.Tick(player.transform.position);
-                    if (now >= nextThink) { nextThink = now + Random.Range(0.15f, 0.25f); Think(dist); }
+                    if (now >= nextThink) { nextThink = now + Random.Range(0.15f, 0.25f) * (dist < FullRate ? 1f : dist < HalfRate ? 2f : 4f); Think(dist); }
 
                     Vector3 dir = Steer(toP, dist, now, out float speed, out Vector3 face);
                     if (sprinter && dist < 3.5f) speed *= 0.45f; // ease off close in so they don't overshoot and orbit you
@@ -1282,8 +1364,7 @@ public class RE4Target : MonoBehaviour
                 if (now >= stateUntil)
                 {
                     if (respawnOnDeath) Respawn();
-                    else if (Expired != null) { gameObject.SetActive(false); Expired(this); }
-                    else Destroy(gameObject);
+                    else Recycle();
                 }
                 break;
         }
@@ -1336,7 +1417,7 @@ public class RE4Target : MonoBehaviour
         int n = Physics.RaycastNonAlloc(transform.position + Vector3.up * Knee, Vector3.down, RayBuf, 120f, ~(1 << 2),
                                         QueryTriggerInteraction.Ignore);
         for (int i = 0; i < n; i++)
-            if (!RayBuf[i].collider.TryGetComponent<TargetHitbox>(out _) && RayBuf[i].point.y > best) best = RayBuf[i].point.y;
+            if (!RayBuf[i].collider.TryGetComponent<TargetHitbox>(out _) && RayBuf[i].point.y > best) { best = RayBuf[i].point.y; onFlat = RayBuf[i].normal.y > 0.999f; }
         return float.IsNegativeInfinity(best) ? 0f : best;
     }
 
@@ -1345,15 +1426,20 @@ public class RE4Target : MonoBehaviour
     void FollowGround(float dt)
     {
         Vector3 pos = transform.position;
+        // On the flat, the ground is where it was a few centimetres ago: no need to feel for it every frame
+        if (onFlat && Time.time < stoodUntil && (pos - stoodAt).sqrMagnitude < 0.08f * 0.08f && Mathf.Abs(pos.y - stoodAt.y) < 0.001f) return;
         float g = GroundY();
         if (pos.y > g + 0.02f)
         {
             airVy -= 20f * dt;
             pos.y = Mathf.Max(g, pos.y + airVy * dt);
         }
-        else { airVy = 0f; pos.y = g; }
+        else { airVy = 0f; pos.y = g; stoodAt = pos; stoodUntil = Time.time + 0.25f; }
         transform.position = pos;
     }
+    bool onFlat;
+    Vector3 stoodAt;
+    float stoodUntil;
 
     bool FlyBlocked(Vector3 dir, float distance)
     {
