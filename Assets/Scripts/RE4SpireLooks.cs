@@ -880,6 +880,48 @@ public static partial class RE4CityBlock
         SpireLight(r.At(1.6f, 2.0f, c + 0.6f), new Color(0.78f, 0.74f, 1f), 5f, 1.2f);
     }
 
+    /// <summary>The lobby from the hall: the walls panelled between ribs, a line of light round them, and a bolt on the two with no door.</summary>
+    static void DressLobbyOutside()
+    {
+        const float len = SpireX1 - SpireX0, g = 0.15f, top = 7.9f, rail = 3.62f;
+        foreach (Side side in new[] { Side.North, Side.South, Side.West, Side.East })
+        {
+            // u runs east or south along the wall, d out from it
+            void Draw(float u0, float u1, float h0, float h1, float d0, float d1, Material m, float bevel = 0f)
+            {
+                float a = side == Side.North || side == Side.West ? -d1 : len + d0;
+                if (side == Side.North || side == Side.South) RE4Kit.Box(SpireX0 + u0, SpireS0 + a, u1 - u0, d1 - d0, h1 - h0, m, h0, 1.5f, false, false, RE4Kit.Side.None, bevel);
+                else RE4Kit.Box(SpireX0 + a, SpireS0 + u0, d1 - d0, u1 - u0, h1 - h0, m, h0, 1.5f, false, false, RE4Kit.Side.None, bevel);
+            }
+            float d0 = side == Side.West ? 4.4f : side == Side.East ? 5.6f : 99f, d1 = d0 + 3f;    // the doorway
+            const int bays = 6;
+            for (int i = 0; i <= bays; i++)
+            {
+                float u = i * len / bays, foot = u > d0 - 0.4f && u < d1 + 0.4f ? rail : g;
+                Draw(Mathf.Max(0f, u - 0.07f), Mathf.Min(len, u + 0.07f), foot, top, 0f, 0.07f, spPearl, 0.015f);
+                if (i == bays) break;
+                float v0 = u + 0.16f, v1 = u + len / bays - 0.16f;
+                Draw(v0, v1, rail + 0.28f, top - 0.15f, 0f, 0.03f, spPane);
+                if (v1 < d0 - 0.25f || v0 > d1 + 0.25f)
+                {
+                    Draw(v0, v1, 0.62f, rail - 0.2f, 0f, 0.03f, spDark, 0.012f);
+                    Draw(v0, v1, 1.95f, 1.99f, 0.03f, 0.04f, spSteel);
+                }
+            }
+            foreach (var (u0, u1) in d0 > len ? new[] { (0f, len) } : new[] { (0f, d0 - 0.25f), (d1 + 0.25f, len) }) Draw(u0, u1, g, 0.5f, 0f, 0.1f, spSteel, 0.02f);
+            Draw(0f, len, rail, rail + 0.16f, 0f, 0.1f, spPearl, 0.02f);
+            Draw(0f, len, rail + 0.05f, rail + 0.1f, 0.1f, 0.115f, spEdge);
+            if (d0 < len) continue;
+            // The bolt, on a dark plate
+            float c = len * 0.5f, m = 5.75f;
+            Draw(c - 1.15f, c + 1.15f, m - 1.5f, m + 1.5f, 0.07f, 0.13f, spDark, 0.03f);
+            Vector3 way = side == Side.South ? Vector3.back : Vector3.forward;                     // (plan south is -z)
+            Vector3 right = Vector3.Cross(way, Vector3.up), at = P(SpireX0 + c, side == Side.South ? SpireS1 : SpireS0, m) + way * 0.13f;
+            RE4Kit.Prism(at, at + way * 0.05f, right, Vector3.up, spEdge, 1f, false, V2(-0.05f, 1.2f), V2(0.55f, 1.2f), V2(0.2f, 0.2f), V2(-0.55f, -0.12f));
+            RE4Kit.Prism(at, at + way * 0.05f, right, Vector3.up, spEdge, 1f, false, V2(0.55f, 0.12f), V2(-0.3f, -1.25f), V2(-0.12f, -0.2f), V2(-0.12f, 0.12f));
+        }
+    }
+
     /// <summary>Where it comes up through the hall's roof: a plinth, flanges round the masts, plant and ducts, and a canopy over the door.</summary>
     static void SpireBase()
     {

@@ -37,7 +37,7 @@ To use in your own scene: add a GameObject with `CharacterController` + `RE4Play
 Defaults listed; every key except Esc can be rebound.
 
 ## Stormglass Spire & suit
-- **Spire:** a 92 m glass tower (142 m to the tip) through the market hall's roof. **On foot:** from the hall roof, seven legs of 12 m wind up the outside, each about a different move: ledges, wall run and pole, swing bars, zipline and wall climbs, paraglider in an updraft, leaps between holds, wall to wall. Anything to hold on to has a violet edge. **Lift:** in the lobby on the hall floor, **G** to ride.
+- **Spire:** a 92 m glass tower (142 m to the tip) through the market hall's roof. **On foot:** from the hall roof, seven legs of 12 m wind up the outside, each about a different move: ledges, wall run and pole, swing bars, zipline and wall climbs, paraglider in an updraft, leaps between holds, wall to wall. **Inside:** from the lobby, seven rooms one above the other round the glass lift shaft, each climbed its own way: hanging garden, archive, engine hall, turbine shaft, cistern, hall of columns, suit workshop. The way up is the hole in each ceiling. Every room has a door to the deck outside, so you can swap between the two climbs. Anything to hold on to has a violet edge. **Lift:** in the lobby on the hall floor, **G** to ride.
 - **Suit:** on its stand in the glass room at the top. **G** puts it on (hold **Space** to skip the show). From then on **X** calls it down anywhere, even while you're falling; hold **X** to send it away. Dying takes it off.
 - **Disarm:** tap **X** while wearing it and the helmet, arms and legs fold back. The chest stays on and still takes 40% of each hit, and you move, climb, shoot and hook as normal. Tap again to arm, on the ground or in mid-air. The charge refills either way.
 
@@ -53,7 +53,7 @@ Defaults listed; every key except Esc can be rebound.
 
 - Attacks use charge (bottom right), which comes back by itself. Hits do 30%, falls nothing. No weapons, hook or case unless it's disarmed.
 - **Skyscrapers:** a dozen towers (58–150 m) stand beyond the walls, with roofs to land on and supplies on each. The walls open upwards only for the suit. Out there you can disarm it on a roof but not send it away, and if you fall it closes round you by itself. The storm turns you back about 330 m out and 230 m up.
-- Code: `RE4Spire` (tower and climb), `RE4Lift`, `RE4SuitStand`, `RE4Suit` (flight, attacks, camera, HUD; numbers to tune at the top), `RE4SuitFigure` (looks), `RE4Lightning`, `RE4Skyscrapers`, `SfxStorm`.
+- Code: `RE4Spire` (tower and climb), `RE4SpireInside` (the rooms you climb), `RE4SpireLooks` (furniture and detail), `RE4Lift`, `RE4SuitStand`, `RE4Suit` (flight, attacks, camera, HUD; numbers to tune at the top), `RE4SuitFigure` (looks), `RE4Lightning`, `RE4Skyscrapers`, `SfxStorm`.
 
 ## Case (inventory) & weapon cases
 - **Start**: handgun (200 spare rounds), knife, 3 frag, 3 flash and 3 incendiary grenades. Every other weapon lies in a **weapon case** (glowing hard case) with a box of its ammo: TMP on Mill Lane, shotgun in the plaza, bolt thrower in the market hall, magnum on the warehouse dock, rifle on tenement B3's roof, sniper on the clock tower roof, rocket launcher on top of the container stack.

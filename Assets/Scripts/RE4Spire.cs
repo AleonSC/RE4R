@@ -265,6 +265,7 @@ public static partial class RE4CityBlock
         RE4Lift.Create(P(ShaftX + ShaftSize * 0.5f, ShaftS + ShaftSize * 0.5f, 0.17f), SpireTop + 0.02f - 0.17f, ShaftSize - 0.2f, Vector3.left,
                        spPearl, spTeal, spDark, spEdge, spClear);
         DressLobby();
+        DressLobbyOutside();
     }
 
     static Light SpireLight(Vector3 at, Color c, float range, float power)
