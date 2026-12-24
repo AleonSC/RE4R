@@ -204,61 +204,36 @@ public static partial class RE4CityBlock
     static void BuildSpire()
     {
         SpireMaterials();
-        SpireShaft();
-        SpireMasts();
-        for (int k = 1; k < Legs; k++) SpireDeck(k);
-        LegLedges(LegAt(0));
-        LegWallRun(LegAt(1));
-        LegSwingBars(LegAt(2));
-        LegCable(LegAt(3));
-        LegUpdraft(LegAt(4));
-        LegLeaps(LegAt(5));
-        LegWallToWall(LegAt(6));
-        SpireRoom();
-        SpireCrown();
+        SpireLookMaterials();
+        // Each storey is its own set of meshes, and each room inside it another, so a lamp only lights what's near it
+        RE4Kit.Part("SpireLobby", null, SpireLobby);
+        var rooms = new GameObject("SpireRooms").AddComponent<RE4SpireRooms>();
+        var legs = new System.Action<Leg>[] { LegLedges, LegWallRun, LegSwingBars, LegCable, LegUpdraft, LegLeaps, LegWallToWall };
+        for (int i = 0; i < Legs; i++)
+        {
+            int k = i;
+            RE4Kit.Part("SpireStorey", null, () =>
+            {
+                RoomSkin(k);
+                MastStorey(k);
+                if (k > 0) SpireDeck(k); else SpireBase();
+                BareSides(k);
+                legs[k](LegAt(k));
+            });
+            BuildRoom(k, rooms);
+        }
+        RE4Kit.Part("SpireTop", null, () => { SpireRoom(); DressStormRoom(); });
+        RE4Kit.Part("SpireCrown", null, () => { SpireMastTops(); SpireCrown(); });
 
         // Down again, fast. (They drop steeply, so they start right at the edge: any further in and your legs catch on it.)
         RE4Zipline.Create(P(20.5f, 20.5f, 23.4f), P(53.7f, 52.6f, SpireTop));       // to the clock tower
         RE4Zipline.Create(P(62.5f, 58.3f, SpireTop), P(62.5f, 106f, 16f));        // to the roofs across Canal Road
     }
 
-    /// <summary>The glass shaft from the hall floor to the top room, the lift shaft in it, and the lobby at its foot.</summary>
-    static void SpireShaft()
+    /// <summary>The foot of the spire: a lobby open to the hall west and east, the lift in it, and the way up into the first room.</summary>
+    static void SpireLobby()
     {
-        const float x0 = SpireX0, x1 = SpireX1, s0 = SpireS0, s1 = SpireS1, lobby = 6f, wall = 0.6f;
-        // Solid all the way up but for the lift shaft: four blocks round it
-        void Ring(float y, float h)
-        {
-            Solid(x0, s0, ShaftX - x0, s1 - s0, h, spTeal, y);
-            Solid(ShaftX + ShaftSize, s0, x1 - ShaftX - ShaftSize, s1 - s0, h, spTeal, y);
-            Solid(ShaftX, s0, ShaftSize, ShaftS - s0, h, spTeal, y);
-            Solid(ShaftX, ShaftS + ShaftSize, ShaftSize, s1 - ShaftS - ShaftSize, h, spTeal, y);
-        }
-        Ring(lobby, SpireTop - lobby);
-
-        // The glass, in storeys
-        for (float y = lobby; y < SpireTop - 0.1f; y += 12f)
-        {
-            float h = Mathf.Min(12f, SpireTop - y);
-            RE4Kit.Box(x0, s0, x1 - x0, s1 - s0, h, spGlass, y, 12f, false, true, RE4Kit.Side.Top | RE4Kit.Side.Bottom);
-        }
-        // Slim ribs up it (too shallow to hold on to) and a band at every deck
-        foreach (float a in new[] { 0.02f, 3.32f, 6.62f, 9.92f })
-        {
-            RE4Kit.Box(x0 + a, s0 - 0.03f, 0.06f, s1 - s0 + 0.06f, SpireTop - 8f, spPearl, 8f, 1.5f, false, false);
-            RE4Kit.Box(x0 - 0.03f, s0 + a, x1 - x0 + 0.06f, 0.06f, SpireTop - 8f, spPearl, 8f, 1.5f, false, false);
-        }
-        for (int k = 1; k < Legs; k++)
-            RE4Kit.Box(x0 - 0.035f, s0 - 0.035f, x1 - x0 + 0.07f, s1 - s0 + 0.07f, 0.5f, spPearl, 8f + k * LegRise - 0.5f, 1.5f, false, false);
-
-        // Lift shaft lining, with a light running up its back
-        foreach (var (lx, ls, lw, ld) in new[] { (ShaftX, ShaftS, 0.02f, ShaftSize), (ShaftX + ShaftSize - 0.02f, ShaftS, 0.02f, ShaftSize),
-                                                 (ShaftX, ShaftS, ShaftSize, 0.02f), (ShaftX, ShaftS + ShaftSize - 0.02f, ShaftSize, 0.02f) })
-            RE4Kit.Box(lx, ls, lw, ld, SpireTop - lobby, spDark, lobby, 3f, false, false);
-        for (float y = lobby + 1f; y < SpireTop - 1f; y += 4f)
-            RE4Kit.Box(ShaftX + 0.02f, ShaftS + ShaftSize - 0.05f, ShaftSize - 0.04f, 0.03f, 0.12f, spEdge, y, 1.5f, false, false);
-
-        // ---- Lobby, open to the hall west and east
+        const float x0 = SpireX0, x1 = SpireX1, s0 = SpireS0, s1 = SpireS1, lobby = 6f, top = 8f, wall = 0.6f;
         const float doorW = 3f, doorH = 3.2f, west = 44.4f, east = 45.6f;
         void Wall(float x, float s, float w, float d, float h, float y = 0f)
         {
@@ -267,9 +242,9 @@ public static partial class RE4CityBlock
         }
         void DoorWall(float x, float door, bool outNeg)
         {
-            Wall(x, s0, wall, door - s0, lobby);
-            Wall(x, door + doorW, wall, s1 - door - doorW, lobby);
-            Wall(x, door, wall, doorW, lobby - doorH, doorH);
+            Wall(x, s0, wall, door - s0, top);
+            Wall(x, door + doorW, wall, s1 - door - doorW, top);
+            Wall(x, door, wall, doorW, top - doorH, doorH);
             RE4Opening.Add(P(x + wall * 0.5f, door + doorW * 0.5f, 0.15f), outNeg ? Vector3.right : Vector3.left, doorW, doorH - 0.15f, wall, false);
             float f = outNeg ? x - 0.05f : x + wall;
             RE4Kit.Box(f, door - 0.25f, 0.05f, 0.25f, doorH + 0.25f, spPearl, 0f);
@@ -279,41 +254,17 @@ public static partial class RE4CityBlock
         }
         DoorWall(x0, west, true);
         DoorWall(x1 - wall, east, false);
-        Wall(x0 + wall, s0, x1 - x0 - 2f * wall, wall, lobby);
-        Wall(x0 + wall, s1 - wall, x1 - x0 - 2f * wall, wall, lobby);
+        Wall(x0 + wall, s0, x1 - x0 - 2f * wall, wall, top);
+        Wall(x0 + wall, s1 - wall, x1 - x0 - 2f * wall, wall, top);
         Wall(x0 + wall, s0 + wall, x1 - x0 - 2f * wall, s1 - s0 - 2f * wall, 0.03f, 0.13f);
         RE4Kit.Box(x0 + wall, s0 + wall, x1 - x0 - 2f * wall, s1 - s0 - 2f * wall, 0.012f, spFloor, 0.155f, 4f, false, false);
-        RE4Kit.Box(x0 + wall, s0 + wall, x1 - x0 - 2f * wall, s1 - s0 - 2f * wall, 0.1f, spDark, lobby - 0.1f, 3f, false, false);
-        // Lit lines across the floor to the lift, and a ring of light in the ceiling
-        RE4Kit.Box(x0 + 0.1f, west + doorW * 0.5f - 0.03f, 4.2f, 0.06f, 0.004f, spEdge, 0.168f, 1.5f, false, false);
-        for (int k = 0; k < 24; k++)
-        {
-            var q = Quaternion.Euler(0f, k * 15f, 0f);
-            RE4Kit.Box(P(60.8f, 46.2f, lobby - 0.13f) + q * Vector3.forward * 1.7f, new Vector3(0.44f, 0.05f, 0.08f), q, spEdge, 1f, false);
-        }
-        SpireLight(P(60.8f, 46f, lobby - 0.8f), new Color(0.78f, 0.82f, 1f), 9f, 1.7f);
+        ClimbLobby();
 
-        // Lift shaft walls at both ends, its doorway to the west
-        ShaftWalls(0.15f, lobby);
+        ShaftGlass(0.15f, lobby, true);
+        foreach (float ss in new[] { ShaftS - 0.1f, ShaftS + ShaftSize }) RE4Kit.Box(ShaftX, ss, ShaftSize, 0.1f, top - lobby, spDark, lobby, 3f, false, false);
         RE4Lift.Create(P(ShaftX + ShaftSize * 0.5f, ShaftS + ShaftSize * 0.5f, 0.17f), SpireTop + 0.02f - 0.17f, ShaftSize - 0.2f, Vector3.left,
                        spPearl, spTeal, spDark, spEdge, spClear);
-    }
-
-    /// <summary>Walls round the lift shaft where it comes into a room, from y0 to y1, with its doorway on the west side.</summary>
-    static void ShaftWalls(float y0, float y1)
-    {
-        const float t = 0.14f, door = 2f, high = 2.7f, x = ShaftX, s = ShaftS, z = ShaftSize, a = (z - door) * 0.5f;
-        void Wall(float bx, float bs, float bw, float bd, float h, float y)
-        {
-            Solid(bx, bs, bw, bd, h, spTeal, y);
-            RE4Kit.Box(bx, bs, bw, bd, h, spTeal, y, 3f);
-        }
-        Wall(x - t, s, t, a, y1 - y0, y0);
-        Wall(x - t, s + a + door, t, z - a - door + t, y1 - y0, y0);
-        Wall(x - t, s + a, t, door, y1 - y0 - high, y0 + high);
-        Wall(x, s + z, SpireX1 - x - 0.6f, t, y1 - y0, y0);
-        RE4Kit.Box(x - t - 0.02f, s + a, 0.03f, door, 0.05f, spEdge, y0 + high + 0.03f, 1.5f, false, false);
-        foreach (float ss in new[] { s + a - 0.05f, s + a + door }) RE4Kit.Box(x - t - 0.02f, ss, 0.03f, 0.05f, high + 0.08f, spEdge, y0, 1.5f, false, false);
+        DressLobby();
     }
 
     static Light SpireLight(Vector3 at, Color c, float range, float power)
@@ -328,63 +279,103 @@ public static partial class RE4CityBlock
         return l;
     }
 
-    /// <summary>Four masts just off the decks' corners. Over the top room they lean in and meet.</summary>
-    static void SpireMasts()
+    const float MastHalf = 0.25f, MastOut = DeckOut + MastHalf, MastTop = SpireTop + RoomHeight + 1.5f;
+
+    /// <summary>Plan of the masts' corners, clockwise from the north-west, just off the corners of the decks.</summary>
+    static readonly Vector2[] mastAt =
     {
-        const float half = 0.25f, o = DeckOut + half;
-        Vector3 peak = P(62.5f, 45f, SpireTop + 44f);
-        foreach (float x in new[] { SpireX0 - o, SpireX1 + o })
-            foreach (float s in new[] { SpireS0 - o, SpireS1 + o })
-            {
-                float foot = SpireTop + RoomHeight + 1.5f;
-                Solid(x - half, s - half, half * 2f, half * 2f, foot, spPearl);
-                for (float y = 0f; y < foot - 0.1f; y += LegRise)
-                {
-                    float h = Mathf.Min(LegRise, foot - y);
-                    RE4Kit.Box(x - half, s - half, half * 2f, half * 2f, h, spPearl, y, 1.5f, false, true, RE4Kit.Side.Top | RE4Kit.Side.Bottom, 0f);
-                    RE4Kit.Box(x - half - 0.03f, s - half - 0.03f, half * 2f + 0.06f, half * 2f + 0.06f, 0.35f, spDark, y + 7.6f, 1.5f);
-                }
-                Vector3 a = P(x, s, foot - 0.1f), b = Vector3.Lerp(a, peak, 0.93f);
-                RE4Kit.Loft(new[] { Square(a, 0.25f, 0.25f), Square(Vector3.Lerp(a, b, 0.5f), 0.2f, 0.34f), Square(b, 0.07f, 0.12f) }, spPearl, 1.5f, 10f);
-                // A vane inside each: a blade of glass from the mast to the middle
-                Vector3 mid = P(62.5f, 45f, foot + 6f);
-                for (int k = 0; k < 5; k++)
-                {
-                    float t = 0.12f + k * 0.15f;
-                    Vector3 p = Vector3.Lerp(a, b, t);
-                    RE4Kit.Beam(p, Vector3.Lerp(p, new Vector3(mid.x, p.y + 2.4f, mid.z), 0.55f), 0.05f, 0.34f - 0.04f * k, spTeal);
-                }
-            }
-        // Cables between them, corner to corner, past every deck
-        for (int k = 0; k < Legs; k++)
+        new Vector2(SpireX0 - MastOut, SpireS0 - MastOut), new Vector2(SpireX1 + MastOut, SpireS0 - MastOut),
+        new Vector2(SpireX1 + MastOut, SpireS1 + MastOut), new Vector2(SpireX0 - MastOut, SpireS1 + MastOut)
+    };
+
+    /// <summary>The four masts as they pass storey k: lattice round a cable, a joint at every deck, and cables across the bare side.</summary>
+    static void MastStorey(int k)
+    {
+        float y0 = 8f + k * LegRise;
+        foreach (var m in mastAt) Lattice(m.x, m.y, y0, y0 + LegRise);
+        int side = (k + 2) & 3;     // over the far side from the climb
+        Vector2 a = mastAt[side], b = mastAt[(side + 1) & 3];
+        float c0 = y0 + 1f, c1 = y0 + LegRise - 0.5f;
+        RE4Kit.Tube(P(a.x, a.y, c0), P(b.x, b.y, c1), 0.02f, spDark, 5, false);
+        RE4Kit.Tube(P(a.x, a.y, c1), P(b.x, b.y, c0), 0.02f, spDark, 5, false);
+        Vector3 mid = P((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, (c0 + c1) * 0.5f);
+        RE4Kit.Ball(mid, 0.09f, spPearl, 10);
+    }
+
+    /// <summary>
+    /// A length of mast: four tubes laced together round a bundle of cable, with a pearl joint and a red lamp at its foot. It fills
+    /// the 0.5 m box that's solid.
+    /// </summary>
+    static void Lattice(float x, float s, float y0, float y1)
+    {
+        const float r = 0.045f, h = MastHalf - r;
+        Vector3 At(int i, float y) { i &= 3; return P(x + (i == 0 || i == 3 ? -h : h), s + (i < 2 ? -h : h), y); }
+        int bays = Mathf.RoundToInt((y1 - y0) / 1f);
+        for (int i = 0; i < 4; i++)
         {
-            float y0 = 9f + k * LegRise, y1 = y0 + LegRise - 1.5f;
-            var c = new[] { (SpireX0 - o, SpireS0 - o), (SpireX1 + o, SpireS0 - o), (SpireX1 + o, SpireS1 + o), (SpireX0 - o, SpireS1 + o) };
-            int side = (k + 2) & 3;     // over the far side from the climb
-            var (ax, a_s) = c[side];
-            var (bx, bs) = c[(side + 1) & 3];
-            RE4Kit.Tube(P(ax, a_s, y0), P(bx, bs, y1), 0.02f, spDark, 5, false);
-            RE4Kit.Tube(P(ax, a_s, y1), P(bx, bs, y0), 0.02f, spDark, 5, false);
+            RE4Kit.Tube(At(i, y0), At(i, y1), r, spPearl, 7, false);
+            for (int j = 0; j < bays; j++)
+            {
+                float a = Mathf.Lerp(y0, y1, j / (float)bays), b = Mathf.Lerp(y0, y1, (j + 1f) / bays);
+                bool flip = (j & 1) == 0;
+                RE4Kit.Tube(At(i, flip ? a : b), At(i + 1, flip ? b : a), 0.018f, spSteel, 4, false);
+            }
+        }
+        RE4Kit.Tube(P(x - 0.05f, s, y0), P(x - 0.05f, s, y1), 0.05f, spDark, 6, false);
+        RE4Kit.Tube(P(x + 0.07f, s + 0.03f, y0), P(x + 0.07f, s + 0.03f, y1), 0.03f, spCopper, 5, false);
+        // The joint, bolted, with a lamp for the aircraft that no longer come
+        RE4Kit.Box(x - 0.29f, s - 0.29f, 0.58f, 0.58f, 0.34f, spPearl, y0 - 0.42f, 1.5f, false, true, RE4Kit.Side.None, 0.03f);
+        RE4Kit.Box(x - 0.3f, s - 0.3f, 0.6f, 0.6f, 0.06f, spDark, y0 - 0.28f, 1.5f, false, false);
+        for (int i = 0; i < 4; i++)
+        {
+            Vector3 c = At(i, y0 - 0.02f);
+            RE4Kit.Tube(c, c + Vector3.up * 0.05f, 0.05f, spDark, 6, true, false);
+        }
+        float ox = Mathf.Sign(x - 62.5f) * 0.3f, os = Mathf.Sign(s - 45f) * 0.3f;
+        RE4Kit.Ball(P(x + ox, s + os, y0 - 0.25f), 0.07f, spRed, 10, false);
+        RE4Kit.Tube(P(x + ox, s + os, y0 - 0.36f), P(x + ox, s + os, y0 - 0.3f), 0.08f, spDark, 8, true, false);
+    }
+
+    /// <summary>What the masts are solid as, top to bottom, and over the top room, where they lean in and meet.</summary>
+    static void SpireMastTops()
+    {
+        Vector3 peak = P(62.5f, 45f, SpireTop + 44f);
+        foreach (var m in mastAt)
+        {
+            float x = m.x, s = m.y;
+            Solid(x - MastHalf, s - MastHalf, MastHalf * 2f, MastHalf * 2f, MastTop, spPearl);
+            Lattice(x, s, 0.1f, 8f);
+            Lattice(x, s, SpireTop, MastTop);
+            RE4Kit.Box(x - 0.3f, s - 0.3f, 0.6f, 0.6f, 0.4f, spPearl, MastTop - 0.35f, 1.5f, false, true, RE4Kit.Side.None, 0.03f);
+            Vector3 a = P(x, s, MastTop - 0.1f), b = Vector3.Lerp(a, peak, 0.93f);
+            RE4Kit.Loft(new[] { Square(a, 0.25f, 0.25f), Square(Vector3.Lerp(a, b, 0.5f), 0.2f, 0.34f), Square(b, 0.07f, 0.12f) }, spPearl, 1.5f, 10f);
+            // A light down the back of each, and vanes inside: blades of glass from the mast to the middle
+            Vector3 back = (a - P(62.5f, 45f, MastTop)).normalized;
+            back.y = 0f;
+            for (int k = 0; k < 9; k++)
+            {
+                Vector3 p = Vector3.Lerp(a, b, 0.06f + k * 0.1f), q = Vector3.Lerp(a, b, 0.11f + k * 0.1f);
+                float o = Mathf.Lerp(0.27f, 0.13f, k / 9f);
+                RE4Kit.Beam(p + back * o * 1.35f, q + back * o * 1.35f, 0.05f, 0.03f, spEdge, 1.5f, false, false);
+            }
+            Vector3 mid = P(62.5f, 45f, MastTop + 6f);
+            for (int k = 0; k < 7; k++)
+            {
+                float t = 0.1f + k * 0.11f;
+                Vector3 p = Vector3.Lerp(a, b, t);
+                Vector3 end = Vector3.Lerp(p, new Vector3(mid.x, p.y + 2.4f, mid.z), 0.55f), arm = end - mid;
+                RE4Kit.Beam(p, end, 0.05f, 0.34f - 0.03f * k, spTeal);
+                // Joined up, end to end, into a ring at each level
+                Vector3 next = new Vector3(mid.x + arm.z, end.y, mid.z - arm.x);
+                RE4Kit.Tube(end, next, 0.045f, spPearl, 7);
+                RE4Kit.Tube(Vector3.Lerp(end, next, 0.12f) + Vector3.down * 0.05f, Vector3.Lerp(end, next, 0.88f) + Vector3.down * 0.05f, 0.022f, spEdge, 5, true, false);
+                RE4Kit.Ball(end, 0.1f, spDark, 9, false);
+            }
         }
     }
 
     static Vector3[] Square(Vector3 c, float w, float d) =>
         new[] { c + new Vector3(-w, 0f, -d), c + new Vector3(-w, 0f, d), c + new Vector3(w, 0f, d), c + new Vector3(w, 0f, -d) };
-
-    /// <summary>Deck k's second side (the first belongs to the climb on from it): sheltered under the deck above.</summary>
-    static void SpireDeck(int k)
-    {
-        var f = LegAt(k);
-        var g = new Leg(k + 1, f.Y);                      // the same deck seen from round the corner
-        g.Floor(0f, 14f - DeckOut, 0f, DeckOut);
-        g.FloorEnd(10f, 0f, DeckOut);
-        // A bench with something growing in it, against the glass
-        g.Block(4.5f, 8.5f, 0f, 0.7f, 0f, 0.45f, spPearl);
-        for (int i = 0; i < 9; i++)
-            RE4Kit.Blob(g.At(4.8f + i * 0.42f, 0.35f, 0.58f), new Vector3(0.6f, 0.45f + 0.25f * RE4Streets.Hash(i, k, 711), 0.55f), RE4Buildings.Leaves, 8);
-        // Which deck this is, in light on the glass: a bar for each
-        for (int i = 0; i < k; i++) g.Draw(1f + i * 0.35f, 1.2f + i * 0.35f, 0f, 0.04f, 1.6f, 2.6f, spEdge, 0f, false);
-    }
 
     // ------------------------------------------------------------------ The seven legs
 
@@ -540,8 +531,7 @@ public static partial class RE4CityBlock
             RE4Kit.Box(x, s, w, d, DeckThick - 0.05f, spTeal, y - DeckThick, 3f);
         }
         Slab(x0, s0, SpireX0 - x0, s1 - s0);
-        RE4Kit.Box(SpireX0, s0, ShaftX - SpireX0, s1 - s0, 0.012f, spFloor, y, 4f, false, false);
-        RE4Kit.Box(ShaftX, ShaftS + ShaftSize, x1 - ShaftX, s1 - ShaftS - ShaftSize, 0.012f, spFloor, y, 4f, false, false);
+        RoomFloor(Legs, SpSlab, spFloor);
 
         // Terrace, and a launch deck out from the middle of it
         south.Floor(0f, 14f, 0f, DeckOut, false);
@@ -599,7 +589,7 @@ public static partial class RE4CityBlock
         Ribs(true, s1 - e, door1, x1);
         RE4Kit.Box(door0, s1 - e - 0.12f, door1 - door0, 0.24f, 0.12f, spPearl, y + doorH);
         RE4Kit.Box(door0, s1 - e + 0.13f, door1 - door0, 0.02f, 0.05f, spEdge, y + doorH + 0.03f, 1.5f, false, false);
-        ShaftWalls(y, y + 4.2f);
+        ShaftGlass(y, y + 4.2f, true);
         Solid(ShaftX - 0.14f, s0, x1 - ShaftX + 0.14f, ShaftS + ShaftSize + 0.14f - s0, 0.3f, spTeal, y + 4.2f);
         RE4Kit.Box(ShaftX - 0.14f, s0, x1 - ShaftX + 0.14f, ShaftS + ShaftSize + 0.14f - s0, 0.3f, spTeal, y + 4.2f, 3f);
 
@@ -635,11 +625,31 @@ public static partial class RE4CityBlock
             RE4Kit.Box(62.5f - half, 45f - half, half * 2f, half * 2f, h, spGlass, y, 12f, false, true, RE4Kit.Side.Bottom);
             RE4Kit.Box(62.5f - half - 0.1f, 45f - half - 0.1f, half * 2f + 0.2f, half * 2f + 0.2f, 0.25f, spPearl, y + h - 0.25f, 1.5f, false, true, RE4Kit.Side.None, 0.03f);
             RE4Kit.Box(62.5f - half - 0.11f, 45f - half - 0.11f, half * 2f + 0.22f, half * 2f + 0.22f, 0.05f, spEdge, y + h - 0.16f, 1.5f, false, false);
+            // Fins down its faces, and aerials on its shoulders
+            for (int side = 0; side < 4; side++)
+            {
+                var q = Quaternion.Euler(0f, side * 90f, 0f);
+                Vector3 c = P(62.5f, 45f, y);
+                int n = 5 - k;
+                for (int i = 0; i < n; i++)
+                {
+                    float a = (i + 0.5f - n * 0.5f) * (half * 2f / n);
+                    RE4Kit.Box(c + q * new Vector3(a, h * 0.5f - 0.12f, half + 0.08f), new Vector3(0.08f, h - 0.25f, 0.2f), q, spPearl, 1.5f, true, RE4Kit.Side.None, 0.02f);
+                }
+                if (k > 3) continue;
+                Vector3 f = c + q * new Vector3(half - 0.45f, h, half - 0.45f);
+                float tall = 1.4f + 0.9f * ((side + k) % 3);
+                RE4Kit.Tube(f, f + Vector3.up * tall, 0.045f, spSteel, 7, true, true, 0.015f);
+                RE4Kit.Ball(f + Vector3.up * (tall + 0.03f), 0.06f, side % 2 == 0 ? spRed : spEdge, 8, false);
+                for (int i = 0; i < 3; i++) RE4Kit.Tube(f + new Vector3(-0.22f + 0.05f * i, tall * (0.5f + 0.15f * i), 0f), f + new Vector3(0.22f - 0.05f * i, tall * (0.5f + 0.15f * i), 0f), 0.01f, spSteel, 5);
+            }
             y += h;
         }
         Vector3 foot = P(62.5f, 45f, y), tip = P(62.5f, 45f, SpireTop + 50f);
         RE4Kit.Tube(foot, tip, 0.35f, spPearl, 12, true, true, 0.05f);
         RE4Kit.Ball(tip, 0.45f, spBeacon, 14, false);
+        for (float a = SpireTop + 43.5f; a < SpireTop + 49f; a += 0.7f) RE4Kit.Tube(P(62.5f, 45f, a), P(62.5f, 45f, a + 0.14f), 0.3f - 0.03f * (a - SpireTop - 43f), spEdge, 14, true, false);
+        SpireRings(P(62.5f, 45f, SpireTop + 46f));
         RE4Beacon.Create(tip);
     }
 }
