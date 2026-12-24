@@ -885,6 +885,24 @@ public partial class RE4Parkour : MonoBehaviour
                                      QueryTriggerInteraction.Ignore);
     }
 
+    static readonly Collider[] inTheWay = new Collider[64];
+
+    /// <summary>
+    /// Something taller than the ledge at <paramref name="lip"/> stands on it or behind it (a wall, a post), within
+    /// <paramref name="far"/> of its face and <paramref name="half"/> either side: going that way would take you through it.
+    /// Looks from knee to chest height above the lip. A box, not a ray or a cast: those miss whatever they start inside.
+    /// </summary>
+    static bool WallBeyond(Vector3 lip, Vector3 inward, float far, float half)
+    {
+        const float near = 0.05f, low = 0.22f, high = 1.1f; // (up to 0.2 over the lip still counts as the top of the obstacle)
+        int n = Physics.OverlapBoxNonAlloc(lip + inward * ((near + far) * 0.5f) + Vector3.up * ((low + high) * 0.5f),
+                                           new Vector3(half, (high - low) * 0.5f, (far - near) * 0.5f), inTheWay,
+                                           Quaternion.LookRotation(inward), Mask, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < n; i++)
+            if (!IsEnemy(inTheWay[i])) return true;
+        return false;
+    }
+
     /// <param name="depth">How thick the obstacle is.</param>
     bool FindVaultLanding(Vector3 wallPoint, Vector3 inward, float topY, out Vector3 land, out float depth)
     {
@@ -901,7 +919,8 @@ public partial class RE4Parkour : MonoBehaviour
             Vector3 l = o + inward * 0.5f;
             if (!Physics.Raycast(l, Vector3.down, out var g, 6f, Mask, QueryTriggerInteraction.Ignore)) return false;
             land = g.point;
-            return land.y < topY - 0.3f && HasHeadroom(land);
+            return land.y < topY - 0.3f && HasHeadroom(land)
+                && !WallBeyond(new Vector3(wallPoint.x, topY, wallPoint.z), inward, d + 0.5f, 0.15f);
         }
         return false; // too deep to vault over
     }
@@ -950,7 +969,7 @@ public partial class RE4Parkour : MonoBehaviour
         if (vaultOnly) return false;
 
         Vector3 stand = new Vector3(wallPoint.x, topY, wallPoint.z) + inward * 0.45f;
-        if (!HasHeadroom(stand)) return false;
+        if (!HasHeadroom(stand) || WallBeyond(lip, inward, 0.45f, 0.05f)) return false; // (or a wall so thin you'd stand clear behind it)
 
         SetGrip(new Vector3(wallPoint.x, topY, wallPoint.z), inward);
         State = Move.Climbing;
