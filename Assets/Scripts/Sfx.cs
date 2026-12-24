@@ -34,6 +34,7 @@ public static partial class Sfx
         public const float Pickup = -10f; // ammo / health / bolts picked up (2D)
         public const float Step = -13f, Land = -6f, Scuff = -16f, SlideStart = -9f, SlideLoop = -13f, ZombieDrag = -17f, CrawlSlap = -15f;
         public const float GrappleFire = -6f, GrappleBite = -4f, GrappleTaut = -10f, GrappleReel = -16f, GrappleRelease = -11f;
+        public const float GliderOpen = -6f, GliderClose = -13f;
         // Ambience beds sit well under everything; distant events are faint.
         public const float Wind = -24f, Crickets = -26f, WindRush = -8f, Distant = -24f;
         // Bolt thrower: the shot is quiet (string + limbs), the mine blast is as loud as a shotgun.
@@ -1243,6 +1244,30 @@ public static partial class Sfx
         Click(d, r, 0f, 2200f, 0.7f);
         Sweep(d, r, 0.02f, 0.25f, 1500f, 500f, 1.5f, 0.35f);
         return Finish("GrappleRelease", d, Level.GrappleRelease);
+    }
+
+    /// <summary>The paraglider filling: cloth rushing out, the whump as the air catches it, then the skin snapping taut.</summary>
+    public static AudioClip GliderOpen()
+    {
+        var r = new System.Random(3950);
+        var d = New(0.95f);
+        Sweep(d, r, 0f, 0.2f, 700f, 2600f, 0.9f, 0.45f);
+        Thump(d, 0.13f, 105f, 46f, 22f, 11f, 1f);
+        Noise(d, r, 0.13f, 13f, 0.9f, 90f, 900f, 0.006f);
+        for (int i = 0; i < 9; i++)
+            Noise(d, r, 0.19f + i * 0.055f + Range(r, -0.008f, 0.008f), 60f, 0.42f * Mathf.Exp(-i * 0.33f), 350f, 3200f, 0.003f);
+        return Finish("GliderOpen", d, Level.GliderOpen, 1.3f);
+    }
+
+    /// <summary>Folding it away: the air spilling out, and a few loose flaps.</summary>
+    public static AudioClip GliderClose()
+    {
+        var r = new System.Random(3960);
+        var d = New(0.5f);
+        Sweep(d, r, 0f, 0.3f, 1700f, 450f, 0.9f, 0.45f);
+        for (int i = 0; i < 4; i++)
+            Noise(d, r, 0.03f + i * 0.075f + Range(r, -0.01f, 0.01f), 45f, 0.5f * Mathf.Exp(-i * 0.5f), 200f, 2200f, 0.004f);
+        return Finish("GliderClose", d, Level.GliderClose);
     }
 
     // ------------------------------------------------------------------ ambience

@@ -76,6 +76,8 @@ public class RE4Player : MonoBehaviour
     /// <summary>Current look rotation speed in degrees/second.</summary>
     public float LookSpeed { get; private set; }
     public Vector2 LookDelta { get; private set; }
+    /// <summary>How far down you're looking (degrees; negative is up).</summary>
+    public float LookPitch => pitch;
     public bool InputLocked => Cursor.lockState == CursorLockMode.Locked;
     /// <summary>True on the frame the mouse got captured (so that click doesn't also attack).</summary>
     public bool JustLockedCursor { get; private set; }

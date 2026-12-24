@@ -18,11 +18,13 @@ public class RE4Ambience : MonoBehaviour
     AudioLowPassFilter[] muffles;
     AudioClip[][] nightEvents, dayEvents;
     CharacterController cc;
+    RE4Parkour parkour;
     float nextEvent, dayBlend = -1f, indoor, gustSeed;
 
     void Awake()
     {
         cc = GetComponent<CharacterController>();
+        parkour = GetComponent<RE4Parkour>();
         windDay = Bed("WindDay", Sfx.Wind(true));
         windNight = Bed("WindNight", Sfx.Wind(false));
         crickets = Bed("Crickets", Sfx.Crickets());
@@ -95,7 +97,8 @@ public class RE4Ambience : MonoBehaviour
 
         // Speed rush
         float speed = cc && cc.enabled ? cc.velocity.magnitude : 0f;
-        float r = Mathf.Clamp01((speed - 7f) / 15f);
+        bool gliding = parkour && parkour.State == RE4Parkour.Move.Gliding; // nothing but wind up there: you hear it sooner
+        float r = Mathf.Clamp01(gliding ? (speed - 3f) / 15f : (speed - 7f) / 15f);
         rush.volume = Mathf.MoveTowards(rush.volume, rushVolume * r * r * 1.2f, dt * 3f);
         rush.pitch = Mathf.Lerp(0.85f, 1.35f, r);
 

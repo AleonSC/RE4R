@@ -476,7 +476,7 @@ public static partial class RE4CityBlock
             RE4Kit.Beam(f.At(a, v - pad + 0.1f, low - 0.2f), f.At(a, DeckOut - 0.2f, -DeckThick), 0.16f, 0.2f, spPearl);
             RE4Kit.Tube(f.At(a, v + pad - 0.2f, low), f.At(a, DeckOut - 0.1f, -0.3f), 0.04f, spDark, 6);
         }
-        RE4Updraft.Create(f.At(u, v, low), r, 24f, 11f);
+        RE4Updraft.Create(f.At(u, v, low), v - DeckOut, 24f, 11f, r);      // (as wide as it goes without blowing under the decks)
         // Back up to the deck, if you land on it instead
         Vector3 foot = f.At(u - 3.2f, DeckOut + 0.5f, low), head = f.At(u - 3.2f, DeckOut + 0.5f, 1.1f);
         RE4CityBlock.Bar(foot, head, 0.05f, spPearl, 8);
