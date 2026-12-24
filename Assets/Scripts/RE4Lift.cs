@@ -1,7 +1,7 @@
 using UnityEngine;
 
 /// <summary>
-/// The lift inside the Stormglass Spire: a glass-fronted car between the market hall floor and the top room. It waits
+/// The lift inside the Stormglass Spire: a glass car between the market hall floor and the top room, past every room on the way. It waits
 /// at whichever end you're nearer. Step in and press Interact; it carries you (and anything else that got in).
 /// </summary>
 [DefaultExecutionOrder(-40)]   // before the player moves, so they stand on where the floor is now
@@ -64,7 +64,11 @@ public class RE4Lift : MonoBehaviour
             B(new Vector3(0f, CarHeight * 0.5f, -h + 0.03f), new Vector3(size, CarHeight, 0.06f), wall);
             foreach (float k in new[] { -1f, 1f })
             {
-                B(new Vector3(k * (h - 0.03f), CarHeight * 0.5f, 0f), new Vector3(0.06f, CarHeight, size), wall);
+                // Glass, so you see the rooms go by, over a solid foot
+                B(new Vector3(k * (h - 0.03f), 0.2f, 0f), new Vector3(0.06f, 0.4f, size), wall);
+                B(new Vector3(k * (h - 0.03f), CarHeight - 0.06f, 0f), new Vector3(0.06f, 0.12f, size), frame);
+                foreach (float z in new[] { -h + 0.05f, 0f, h - 0.05f }) B(new Vector3(k * (h - 0.03f), CarHeight * 0.5f, z), new Vector3(0.05f, CarHeight, 0.05f), frame);
+                RE4Kit.Panel(new Vector3(k * (h - 0.03f), CarHeight * 0.5f + 0.17f, 0f), Vector3.right * k, size - 0.1f, CarHeight - 0.5f, glass);
                 B(new Vector3(k * (h - 0.09f), 1f, 0f), new Vector3(0.05f, 0.06f, size - 0.5f), frame);          // rail
                 B(new Vector3(k * (h - 0.08f), CarHeight - 0.05f, 0f), new Vector3(0.05f, 0.05f, size - 0.1f), light, 0f);
                 B(new Vector3(k * (DoorWidth * 0.5f + (h - DoorWidth * 0.5f) * 0.5f), CarHeight * 0.5f, h - 0.03f), new Vector3(h - DoorWidth * 0.5f, CarHeight, 0.06f), wall);
