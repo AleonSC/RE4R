@@ -62,7 +62,7 @@ public class RE4Grip : MonoBehaviour
     /// lies across the palm. <paramref name="trigger"/>: the front of the trigger, in the weapon's space.
     /// </summary>
     public static RE4Grip Handle(Transform weapon, Vector3 pos, Quaternion rot, Vector2 half, bool left, Vector3 elbow, Vector3? trigger = null,
-                                 float turn = 24f, float slant = 0f, Vector3? thumb = null, float seat = 0.026f)
+                                 float turn = 24f, float slant = 14f, Vector3? thumb = null, float seat = 0.026f)
     {
         Vector3 box = new Vector3(half.x, 0.075f, half.y), over = new Vector3(0.0125f, 0.016f, 0.11f), overAt = new Vector3(0f, 0.071f, 0.03f);
         float Solid(Vector3 p)
@@ -101,7 +101,7 @@ public class RE4Grip : MonoBehaviour
         Vector3 box = new Vector3(half.x, 0.06f, half.y), fingers = new Vector3(half.x + 0.016f, 0.033f, half.y * 0.5f + 0.012f), at0 = new Vector3(0f, 0.004f, half.y * 0.5f + 0.008f);
         Vector3 over = new Vector3(0.0125f, 0.020f, 0.11f), overAt = new Vector3(0f, 0.071f, 0.03f);
         float Solid(Vector3 p) => Mathf.Min(HandPose.Box(p, box, 0.010f), Mathf.Min(HandPose.Box(p - at0, fingers, 0.012f), HandPose.Box(p - overAt, over, 0.004f)));
-        var q = Quaternion.AngleAxis(-34f, Vector3.up) * Quaternion.LookRotation(Vector3.forward, Vector3.right) * Quaternion.Euler(0f, 16f, 0f);
+        var q = Quaternion.AngleAxis(-34f, Vector3.up) * Quaternion.LookRotation(Vector3.forward, Vector3.right) * Quaternion.Euler(0f, -10f, 0f);
         Vector3 at = Seat(new Vector3(half.x + 0.06f, 0.004f, half.y + 0.006f) - q * new Vector3(0f, 0f, 0.0895f), q, Vector3.left, Solid);
         var inv = Quaternion.Inverse(q);
         float InHand(Vector3 p) => Solid(at + q * p);
@@ -115,7 +115,7 @@ public class RE4Grip : MonoBehaviour
     /// Hand under a barrel or fore-end that runs along z at <paramref name="pos"/>: palm below it, fingers up the far side,
     /// thumb up the near one.
     /// </summary>
-    public static RE4Grip Under(Transform weapon, Vector3 pos, Vector2 half, bool left, Vector3 elbow, float turn = 42f, float roll = 24f)
+    public static RE4Grip Under(Transform weapon, Vector3 pos, Vector2 half, bool left, Vector3 elbow, float turn = 42f, float roll = -8f)
     {
         var box = new Vector3(half.x, half.y, 0.2f);
         float Solid(Vector3 p) => HandPose.Box(p, box, Mathf.Min(half.x, half.y) * 0.6f);

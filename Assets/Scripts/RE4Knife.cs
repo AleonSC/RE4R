@@ -84,8 +84,9 @@ public class RE4Knife : MonoBehaviour
         };
     }
 
-    static readonly Quaternion ReadyRot = Quaternion.Euler(-15f, -12f, -20f);
-    static readonly Pose Ready = new Pose { pos = new Vector3(0.2f, -0.2f, 0.36f), rot = ReadyRot, elbow = ReadyRot * new Vector3(0.10f, -0.26f, -0.34f) };
+    // A straight wrist holds a blade 30-60 degrees off the line of the forearm, with the edge on the forearm's side.
+    // Poses that ask for anything else push the elbow about to get it (RE4ArmRig), often into view.
+    static readonly Pose Ready = Pose.Of(new Vector3(0.2f, -0.2f, 0.36f), new Vector3(-0.27f, 0.55f, 0.79f), new Vector3(-0.08f, -0.83f, 0.55f), new Vector3(0.7f, -0.1f, 0f));
     static readonly Pose Hidden = new Pose { pos = new Vector3(0.26f, -0.55f, 0.28f), rot = Quaternion.Euler(35f, -30f, -20f), elbow = Ready.elbow };
 
     // Guard: the hand stays low on the right and the blade lies across in front, so nothing hides the enemy.
@@ -100,22 +101,22 @@ public class RE4Knife : MonoBehaviour
         new Slash // forehand: high right, down across to low left
         {
             from = Pose.Of(new Vector3(0.30f, 0.07f, 0.36f), new Vector3(0.35f, 0.90f, 0.15f), new Vector3(-0.6f, 0.1f, 0.8f), new Vector3(0.6f, -0.5f, -0.1f)),
-            mid = Pose.Of(new Vector3(0.09f, -0.02f, 0.50f), new Vector3(0.05f, 0.42f, 0.90f), new Vector3(-0.8f, -0.55f, 0.2f), new Vector3(0.5f, -0.6f, -0.1f)),
-            to = Pose.Of(new Vector3(-0.17f, -0.20f, 0.44f), new Vector3(-0.90f, -0.22f, 0.40f), new Vector3(-0.35f, -0.6f, -0.7f), new Vector3(0.3f, -0.8f, -0.1f)),
+            mid = Pose.Of(new Vector3(0.09f, -0.02f, 0.50f), new Vector3(0.13f, 0.70f, 0.71f), new Vector3(-0.80f, -0.35f, 0.49f), new Vector3(0.3f, -0.8f, -0.1f)),
+            to = Pose.Of(new Vector3(-0.17f, -0.20f, 0.44f), new Vector3(-0.60f, -0.50f, 0.62f), new Vector3(-0.76f, 0.10f, -0.65f), new Vector3(0.7f, 0.3f, 0f)),
             kick = -1f,
         },
         new Slash // backhand: low left, up across to high right
         {
             from = Pose.Of(new Vector3(-0.16f, -0.21f, 0.36f), new Vector3(-0.88f, 0.05f, 0.35f), new Vector3(0.3f, 0.4f, 0.8f), new Vector3(0.35f, -0.8f, -0.1f)),
-            mid = Pose.Of(new Vector3(0.06f, -0.10f, 0.50f), new Vector3(-0.05f, 0.30f, 0.95f), new Vector3(0.8f, 0.55f, 0.1f), new Vector3(0.45f, -0.7f, -0.1f)),
-            to = Pose.Of(new Vector3(0.28f, 0.02f, 0.44f), new Vector3(0.62f, 0.72f, 0.35f), new Vector3(0.6f, -0.1f, -0.8f), new Vector3(0.6f, -0.5f, -0.1f)),
+            mid = Pose.Of(new Vector3(0.06f, -0.10f, 0.50f), new Vector3(-0.59f, 0.54f, 0.60f), new Vector3(0.77f, 0.59f, 0.23f), new Vector3(0.3f, -0.8f, -0.1f)),
+            to = Pose.Of(new Vector3(0.28f, 0.02f, 0.44f), new Vector3(0f, 0.98f, 0.19f), new Vector3(1f, 0f, 0f), new Vector3(0.3f, -0.8f, -0.1f)),
             kick = 1f,
         },
         new Slash // stab: drawn back to the hip, straight in, blade a little up so you see it go
         {
-            from = Pose.Of(new Vector3(0.25f, -0.19f, 0.24f), new Vector3(-0.28f, 0.30f, 0.95f), new Vector3(-0.8f, -0.6f, 0f), new Vector3(0.5f, -0.4f, -0.5f)),
-            mid = Pose.Of(new Vector3(0.16f, -0.16f, 0.43f), new Vector3(-0.34f, 0.38f, 0.86f), new Vector3(-0.8f, -0.6f, 0f), new Vector3(0.5f, -0.6f, -0.3f)),
-            to = Pose.Of(new Vector3(0.10f, -0.13f, 0.58f), new Vector3(-0.34f, 0.40f, 0.85f), new Vector3(-0.8f, -0.6f, 0f), new Vector3(0.45f, -0.7f, -0.2f)),
+            from = Pose.Of(new Vector3(0.25f, -0.19f, 0.24f), new Vector3(-0.31f, 0.45f, 0.84f), new Vector3(-0.10f, -0.89f, 0.44f), new Vector3(0.7f, -0.1f, 0f)),
+            mid = Pose.Of(new Vector3(0.16f, -0.16f, 0.43f), new Vector3(-0.32f, 0.53f, 0.79f), new Vector3(-0.10f, -0.84f, 0.52f), new Vector3(0.6f, -0.2f, -0.1f)),
+            to = Pose.Of(new Vector3(0.10f, -0.13f, 0.58f), new Vector3(-0.26f, 0.60f, 0.76f), new Vector3(-0.24f, -0.80f, 0.55f), new Vector3(0.5f, -0.5f, -0.1f)),
             kick = 0f,
         },
     };
@@ -126,8 +127,8 @@ public class RE4Knife : MonoBehaviour
     // drawn back until ThrustAt, in at StabHitAt, twisted, coming out from PullAt, clear at ClearAt.
     const float ThrustAt = 0.26f, StabHitAt = 0.36f, PullAt = 0.60f, ClearAt = 0.72f;
     static readonly Pose StabRaise = Pose.Of(new Vector3(0.27f, 0.09f, 0.33f), new Vector3(-0.42f, 0.12f, 0.90f), new Vector3(-0.5f, -0.8f, 0f), new Vector3(0.6f, -0.5f, -0.1f));
-    static readonly Vector3 StabInto = new Vector3(-0.62f, -0.30f, 0.72f).normalized;
-    static readonly Pose StabIn = Pose.Of(Vector3.zero, StabInto, new Vector3(-0.5f, -0.8f, -0.35f), new Vector3(0.55f, -0.55f, -0.25f)); // (goes where the head is)
+    static readonly Vector3 StabInto = new Vector3(-0.52f, -0.45f, 0.72f).normalized;
+    static readonly Pose StabIn = Pose.Of(Vector3.zero, StabInto, new Vector3(-0.80f, 0.05f, -0.55f), new Vector3(0.7f, 0f, 0f)); // (goes where the head is)
     /// <summary>From the hand to the tip; how far past the middle of the head the tip goes; how far away you do it from.</summary>
     const float Tip = 0.255f, StabDepth = 0.03f, StabFrom = 0.7f;
 
@@ -135,6 +136,7 @@ public class RE4Knife : MonoBehaviour
 
     RE4Player player;
     Transform knife;
+    public Transform Model => knife;
     float guardStart = -10f, equipBlend;
     float slashStart = -10f;
     int comboStep;
@@ -199,12 +201,12 @@ public class RE4Knife : MonoBehaviour
         glint.SetActive(false);
 
         // Fingers round the handle, thumb along its back; the handle lies across the palm, so the blade leans forward
-        rightGrip = RE4Grip.Handle(knife, new Vector3(0f, 0f, 0.004f), Quaternion.Euler(90f, 0f, 0f), new Vector2(0.0125f, 0.015f), false, Vector3.zero, null, 14f, 24f);
+        rightGrip = RE4Grip.Handle(knife, new Vector3(0f, 0f, 0.004f), Quaternion.Euler(90f, 0f, 0f), new Vector2(0.0125f, 0.015f), false, Vector3.zero, null, 14f, 36f);
         rightGrip.rank = 1;
         rightGrip.reach = 0.06f; // it's drawn in a snap: the hand must be on it before the blow lands
         // The other hand braces the back of the blade in a long guard (fingers up, as seen from the camera)
         var toKnife = Quaternion.Inverse(GuardBrace.rot);
-        leftPalm = RE4Grip.Pressed(knife, new Vector3(0f, 0.019f, 0.185f), Vector3.down, toKnife * new Vector3(-0.6f, 1f, 0.3f), true, Vector3.zero);
+        leftPalm = RE4Grip.Pressed(knife, new Vector3(0f, 0.019f, 0.185f), Vector3.down, toKnife * new Vector3(0.35f, 1f, 0.25f), true, Vector3.zero);
         leftPalm.rank = 1;
         leftPalm.reach = 0.13f;
         leftPalm.gameObject.SetActive(false);

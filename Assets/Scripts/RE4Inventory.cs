@@ -9,6 +9,8 @@ using UnityEngine;
 /// follows them every frame: reloading empties stacks, pickups fill them. Pickups only take what fits
 /// (<see cref="RoomFor"/>). A gun can only be equipped while it is in the case (RE4Gun.owned).
 ///
+/// Everything in it shows its picture (<see cref="RE4ItemIcons"/>), a big one in the panel for what's picked.
+///
 /// Tab / I opens it (the game pauses): click an item to pick it up, click to put it down (dragging works too),
 /// R or right-click turns it, drop a stack on a stack of the same ammo to merge. Weapons dropped on the
 /// ground go in a <see cref="RE4WeaponCase"/>. G at a weapon case takes the weapon; if it doesn't fit,
@@ -217,6 +219,7 @@ public class RE4Inventory : MonoBehaviour
         moveSfx = Sfx.Holster();
         takeSfx = Sfx.PickupSound(Sfx.Pickup.Rifle);
         coinSfx = Sfx.PickupSound(Sfx.Pickup.Money);
+        RE4ItemIcons.Prepare(guns, GetComponent<RE4Knife>());
         ready = true;
         SyncAll();
     }
@@ -239,8 +242,9 @@ public class RE4Inventory : MonoBehaviour
     void LateUpdate()
     {
         if (!ready) return;
-        if (open) Time.timeScale = 0f; // slow-mo coroutines restore it on real time
-        else SyncAll();
+        if (!open) { SyncAll(); return; }
+        Time.timeScale = 0f; // slow-mo coroutines restore it on real time
+        RE4ItemIcons.Work();
     }
 
     void Open(bool trade = false)
@@ -890,52 +894,63 @@ public class RE4Inventory : MonoBehaviour
         e.Use();
     }
 
+    static readonly Color Picked = new Color(1f, 0.82f, 0.25f), Line = new Color(0f, 0f, 0f, 0.5f);
+
+    /// <summary>An item's tile: its colour, lit in the middle so what's on it stands out.</summary>
+    static void Tile(Rect r, Color c, float sheen)
+    {
+        Fill(r, c);
+        var old = GUI.color;
+        GUI.color = new Color(1f, 1f, 1f, 0.26f * old.a);
+        GUI.DrawTexture(r, RE4ItemIcons.Glow);
+        GUI.color = old;
+        Fill(new Rect(r.x, r.y, r.width, sheen), new Color(1f, 1f, 1f, 0.12f)); // top sheen
+    }
+
+    static void DrawIcon(Rect r, Item it) => RE4ItemIcons.Draw(r, RE4ItemIcons.Of(it.gun, it.weapon, it.mines), it.rot);
+
+    /// <summary>White on a thin shadow: it's written over pictures.</summary>
+    static void Write(Rect r, string text, GUIStyle style)
+    {
+        var old = GUI.color;
+        GUI.color = new Color(0f, 0f, 0f, 0.75f * old.a);
+        GUI.Label(new Rect(r.x + 1f, r.y + 1f, r.width, r.height), text, style);
+        GUI.color = old;
+        GUI.Label(r, text, style);
+    }
+
     void DrawItem(Item it, Rect r, float c, float highlight)
     {
         var inner = new Rect(r.x + 2f, r.y + 2f, r.width - 4f, r.height - 4f);
-        Fill(inner, ColorOf(it));
-        Fill(new Rect(inner.x, inner.y, inner.width, Mathf.Max(2f, c * 0.06f)), new Color(1f, 1f, 1f, 0.12f)); // top sheen
-        if (it.weapon) DrawSilhouette(it, inner);
-        Outline(inner, highlight > 0f ? new Color(1f, 0.82f, 0.25f) : new Color(0f, 0f, 0f, 0.5f), highlight > 0f ? 3f : 1f);
+        Tile(inner, ColorOf(it), Mathf.Max(2f, c * 0.06f));
 
         int fs = Mathf.RoundToInt(Mathf.Clamp(c * 0.2f, 9f, 14f));
         nameStyle.fontSize = fs;
         countStyle.fontSize = fs + 3;
-        bool tiny = it.W * it.H <= 1;
-        if (!tiny) GUI.Label(new Rect(inner.x + 3f, inner.y + 1f, inner.width - 6f, inner.height - 4f), NameOf(it), nameStyle);
+        bool named = it.W > 1;                                   // one cell is too narrow for most names: the picture says it
+        var name = new Rect(inner.x + 3f, inner.y + 1f, inner.width - 6f, inner.height - 4f);
+        // The picture has what the name leaves free
+        float top = !named ? 4f : nameStyle.CalcHeight(new GUIContent(NameOf(it)), name.width);
+        DrawIcon(new Rect(inner.x + 5f, inner.y + top, inner.width - 10f, inner.height - top - 5f), it);
+        Outline(inner, highlight > 0f ? Picked : Line, highlight > 0f ? 3f : 1f);
+        if (named) Write(name, NameOf(it), nameStyle);
         string count = it.weapon ? $"{it.gun.Ammo}/{it.gun.magazineSize}" : it.count.ToString();
-        GUI.Label(new Rect(inner.x + 2f, inner.y, inner.width - 5f, inner.height - 2f), count, countStyle);
+        Write(new Rect(inner.x + 2f, inner.y, inner.width - 5f, inner.height - 2f), count, countStyle);
     }
 
-    /// <summary>Rough side view of the weapon in flat blocks, so items read at a glance.</summary>
-    static void DrawSilhouette(Item it, Rect r)
+    /// <summary>
+    /// The panel's big picture of an item, as tall as the screen has room for with <paramref name="below"/> under it.
+    /// Returns where what's under it starts.
+    /// </summary>
+    static float DrawPicture(Item it, float px, float py, float w, float below)
     {
-        bool v = r.height > r.width * 1.2f; // turned: the long side runs down
-        switch (it.gun.kind)
-        {
-            case RE4Gun.Kind.Pistol: case RE4Gun.Kind.Magnum:
-                Block(r, v, 0.2f, 0.38f, 0.85f, 0.55f); Block(r, v, 0.22f, 0.55f, 0.38f, 0.85f); break;
-            case RE4Gun.Kind.TMP:
-                Block(r, v, 0.15f, 0.4f, 0.85f, 0.56f); Block(r, v, 0.35f, 0.56f, 0.45f, 0.88f); Block(r, v, 0.6f, 0.56f, 0.68f, 0.75f); break;
-            case RE4Gun.Kind.Shotgun:
-                Block(r, v, 0.05f, 0.45f, 0.3f, 0.62f); Block(r, v, 0.3f, 0.4f, 0.97f, 0.52f); Block(r, v, 0.55f, 0.52f, 0.75f, 0.6f); break;
-            case RE4Gun.Kind.Sniper: case RE4Gun.Kind.Rifle:
-                Block(r, v, 0.04f, 0.48f, 0.3f, 0.64f); Block(r, v, 0.3f, 0.44f, 0.97f, 0.54f); Block(r, v, 0.35f, 0.3f, 0.6f, 0.4f); Block(r, v, 0.4f, 0.54f, 0.46f, 0.7f); break;
-            case RE4Gun.Kind.BoltThrower:
-                Block(r, v, 0.08f, 0.45f, 0.92f, 0.56f); Block(r, v, 0.6f, 0.2f, 0.66f, 0.8f); Block(r, v, 0.25f, 0.56f, 0.35f, 0.82f); break;
-            case RE4Gun.Kind.RocketLauncher:
-                Block(r, v, 0.03f, 0.38f, 0.97f, 0.6f); Block(r, v, 0.4f, 0.6f, 0.46f, 0.82f); Block(r, v, 0.25f, 0.6f, 0.3f, 0.75f); break;
-        }
-    }
-
-    /// <summary>One block of a silhouette, in (along the length, across the height) fractions of the item.</summary>
-    static void Block(Rect r, bool vertical, float u0, float v0, float u1, float v1)
-    {
-        float len = vertical ? r.height : r.width, hgt = vertical ? r.width : r.height;
-        Rect q = vertical
-            ? new Rect(r.x + (1f - v1) * hgt, r.y + u0 * len, (v1 - v0) * hgt, (u1 - u0) * len)
-            : new Rect(r.x + u0 * len, r.y + v0 * hgt, (u1 - u0) * len, (v1 - v0) * hgt);
-        Fill(q, new Color(0.08f, 0.08f, 0.09f, 0.75f));
+        float h = Mathf.Min(150f, Screen.height - 6f - below - py);
+        if (h < 48f) return py;
+        var r = new Rect(px, py, w, h);
+        Tile(r, ColorOf(it), 3f);
+        RE4ItemIcons.Draw(new Rect(r.x + 12f, r.y + 10f, r.width - 24f, r.height - 20f), RE4ItemIcons.Of(it.gun, it.weapon, it.mines));
+        Outline(r, Line, 1f);
+        return r.yMax + 10f;
     }
 
     void DrawPanel(float px, float py, float w)
@@ -943,11 +958,12 @@ public class RE4Inventory : MonoBehaviour
         var it = held ?? selected;
         if (it != null)
         {
-            GUI.Label(new Rect(px, py, w, 26f), NameOf(it), titleStyle);
-            GUI.Label(new Rect(px, py + 34f, w, 60f), InfoOf(it), infoStyle);
+            GUI.Label(new Rect(px, py, w, 30f), NameOf(it), titleStyle);
+            py = DrawPicture(it, px, py + 38f, w, 62f + 5f * 38f + 46f);
+            GUI.Label(new Rect(px, py, w, 60f), InfoOf(it), infoStyle);
         }
         else GUI.Label(new Rect(px, py, w, 60f), "Pick an item.", infoStyle);
-        btnX = px; btnY = py + 100f; btnW = w;
+        btnX = px; btnY = py + 62f; btnW = w;
 
         if (held != null)
         {
@@ -968,13 +984,14 @@ public class RE4Inventory : MonoBehaviour
             if (Btn("Close  [Tab]")) { Close(); return; }
         }
 
-        GUI.Label(new Rect(px, btnY + 10f, w, 40f), $"KNIFE – on your belt  [{KeyBindings.Label(GameAction.Weapon4)}]", infoStyle);
+        RE4ItemIcons.Draw(new Rect(px, btnY + 10f, 84f, 24f), RE4ItemIcons.Knife);
+        GUI.Label(new Rect(px + 94f, btnY + 11f, w - 94f, 40f), $"KNIFE – on your belt  [{KeyBindings.Label(GameAction.Weapon4)}]", infoStyle);
     }
 
     void Tab(Rect r, string label, bool buy)
     {
         if (GUI.Button(r, label, buttonStyle)) { buying = buy; confirm = null; }
-        if (buying == buy) Outline(r, new Color(1f, 0.82f, 0.25f));
+        if (buying == buy) Outline(r, Picked);
     }
 
     const int WareCols = 4, WareRows = 4; // at most 13 wares: one per weapon (or its ammo), mine bolts, three grenades, first aid
@@ -988,23 +1005,17 @@ public class RE4Inventory : MonoBehaviour
     void DrawWare(Item w, Rect r)
     {
         var inner = new Rect(r.x + 2f, r.y + 2f, r.width - 4f, r.height - 4f);
-        Fill(inner, ColorOf(w));
-        if (w.weapon) DrawSilhouette(w, new Rect(inner.x + inner.width * 0.12f, inner.y + inner.height * 0.12f, inner.width * 0.76f, inner.height * 0.72f));
-        else if (!w.gun)
-        {
-            float a = inner.height * 0.32f, t = a * 0.32f;
-            Vector2 c = inner.center;
-            Fill(new Rect(c.x - a * 0.5f, c.y - t * 0.5f, a, t), new Color(0.75f, 0.1f, 0.08f));
-            Fill(new Rect(c.x - t * 0.5f, c.y - a * 0.5f, t, a), new Color(0.75f, 0.1f, 0.08f));
-        }
-        bool afford = Money >= Asks(w);
-        if (!afford) Fill(inner, new Color(0f, 0f, 0f, 0.5f));
-        Outline(inner, w == ware ? new Color(1f, 0.82f, 0.25f) : new Color(0f, 0f, 0f, 0.5f), w == ware ? 3f : 1f);
+        Tile(inner, ColorOf(w), 3f);
         nameStyle.fontSize = Mathf.RoundToInt(Mathf.Clamp(cell * 0.2f, 9f, 14f));
         countStyle.fontSize = nameStyle.fontSize + 1;
-        GUI.Label(new Rect(inner.x + 4f, inner.y + 2f, inner.width - 8f, inner.height - 4f), NameOf(w), nameStyle);
+        float line = nameStyle.fontSize * 1.5f;
+        DrawIcon(new Rect(inner.x + 10f, inner.y + line + 2f, inner.width - 20f, inner.height - 2f * line - 8f), w);
+        bool afford = Money >= Asks(w);
+        if (!afford) Fill(inner, new Color(0f, 0f, 0f, 0.5f));
+        Outline(inner, w == ware ? Picked : Line, w == ware ? 3f : 1f);
+        Write(new Rect(inner.x + 4f, inner.y + 2f, inner.width - 8f, inner.height - 4f), NameOf(w), nameStyle);
         GUI.color = afford ? Color.white : new Color(1f, 0.55f, 0.5f);
-        GUI.Label(new Rect(inner.x + 2f, inner.y, inner.width - 6f, inner.height - 3f), Cash(Asks(w)), countStyle);
+        Write(new Rect(inner.x + 2f, inner.y, inner.width - 6f, inner.height - 3f), Cash(Asks(w)), countStyle);
         GUI.color = Color.white;
     }
 
@@ -1012,8 +1023,8 @@ public class RE4Inventory : MonoBehaviour
     void DrawBuy(float px, float py, float w)
     {
         var it = ware;
-        btnX = px; btnY = py + 130f; btnW = w;
-        if (it == null) GUI.Label(new Rect(px, py, w, 60f), "Pick something to buy.", infoStyle);
+        btnX = px; btnW = w;
+        if (it == null) { btnY = py + 40f; GUI.Label(new Rect(px, py, w, 60f), "Pick something to buy.", infoStyle); }
         else
         {
             var g = it.gun;
@@ -1022,9 +1033,11 @@ public class RE4Inventory : MonoBehaviour
             string info = !g ? $"Heals {AidHeal} on the spot.  Health: {player.Health} / {player.maxHealth}" :
                           it.weapon ? InfoOf(it) :
                           $"You have {g.CaseCount(it.mines)}." + (g.IsThrowable ? "" : it.mines ? "  For the bolt thrower, explode on a timer." : $"  For the {g.displayName}.");
-            GUI.Label(new Rect(px, py, w, 26f), NameOf(it), titleStyle);
-            GUI.Label(new Rect(px, py + 34f, w, 60f), info, infoStyle);
-            GUI.Label(new Rect(px, py + 96f, w, 26f),
+            GUI.Label(new Rect(px, py, w, 30f), NameOf(it), titleStyle);
+            py = DrawPicture(it, px, py + 38f, w, 96f + 3f * 38f);
+            btnY = py + 96f;
+            GUI.Label(new Rect(px, py, w, 60f), info, infoStyle);
+            GUI.Label(new Rect(px, py + 62f, w, 26f),
                       room == 0 ? (g ? "No room for it in the case." : "You're in perfect health.") :
                       Money < price ? $"{Cash(price)}{(single ? "" : " each")}: you can't afford it." :
                       $"He asks {Cash(price)}{(single ? "." : " each.")}", infoStyle);
@@ -1044,14 +1057,16 @@ public class RE4Inventory : MonoBehaviour
     void DrawSell(float px, float py, float w)
     {
         var it = selected;
-        btnX = px; btnY = py + 130f; btnW = w;
-        if (it == null) GUI.Label(new Rect(px, py, w, 60f), items.Count > 0 ? "Pick something to sell." : "Nothing left to sell.", infoStyle);
+        btnX = px; btnW = w;
+        if (it == null) { btnY = py + 40f; GUI.Label(new Rect(px, py, w, 60f), items.Count > 0 ? "Pick something to sell." : "Nothing left to sell.", infoStyle); }
         else
         {
             int price = PriceOf(it);
-            GUI.Label(new Rect(px, py, w, 26f), NameOf(it), titleStyle);
-            GUI.Label(new Rect(px, py + 34f, w, 60f), InfoOf(it), infoStyle);
-            GUI.Label(new Rect(px, py + 96f, w, 26f), it.weapon ? $"He pays {Cash(price)}." : $"He pays {Cash(price)} each.", infoStyle);
+            GUI.Label(new Rect(px, py, w, 30f), NameOf(it), titleStyle);
+            py = DrawPicture(it, px, py + 38f, w, 96f + 3f * 38f);
+            btnY = py + 96f;
+            GUI.Label(new Rect(px, py, w, 60f), InfoOf(it), infoStyle);
+            GUI.Label(new Rect(px, py + 62f, w, 26f), it.weapon ? $"He pays {Cash(price)}." : $"He pays {Cash(price)} each.", infoStyle);
             if (it.weapon)
             {
                 // It costs twice as much to get back, so ask again

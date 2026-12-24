@@ -76,6 +76,7 @@ public class RE4ClimbBody : MonoBehaviour
         public readonly Glide glide = new Glide();
         public readonly HandPose from = new HandPose(), now = new HandPose();
         public float scale = 1f, fromScale = 1f, inView;     // inView: 1 posed with the camera (weapons), 0 with the body
+        public float holding;                               // 1: something in the hand, the wrist kept straight
         public int key;
         // the spot on the scenery it's holding
         public Vector3 plant, plantIn;
@@ -310,7 +311,7 @@ public class RE4ClimbBody : MonoBehaviour
             a.glide.rot = g.rot;
             a.now.Set(HandPose.Relaxed);
             a.scale = scale;
-            a.inView = grip ? 1f : 0f;
+            a.inView = a.holding = grip ? 1f : 0f;
         }
         if (free && Scoped) { a.rig.Shown = false; return; }           // eye to the scope: the gun isn't drawn either
 
@@ -333,6 +334,7 @@ public class RE4ClimbBody : MonoBehaviour
 
         // Shoulders: with the view while holding a weapon, square to the wall while climbing
         a.inView = Mathf.MoveTowards(a.inView, scenery ? 0f : 1f, dt * 7f);
+        a.holding = Mathf.MoveTowards(a.holding, grip ? 1f : 0f, dt * 7f);
         Vector3 withView = cam.TransformPoint(new Vector3(0.17f * a.side * a.scale, -0.24f * a.scale, -0.10f));
         float breath = Mathf.Sin(Time.time * 1.9f) * 0.006f;
         Vector3 withBody = cam.position + Vector3.up * (breath - 0.23f) + right * (0.18f * a.side) - fwd * 0.02f;
@@ -348,7 +350,7 @@ public class RE4ClimbBody : MonoBehaviour
         }
         a.rig.Shown = true;
         a.rig.Pose(a.now);
-        a.rig.Place(shoulder, hand, a.glide.rot, pole, a.scale);
+        a.rig.Place(shoulder, hand, a.glide.rot, pole, a.scale, a.holding);
     }
 
     /// <summary>The hand's place on the scenery in the current move; false if this hand isn't needed there.</summary>

@@ -168,14 +168,22 @@ public class RE4ArmRig
     /// <summary>
     /// Puts the hand at a spot and the arm behind it, everything <paramref name="scale"/> times life size. The elbow
     /// goes out towards <paramref name="pole"/>. If the shoulder is out of reach it comes along (it's never in view).
+    /// <paramref name="holding"/> (0-1): the hand is closed on something, so the wrist stays nearly straight and the elbow
+    /// goes wherever that takes it.
     /// </summary>
-    public void Place(Vector3 shoulder, Vector3 wrist, Quaternion turn, Vector3 pole, float scale)
+    public void Place(Vector3 shoulder, Vector3 wrist, Quaternion turn, Vector3 pole, float scale, float holding = 0f)
     {
         float l1 = RE4BodyMesh.UpperArm * scale, l2 = RE4BodyMesh.Forearm * scale;
         Vector3 d = wrist - shoulder;
         float reach = (l1 + l2) * 0.985f;
         if (d.magnitude > reach) shoulder = wrist - d.normalized * reach;
         Vector3 elbow = RigParts.Bend(shoulder, wrist, l1, l2, pole);
+        if (holding > 0f)
+        {
+            Vector3 along = (wrist - elbow) / l2;
+            elbow = wrist - Vector3.Slerp(along, Unbent(along, turn), holding) * l2;
+            shoulder = elbow + (shoulder - elbow).normalized * l1;
+        }
 
         root.position = wrist;
         root.localScale = Vector3.one * scale;
@@ -190,9 +198,31 @@ public class RE4ArmRig
         Quaternion straight = Quaternion.LookRotation(wrist - elbow, Vector3.Cross(wrist - elbow, out2));
         Quaternion rel = Quaternion.Inverse(straight) * turn;
         float roll = Mathf.DeltaAngle(0f, 2f * Mathf.Atan2(rel.z, rel.w) * Mathf.Rad2Deg);
+        // The forearm takes most of the twist, but no more than a sleeve can without wringing: the rest goes up the arm.
+        // Towards half a turn, where left and right meet, the whole arm turns with the hand, so nothing jumps there.
+        float far = 180f - Mathf.Abs(roll), most = Mathf.Min(65f, far * 0.75f);
+        float rest = roll - Mathf.Clamp(roll * 0.7f, -most, most);
+        most = Mathf.Min(45f, far * 0.5f);
+        upper.rotation *= Quaternion.Euler(0f, 0f, rest - Mathf.Clamp(rest, -most, most));
         fore.position = twist.position = elbow;
-        fore.rotation = straight * Quaternion.Euler(0f, 0f, roll * 0.3f);
+        fore.rotation = straight * Quaternion.Euler(0f, 0f, rest);
         twist.rotation = straight * Quaternion.Euler(0f, 0f, roll);
+    }
+
+    // How far a wrist bends with something in the hand, in degrees: towards the little finger, the thumb, the palm, and back
+    const float ToLittle = 28f, ToThumb = 14f, ToPalm = 32f, Back = 42f;
+
+    /// <summary>The way the forearm runs (elbow to wrist) with the wrist bent no further than it goes.</summary>
+    Vector3 Unbent(Vector3 along, Quaternion turn)
+    {
+        Vector3 a = Quaternion.Inverse(turn) * along;                 // in the hand: z to the fingers, y out of its back
+        float x = left ? -a.x : a.x, off = Mathf.Sqrt(x * x + a.y * a.y);
+        if (off < 1e-4f) return along;
+        float side = x / off / (x < 0f ? ToLittle : ToThumb), up = a.y / off / (a.y > 0f ? ToPalm : Back);
+        float most = 1f / Mathf.Sqrt(side * side + up * up), bend = Mathf.Atan2(off, a.z) * Mathf.Rad2Deg;
+        bend = most * (float)Math.Tanh(bend / most) * Mathf.Deg2Rad;  // eases up to the limit, so the elbow never jerks
+        float s = Mathf.Sin(bend) / off;
+        return turn * new Vector3(a.x * s, a.y * s, Mathf.Cos(bend));
     }
 }
 

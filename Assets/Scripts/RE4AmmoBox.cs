@@ -186,12 +186,21 @@ public class RE4AmmoBox : MonoBehaviour
 
     public static RE4AmmoBox SpawnHealth(Vector3 at, int heal)
     {
-        var red = new Color(0.8f, 0.1f, 0.1f);
-        var box = MakeBox(at, "FirstAidKit", red);
+        var box = MakeBox(at, "FirstAidKit", KitRed);
         box.isHealth = true;
         box.amount = heal;
-        var redMat = Prims.Unlit(red);
-        Prims.Make(PrimitiveType.Cube, box.visual, new Vector3(0f, 0.09f, 0f), new Vector3(0.28f, 0.18f, 0.2f),
+        BuildKit(box.visual);
+        foreach (Transform c in box.visual) c.gameObject.layer = 2;
+        return box;
+    }
+
+    static readonly Color KitRed = new Color(0.8f, 0.1f, 0.1f);
+
+    /// <summary>A first-aid kit: a white box with a red cross.</summary>
+    public static void BuildKit(Transform parent)
+    {
+        var redMat = Prims.Unlit(KitRed);
+        Prims.Make(PrimitiveType.Cube, parent, new Vector3(0f, 0.09f, 0f), new Vector3(0.28f, 0.18f, 0.2f),
                    Prims.Lit(new Color(0.92f, 0.92f, 0.9f)), false);
         // Red cross on top and on both long sides
         foreach (var (pos, scaleA, scaleB) in new[] {
@@ -199,11 +208,9 @@ public class RE4AmmoBox : MonoBehaviour
             (new Vector3(0f, 0.09f, 0.101f), new Vector3(0.11f, 0.035f, 0.005f), new Vector3(0.035f, 0.11f, 0.005f)),
             (new Vector3(0f, 0.09f, -0.101f), new Vector3(0.11f, 0.035f, 0.005f), new Vector3(0.035f, 0.11f, 0.005f)) })
         {
-            Prims.Make(PrimitiveType.Cube, box.visual, pos, scaleA, redMat, false);
-            Prims.Make(PrimitiveType.Cube, box.visual, pos, scaleB, redMat, false);
+            Prims.Make(PrimitiveType.Cube, parent, pos, scaleA, redMat, false);
+            Prims.Make(PrimitiveType.Cube, parent, pos, scaleB, redMat, false);
         }
-        foreach (Transform c in box.visual) c.gameObject.layer = 2;
-        return box;
     }
 
     /// <summary>A bundle of boards tied with cord: one barricade.</summary>
