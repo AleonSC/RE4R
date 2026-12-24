@@ -14,28 +14,33 @@ public static class RE4Kit
     /// <summary>How big a square of the city goes into one mesh (0: all of it). Bigger is fine far out, where there are no lamps.</summary>
     static float square = Near;
 
-    /// <summary>Railings, window bars, rungs and the like are on a layer of their own, and aren't drawn from further off than this.</summary>
-    const int DetailLayer = 9;
-    const float DetailSeen = 100f;
-    /// <summary>Materials seen from any distance, however fine the shapes made of them.</summary>
+    /// <summary>
+    /// Railings, window bars, rungs and the like are on a layer of their own, and aren't drawn from further off than this. Nor,
+    /// a good way further out, is the odd bit of something: there may be hundreds in view, and each costs as much as a wall.
+    /// </summary>
+    const int FineLayer = 9, SmallLayer = 10;
+    const float FineSeen = 80f, SmallSeen = 150f;
+    /// <summary>Materials seen from any distance, however small the shapes made of them. (So is anything that glows.)</summary>
     public static readonly HashSet<Material> SeenFar = new HashSet<Material>();
 
     /// <summary>Have a camera leave out details too far away to make out.</summary>
     public static void LeaveOutFarDetail(Camera c)
     {
         var far = new float[32];
-        far[DetailLayer] = DetailSeen;
+        far[FineLayer] = FineSeen;
+        far[SmallLayer] = SmallSeen;
         c.layerCullDistances = far;
         c.layerCullSpherical = true;
     }
 
-    /// <summary>Made up of tiny faces only (a hand's breadth or so on average).</summary>
-    static bool Fine(Batch b)
+    static int LayerFor(Material m, Batch b)
     {
+        if (square != Near || SeenFar.Contains(m) || m.IsKeywordEnabled("_EMISSION")) return 0;
         float area = 0f;
         for (int i = 0; i < b.tri.Count; i += 3)
             area += Vector3.Cross(b.v[b.tri[i + 1]] - b.v[b.tri[i]], b.v[b.tri[i + 2]] - b.v[b.tri[i]]).magnitude * 0.5f;
-        return area / (b.tri.Count / 3) < 0.03f;
+        if (area < 2f || area / (b.tri.Count / 3) < 0.03f) return FineLayer;      // a hand's breadth or so to each face
+        return area < 12f ? SmallLayer : 0;
     }
 
     sealed class Batch
@@ -131,7 +136,7 @@ public static class RE4Kit
             mesh.RecalculateBounds();
             var go = new GameObject(name);
             go.transform.SetParent(root, false);
-            if (square == Near && !SeenFar.Contains(kv.Key.m) && Fine(b)) go.layer = DetailLayer;
+            go.layer = LayerFor(kv.Key.m, b);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var r = go.AddComponent<MeshRenderer>();
             r.sharedMaterial = kv.Key.m;

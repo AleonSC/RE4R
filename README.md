@@ -249,7 +249,7 @@ Eight districts fill the ground between the outer ring and the wall, nearly thre
 | L | Old Lanes | W | Narrow bending lanes, a market square, and a church whose bell tower climbs by its ledges |
 
 - Code: `RE4Districts` (streets and buildings; `House` takes any four corners), `RE4DistrictSights` (canal, gasworks, railway, park, square, roof links).
-- Fine details (bars, railings, bolts) aren't drawn beyond 100 m: `RE4Kit.DetailSeen`.
+- To keep the frame rate up, fine details (bars, railings, bolts) aren't drawn beyond 80 m and small odds and ends beyond 150 m: `RE4Kit.FineSeen`, `SmallSeen`. Lower them if the city runs slowly.
 
 ## Parkour (Dying Light 2 style)
 Use the city's roofs, alleys, fire escapes and containers.
