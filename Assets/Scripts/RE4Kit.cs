@@ -10,7 +10,9 @@ using UnityEngine.Rendering;
 /// </summary>
 public static class RE4Kit
 {
-    const float Square = 24f;   // small enough that each mesh is near only a few lamps (forward rendering, per-pixel lights)
+    const float Near = 24f;   // small enough that each mesh is near only a few lamps (forward rendering, per-pixel lights)
+    /// <summary>How big a square of the city goes into one mesh (0: all of it). Bigger is fine far out, where there are no lamps.</summary>
+    static float square = Near;
 
     sealed class Batch
     {
@@ -20,12 +22,12 @@ public static class RE4Kit
         public readonly List<int> tri = new List<int>();
     }
 
-    static readonly Dictionary<(Material m, int x, int z, bool shadow), Batch> batches = new Dictionary<(Material, int, int, bool), Batch>();
+    static Dictionary<(Material m, int x, int z, bool shadow), Batch> batches = new Dictionary<(Material, int, int, bool), Batch>();
     static Batch cur;
 
     static void Use(Material m, Vector3 at, bool shadow)
     {
-        var key = (m, Mathf.FloorToInt(at.x / Square), Mathf.FloorToInt(at.z / Square), shadow);
+        var key = square > 0f ? (m, Mathf.FloorToInt(at.x / square), Mathf.FloorToInt(at.z / square), shadow) : (m, 0, 0, shadow);
         if (!batches.TryGetValue(key, out cur)) batches[key] = cur = new Batch();
     }
 
@@ -33,11 +35,44 @@ public static class RE4Kit
     public static Transform Finish()
     {
         var root = new GameObject("Scenery").transform;
+        MakeMeshes(root, "Scenery");
+        read.Clear();
+        return root;
+    }
+
+    /// <summary>
+    /// Something that moves, made of the same shapes: whatever <paramref name="build"/> adds, in the space of the returned
+    /// object rather than the world's.
+    /// </summary>
+    public static Transform Part(string name, Transform parent, System.Action build)
+    {
+        var scenery = batches;
+        var wasCur = cur;
+        float wasSquare = square;
+        batches = new Dictionary<(Material, int, int, bool), Batch>();
+        square = 0f;
+        var root = new GameObject(name).transform;
+        if (parent) root.SetParent(parent, false);
+        try { build(); MakeMeshes(root, name); }
+        finally { batches = scenery; cur = wasCur; square = wasSquare; }
+        return root;
+    }
+
+    /// <summary>Everything <paramref name="build"/> adds goes into meshes this many metres square.</summary>
+    public static void InSquaresOf(float metres, System.Action build)
+    {
+        square = metres;
+        try { build(); }
+        finally { square = Near; }
+    }
+
+    static void MakeMeshes(Transform root, string name)
+    {
         foreach (var kv in batches)
         {
             var b = kv.Value;
             if (b.tri.Count == 0) continue;
-            var mesh = new Mesh { name = "Scenery" };
+            var mesh = new Mesh { name = name };
             if (b.v.Count > 65000) mesh.indexFormat = IndexFormat.UInt32;
             mesh.vertices = b.v.ToArray();
             mesh.normals = b.n.ToArray();
@@ -45,7 +80,7 @@ public static class RE4Kit
             mesh.tangents = b.tan.ToArray();
             mesh.triangles = b.tri.ToArray();
             mesh.RecalculateBounds();
-            var go = new GameObject("Scenery");
+            var go = new GameObject(name);
             go.transform.SetParent(root, false);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var r = go.AddComponent<MeshRenderer>();
@@ -53,9 +88,7 @@ public static class RE4Kit
             r.shadowCastingMode = kv.Key.shadow ? ShadowCastingMode.On : ShadowCastingMode.Off;
         }
         batches.Clear();
-        read.Clear();
         cur = null;
-        return root;
     }
 
     // ------------------------------------------------------------------ Colliders

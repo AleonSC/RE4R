@@ -33,8 +33,10 @@ public static class RE4DemoBootstrap
 
         var groundMat = Prims.Lit(Color.white);
         groundMat.mainTexture = tex;
-        groundMat.mainTextureScale = new Vector2(100f, 100f);
-        var ground = Prims.Make(PrimitiveType.Plane, null, Vector3.zero, new Vector3(20f, 1f, 20f), groundMat);
+        // As far as the middle of the boundary walls: anything beyond shows from the air
+        float gw = RE4CityBlock.Width + 2f * RE4CityBlock.WallMargin + RE4CityBlock.WallThickness, gd = RE4CityBlock.Depth + 2f * RE4CityBlock.WallMargin + RE4CityBlock.WallThickness;
+        groundMat.mainTextureScale = new Vector2(gw, gd) * 0.5f;
+        var ground = Prims.Make(PrimitiveType.Plane, null, Vector3.zero, new Vector3(gw * 0.1f, 1f, gd * 0.1f), groundMat);
         ground.name = "Ground";
 
         RE4TimeOfDay.Init();   // day or night, from the pause menu setting
@@ -91,6 +93,7 @@ public static class RE4DemoBootstrap
         }
         player.Cam.gameObject.AddComponent<RE4Inventory>();
         PlaceWeaponCases();
+        PlaceRooftopSupplies();
     }
 
     /// <summary>One weapon case per weapon, each with a box of its ammo beside it (plan coords, see RE4CityBlock.P).</summary>
@@ -98,11 +101,30 @@ public static class RE4DemoBootstrap
     {
         Put(RE4Gun.Kind.TMP, 4f, 48f, 0f, 0f, 60);                  // Mill Lane
         Put(RE4Gun.Kind.Shotgun, 19f, 41f, 0f, 90f, 10);            // plaza, north of the fountain
-        Put(RE4Gun.Kind.BoltThrower, 60f, 50f, 0f, 30f, 8);         // inside the market hall
+        Put(RE4Gun.Kind.BoltThrower, 58.8f, 54f, 0f, 30f, 8);       // inside the market hall
         Put(RE4Gun.Kind.Magnum, 106f, 52.25f, 1.2f, 0f, 6);         // warehouse loading dock
         Put(RE4Gun.Kind.Rifle, 87f, 18f, 12f, -20f, 20);            // tenement B3 roof (fire escape)
         Put(RE4Gun.Kind.Sniper, 14f, 20f, 23.4f, 45f, 10);          // clock tower roof
         Put(RE4Gun.Kind.RocketLauncher, 103f, 67.25f, 6.6f, 0f, 1); // top of the container stack
+    }
+
+    /// <summary>Something worth flying out for on every roof beyond the walls (picked up by touching it, suit or no suit).</summary>
+    static void PlaceRooftopSupplies()
+    {
+        var roofs = RE4CityBlock.Rooftops;
+        for (int i = 0; i < roofs.Count; i++)
+        {
+            Vector3 at = roofs[i] + new Vector3(1.6f, 0.3f, 1.2f);
+            switch (i % 6)
+            {
+                case 0: RE4AmmoBox.Spawn(at, RE4Gun.Kind.RocketLauncher, 2).Keep(); break;
+                case 1: RE4AmmoBox.SpawnMoney(at, 1500).Keep(); break;
+                case 2: RE4AmmoBox.Spawn(at, RE4Gun.Kind.Magnum, 12).Keep(); break;
+                case 3: RE4AmmoBox.SpawnHealth(at, 100).Keep(); break;
+                case 4: RE4AmmoBox.Spawn(at, RE4Gun.Kind.Sniper, 15).Keep(); break;
+                default: RE4AmmoBox.SpawnGrenades(at, 3).Keep(); break;
+            }
+        }
     }
 
     static void Put(RE4Gun.Kind k, float x, float s, float y, float yaw, int ammo)

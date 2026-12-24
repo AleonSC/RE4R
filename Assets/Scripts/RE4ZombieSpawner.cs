@@ -102,8 +102,8 @@ public class RE4ZombieSpawner : MonoBehaviour
             if (attempt < 6 && Vector3.Dot(dir, look) > 0.3f) continue;
 
             Vector3 p = center + dir * Random.Range(minDistance, maxDistance);
-            p.y = 40f;
-            if (!Physics.Raycast(p, Vector3.down, out var hit, 60f, ~(1 << 2), QueryTriggerInteraction.Ignore)) continue;
+            p.y = 180f; // from above the spire (a ray from inside a solid wouldn't see it)
+            if (!Physics.Raycast(p, Vector3.down, out var hit, 200f, ~(1 << 2), QueryTriggerInteraction.Ignore)) continue;
             if (hit.point.y > 0.5f) continue; // landed on a roof or a box: street level only
             if (hit.collider.GetComponent<TargetHitbox>()) continue;
 

@@ -45,6 +45,7 @@ public static class RE4TimeOfDay
         fog = 0.0042f, reflections = 0.75f,
     };
     static Light moon;
+    static float thin = 1f;
     static Shader skyShader;
 
     public static bool Daytime
@@ -114,6 +115,14 @@ public static class RE4TimeOfDay
         Apply();
     }
 
+    /// <summary>The haze lies in the streets: from up on the spire or in the air you see across the city.</summary>
+    public static void SetHeight(float y)
+    {
+        float t = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(14f, 90f, y));
+        thin = Mathf.Lerp(1f, 0.3f, t);
+        RenderSettings.fogDensity = (Daytime ? Day : Night).fog * thin;
+    }
+
     public static void Apply()
     {
         bool day = Daytime;
@@ -151,7 +160,7 @@ public static class RE4TimeOfDay
 
         RenderSettings.fog = true;
         RenderSettings.fogMode = FogMode.Exponential;
-        RenderSettings.fogDensity = m.fog;
+        RenderSettings.fogDensity = m.fog * thin;
         RenderSettings.fogColor = m.horizon;
 
         RE4Surfaces.OnTimeOfDay(day);

@@ -26,7 +26,7 @@ public class RE4BarricadeKit : MonoBehaviour
         return true;
     }
 
-    bool Playing => player.InputLocked && !player.BuildMode && !RE4PauseMenu.IsPaused && !RE4Inventory.IsOpen;
+    bool Playing => player.InputLocked && !player.BuildMode && !player.Suited && !RE4PauseMenu.IsPaused && !RE4Inventory.IsOpen;
 
     void Update()
     {
@@ -63,7 +63,7 @@ public class RE4BarricadeKit : MonoBehaviour
 
     void OnGUI()
     {
-        if (player.BuildMode) return;
+        if (player.BuildMode || player.Suited) return;
         if (Count > 0) RE4Hud.Barricades(Count);
         if (at == null || !Playing || (Count <= 0 && !at.Blocked)) return;
         string key = "[" + KeyBindings.Label(GameAction.Barricade) + "]  ";

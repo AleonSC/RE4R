@@ -17,6 +17,7 @@ public static class RE4Explosion
         public float force;           // impulse on rigidbodies
         public float noise;           // zombies within this hear it
         public float fxScale;         // fireball / light size
+        public bool storm;            // a lightning strike: white-violet instead of fire
     }
 
     static readonly Collider[] cols = new Collider[192];
@@ -25,7 +26,7 @@ public static class RE4Explosion
     static Sfx.Bank boom, bigBoom;
     static AudioSource ears;
     static AudioClip tinnitus;
-    static Material fireMat;
+    static Material fireMat, stormMat;
 
     public static void Detonate(Vector3 c, Settings s, Transform player)
     {
@@ -75,7 +76,7 @@ public static class RE4Explosion
         if (boom == null) { boom = Sfx.Explosion(false); bigBoom = Sfx.Explosion(true); }
         Sfx.PlayAt((big ? bigBoom : boom).Next(), c, 1f, 4f + s.fxScale * 2f);
         if (player) RingEars(Vector3.Distance(player.position + Vector3.up * 1.5f, c), s);
-        SpawnFx(c, s.fxScale);
+        SpawnFx(c, s.fxScale, s.storm);
     }
 
     /// <summary>Caught close to a blast: your ears ring for a few seconds (louder the closer it was).</summary>
@@ -140,16 +141,17 @@ public static class RE4Explosion
         }
     }
 
-    static void SpawnFx(Vector3 c, float scale)
+    static void SpawnFx(Vector3 c, float scale, bool storm)
     {
         if (!fireMat) fireMat = Prims.Unlit(new Color(1f, 0.6f, 0.2f, 0.85f));
+        if (!stormMat) stormMat = Prims.Unlit(new Color(0.84f, 0.8f, 1f, 0.5f));
         var fx = new GameObject("Explosion");
         fx.transform.position = c;
-        var ball = Prims.Make(PrimitiveType.Sphere, fx.transform, Vector3.zero, Vector3.one * 0.5f, fireMat, false);
+        var ball = Prims.Make(PrimitiveType.Sphere, fx.transform, Vector3.zero, Vector3.one * 0.5f, storm ? stormMat : fireMat, false);
         ball.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         var light = fx.AddComponent<Light>();
         light.type = LightType.Point;
-        light.color = new Color(1f, 0.6f, 0.25f);
+        light.color = storm ? new Color(0.75f, 0.7f, 1f) : new Color(1f, 0.6f, 0.25f);
         light.range = 14f * scale;
         light.intensity = 8f;
         var f = fx.AddComponent<Fireball>();
