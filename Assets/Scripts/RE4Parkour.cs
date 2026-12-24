@@ -892,9 +892,10 @@ public partial class RE4Parkour : MonoBehaviour
     /// <paramref name="far"/> of its face and <paramref name="half"/> either side: going that way would take you through it.
     /// Looks from knee to chest height above the lip. A box, not a ray or a cast: those miss whatever they start inside.
     /// </summary>
-    static bool WallBeyond(Vector3 lip, Vector3 inward, float far, float half)
+    /// <param name="low">(Up to 0.2 over the lip still counts as the top of the obstacle.)</param>
+    static bool WallBeyond(Vector3 lip, Vector3 inward, float far, float half, float low = 0.22f, float high = 1.1f)
     {
-        const float near = 0.05f, low = 0.22f, high = 1.1f; // (up to 0.2 over the lip still counts as the top of the obstacle)
+        const float near = 0.05f;
         int n = Physics.OverlapBoxNonAlloc(lip + inward * ((near + far) * 0.5f) + Vector3.up * ((low + high) * 0.5f),
                                            new Vector3(half, (high - low) * 0.5f, (far - near) * 0.5f), inTheWay,
                                            Quaternion.LookRotation(inward), Mask, QueryTriggerInteraction.Ignore);
@@ -969,7 +970,10 @@ public partial class RE4Parkour : MonoBehaviour
         if (vaultOnly) return false;
 
         Vector3 stand = new Vector3(wallPoint.x, topY, wallPoint.z) + inward * 0.45f;
-        if (!HasHeadroom(stand) || WallBeyond(lip, inward, 0.45f, 0.05f)) return false; // (or a wall so thin you'd stand clear behind it)
+        if (!HasHeadroom(stand)) return false;
+        // A wall can be so thin you'd stand clear behind it. With a floor there, rails and balustrades are fine to climb over.
+        bool floor = Physics.Raycast(stand + Vector3.up * 0.3f, Vector3.down, 0.6f, Mask, QueryTriggerInteraction.Ignore);
+        if (floor ? WallBeyond(lip, inward, 0.45f, 0.05f, 1.2f, 1.7f) : WallBeyond(lip, inward, 0.45f, 0.05f)) return false;
 
         SetGrip(new Vector3(wallPoint.x, topY, wallPoint.z), inward);
         State = Move.Climbing;
