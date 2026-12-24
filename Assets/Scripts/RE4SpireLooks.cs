@@ -1140,7 +1140,7 @@ public static partial class RE4CityBlock
             case 2: Dishes(a); Turbines(b); break;
             case 3: Ducts(a, 1.0f); Dishes(b); break;
             case 4: Boxes(a, 3.4f, 47); Cradle(b); break;
-            case 5: Turbines(a); Ducts(b, 1.0f); break;
+            case 5: Turbines(a); Conduit(b); break;        // (b is where you come gliding in off the updraft)
             default: Dishes(a); Boxes(b, 3.4f, 53); break;
         }
     }
@@ -1190,6 +1190,20 @@ public static partial class RE4CityBlock
             float p = x0 + 0.4f + o * (0.75f + i * 0.2f);
             RE4Kit.Pipe(0.055f, i == 1 ? spCopper : spDark, 7, true, f.At(p, 0.16f, low), f.At(p, 0.16f, 4.6f + i * 0.2f), f.At(p + o * (1.2f - i * 0.2f), 0.16f, 4.6f + i * 0.2f), f.At(p + o * (1.2f - i * 0.2f), 0.16f, 6f));
         }
+    }
+
+    /// <summary>Conduit flat against the fins, with nothing to catch on.</summary>
+    static void Conduit(Leg f)
+    {
+        for (int i = 0; i < 4; i++)
+        {
+            float u = 1.1f + i * 0.16f, turn = 4.4f + i * 0.16f, far = 6.4f - i * 0.16f;
+            RE4Kit.Pipe(0.045f, i % 2 == 0 ? spCopper : spDark, 7, true, f.At(u, 0.1f, 0.3f), f.At(u, 0.1f, turn), f.At(far, 0.1f, turn), f.At(far, 0.1f, 10.1f));
+        }
+        foreach (float h in new[] { 1.2f, 2.8f }) f.Draw(1.0f, 1.68f, 0.04f, 0.16f, h, h + 0.07f, spPearl);
+        foreach (float u in new[] { 2.6f, 4.4f }) f.Draw(u, u + 0.07f, 0.04f, 0.16f, 4.32f, 4.96f, spPearl);
+        foreach (float h in new[] { 6.4f, 8.2f, 9.6f }) f.Draw(5.82f, 6.5f, 0.04f, 0.16f, h, h + 0.07f, spPearl);
+        f.Draw(0.98f, 1.7f, 0.03f, 0.16f, 0.1f, 0.4f, spDark, 0.01f);
     }
 
     /// <summary>A cradle for cleaning the glass, on two cables from a rail.</summary>

@@ -7,8 +7,12 @@ using UnityEngine;
 /// L-shaped decks wind up it clockwise, 12 m apart, each covering two sides. The way up from one to the next is over the
 /// first of its two sides, which the deck above leaves open, and every one asks for something else: ledges, a wall run
 /// and a pole, swing bars, a zipline and wall climbs, an updraft, leaps between holds, then wall to wall. Anything
-/// to hold on to has a glowing edge. A lift inside (<see cref="RE4Lift"/>) goes straight from the hall to the top room,
-/// where the suit is (<see cref="RE4SuitStand"/>).
+/// to hold on to has a glowing edge.
+/// </para>
+/// <para>
+/// There's a second way up inside, through seven rooms round the lift, and a door from each deck into the room at its
+/// level (RE4SpireInside.cs; what they're furnished with, and the decks, base and crown, in RE4SpireLooks.cs). The lift
+/// (<see cref="RE4Lift"/>) goes straight from the hall to the top room, where the suit is (<see cref="RE4SuitStand"/>).
 /// </para>
 /// </summary>
 public static partial class RE4CityBlock
