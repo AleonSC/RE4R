@@ -517,10 +517,6 @@ public class RE4Player : MonoBehaviour
         return healed;
     }
 
-    /// <summary>Raw damage (enemy hits, fall damage). Respawns at the start on death.</summary>
-    /// <summary>Restores health, up to the maximum.</summary>
-    public void Heal(int amount) => Health = Mathf.Min(maxHealth, Health + Mathf.Max(0, amount));
-
     /// <summary>Raises max health and refills it (upgrade syringe).</summary>
     public void AddMaxHealth(int amount)
     {
@@ -528,6 +524,7 @@ public class RE4Player : MonoBehaviour
         Health = maxHealth;
     }
 
+    /// <summary>Raw damage (enemy hits, fall damage). Respawns at the start on death.</summary>
     public void TakeDamage(int damage)
     {
         if (Suit && Suit.Worn) damage = Suit.Absorb(damage);
