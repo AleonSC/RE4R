@@ -68,6 +68,7 @@ public static class RE4DemoBootstrap
         go.AddComponent<RE4Parkour>();
         go.AddComponent<RE4ClimbBody>();
         go.AddComponent<RE4Ambience>();
+        go.AddComponent<RE4Syringes>();   // upgrade pickups around the map
         RE4Gun.Add(player.Cam.gameObject, RE4Gun.Kind.Pistol);
         RE4Gun.Add(player.Cam.gameObject, RE4Gun.Kind.Shotgun);
         RE4Gun.Add(player.Cam.gameObject, RE4Gun.Kind.Sniper);
