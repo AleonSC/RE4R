@@ -189,6 +189,7 @@ public static partial class RE4CityBlock
         public Vector3 At(float x, float y, float z) => o + q * new Vector3(x, y, z);
         public void Box(float x, float y, float z, float w, float h, float l, Material m, float bevel = 0f, bool shadow = true, float pitch = 0f) =>
             RE4Kit.Box(At(x, y, z), new Vector3(w, h, l), q * Quaternion.Euler(pitch, 0f, 0f), m, 1.5f, shadow, RE4Kit.Side.None, bevel);
+        public bool Model(string name, float x, float y, float z) => RE4CityModels.Place(name, o, q, new Vector3(x, y, z));
         public GameObject Solid(float y0, float y1, float z0, float z1, float w, Material m)
         {
             var go = RE4Kit.Solid(At(0f, (y0 + y1) * 0.5f, (z0 + z1) * 0.5f), new Vector3(w, y1 - y0, z1 - z0), q, m);
@@ -230,6 +231,11 @@ public static partial class RE4CityBlock
         var r = new Rig(x, s, heading);
         var m = carPaint[paint % carPaint.Length];
         int seed = Mathf.RoundToInt(x * 3f + s * 7f);
+        r.Solid(0f, 0.86f, -2.1f, 2.12f, 1.74f, m);
+        r.Solid(0.86f, 1.415f, -1.12f, 0.6f, 1.3f, m);
+        // From Blender; the estates are a little too big for the space there is
+        if (paint % 2 == 0 ? r.Model(new[] { "Car A", "Old estate car cream", "Old estate car blue" }[paint / 2 % 3], paint == 0 ? 1f : 0.95f, paint == 0 ? 0.97f : 0.88f, paint == 0 ? 1f : 0.93f)
+                           : r.Model(new[] { "Car B", "Old estate car", "Car C" }[paint / 2 % 3], paint == 3 ? 0.95f : 1f, paint == 3 ? 0.88f : 0.97f, paint == 3 ? 0.93f : 1f)) return;
         r.Shell(m, (-2.12f, 0.76f, 0.34f, 0.62f, 0.80f, 0.72f), (-2.0f, 0.84f, 0.27f, 0.68f, 0.89f, 0.78f), (-1.2f, 0.88f, 0.24f, 0.70f, 0.93f, 0.80f), (0.0f, 0.88f, 0.22f, 0.70f, 0.94f, 0.80f),
                    (0.85f, 0.88f, 0.22f, 0.70f, 0.93f, 0.80f), (1.7f, 0.86f, 0.25f, 0.68f, 0.84f, 0.76f), (2.05f, 0.80f, 0.29f, 0.60f, 0.76f, 0.70f), (2.16f, 0.72f, 0.34f, 0.55f, 0.66f, 0.62f));
         // Cabin: glass all round under a painted roof and pillars
@@ -274,8 +280,6 @@ public static partial class RE4CityBlock
         r.Box(0f, 0.43f, 2.205f, 0.46f, 0.1f, 0.01f, paper, 0f, false);
         r.Box(0f, 0.62f, -2.125f, 0.46f, 0.1f, 0.01f, paper, 0f, false);
         r.Box(0f, 0.2f, 0f, 1.5f, 0.12f, 3.8f, tyre);
-        r.Solid(0f, 0.86f, -2.1f, 2.12f, 1.74f, m);
-        r.Solid(0.86f, 1.415f, -1.12f, 0.6f, 1.3f, m);
     }
 
     /// <summary>Panel van, 4.9 × 1.95 m and 2.2 m tall.</summary>
@@ -283,6 +287,9 @@ public static partial class RE4CityBlock
     {
         var r = new Rig(x, s, heading);
         var m = carPaint[paint % carPaint.Length];
+        r.Solid(0f, 2.2f, -2.4f, 1.3f, 1.9f, m);
+        r.Solid(0f, 1.08f, 1.3f, 2.44f, 1.86f, m);
+        if (r.Model(new[] { "Ambulance", "Works van", "Delivery van" }[paint % 3], 1f, 1f, 1f)) return;
         r.Shell(m, (-2.44f, 0.9f, 0.4f, 1.5f, 2.08f, 0.82f), (-2.36f, 0.95f, 0.34f, 1.55f, 2.17f, 0.86f), (0.9f, 0.97f, 0.32f, 1.55f, 2.18f, 0.87f), (1.25f, 0.97f, 0.32f, 1.4f, 2.08f, 0.85f),
                    (1.95f, 0.96f, 0.32f, 1.05f, 1.22f, 0.86f), (2.36f, 0.92f, 0.34f, 0.92f, 1.02f, 0.8f), (2.47f, 0.84f, 0.4f, 0.8f, 0.88f, 0.72f));
         // Windscreen, side windows, rear lights
@@ -309,8 +316,6 @@ public static partial class RE4CityBlock
         foreach (float k in new[] { -0.6f, 0.6f }) RE4Kit.Tube(r.At(k, 2.24f, -2f), r.At(k, 2.24f, 0.7f), 0.02f, dark, 6);
         for (float z = -1.8f; z < 0.8f; z += 0.8f) RE4Kit.Tube(r.At(-0.75f, 2.24f, z), r.At(0.75f, 2.24f, z), 0.02f, dark, 6);
         r.Box(0f, 0.28f, 0f, 1.7f, 0.12f, 4.4f, tyre);
-        r.Solid(0f, 2.2f, -2.4f, 1.3f, 1.9f, m);
-        r.Solid(0f, 1.08f, 1.3f, 2.44f, 1.86f, m);
     }
 
     /// <summary>City bus, 10.6 × 2.5 m and 3 m tall, slewed across the road where it stopped.</summary>
@@ -318,6 +323,8 @@ public static partial class RE4CityBlock
     {
         var r = new Rig(x, s, heading);
         var m = carPaint[5]; var trim = carPaint[2];
+        r.Solid(0f, 3.0f, -5.3f, 5.34f, 2.46f, m);
+        if (r.Model("Abandoned bus", 1f, 1f, 1f)) return;
         r.Shell(m, (-5.3f, 1.16f, 0.36f, 2.5f, 2.9f, 1.02f), (-5.2f, 1.24f, 0.32f, 2.6f, 3.0f, 1.1f), (5.0f, 1.24f, 0.32f, 2.6f, 3.0f, 1.1f), (5.28f, 1.2f, 0.34f, 2.5f, 2.92f, 1.04f), (5.36f, 1.1f, 0.4f, 2.4f, 2.8f, 0.96f));
         foreach (float k in new[] { -1f, 1f })
         {
@@ -345,7 +352,6 @@ public static partial class RE4CityBlock
         r.Box(0f, 0.48f, -5.3f, 2.3f, 0.26f, 0.16f, dark, 0.05f);
         for (int k = 0; k < 2; k++) r.Box(0f, 3.06f, -2.4f + 4.4f * k, 1.2f, 0.14f, 1.5f, trim, 0.05f);      // roof hatches
         r.Box(0f, 0.28f, 0f, 2.1f, 0.14f, 10f, tyre);
-        r.Solid(0f, 3.0f, -5.3f, 5.34f, 2.46f, m);
     }
 
     // ------------------------------------------------------------------ Roadblocks
@@ -360,12 +366,13 @@ public static partial class RE4CityBlock
             var q = Quaternion.Euler(0f, (alongX ? 90f : 0f) + skew, 0f);
             Vector3 f = q * Vector3.forward, r = q * Vector3.right;
             Vector3 a = c - f * 0.98f, b = c + f * 0.98f;
+            RE4Kit.Solid(c + Vector3.up * 0.42f, new Vector3(0.4f, 0.84f, 1.96f), q, RE4Buildings.Stone).name = "Barrier";
+            if (RE4CityModels.Place("Concrete barrier", c, q * Quaternion.Euler(0f, k % 3 == 1 ? 90f : -90f, 0f), new Vector3(0.97f, 1.02f, 0.95f))) continue;
             RE4Kit.Prism(a, b, r, Vector3.up, RE4Buildings.Stone, 1.5f, true, V2(-0.3f, 0f), V2(0.3f, 0f), V2(0.3f, 0.09f), V2(0.13f, 0.32f), V2(-0.13f, 0.32f), V2(-0.3f, 0.09f));
             RE4Kit.Prism(a, b, r, Vector3.up, RE4Buildings.Stone, 1.5f, true, V2(-0.13f, 0.32f), V2(0.13f, 0.32f), V2(0.085f, 0.84f), V2(-0.085f, 0.84f));
             for (int i = 0; i < 3; i++)
                 foreach (float side in new[] { -1f, 1f })
                     RE4Kit.Beam(a + f * (0.35f + 0.62f * i) + r * (side * 0.122f) + Vector3.up * 0.5f, a + f * (0.62f + 0.62f * i) + r * (side * 0.112f) + Vector3.up * 0.7f, 0.01f, 0.13f, i % 2 == 0 ? yellow : dark, 1f, false, false);
-            RE4Kit.Solid(c + Vector3.up * 0.42f, new Vector3(0.4f, 0.84f, 1.96f), q, RE4Buildings.Stone).name = "Barrier";
         }
     }
 
@@ -412,6 +419,8 @@ public static partial class RE4CityBlock
         const float len = 1.8f;
         var f = new Strip(alongX, x, s);
         const float g = 0.15f;
+        f.Solid(0f, 0f, len, 0.44f, 0.44f, plank, g).name = "Bench";
+        if (RE4CityModels.Fit("Park bench", f.At(len * 0.5f, 0.21f, g), Quaternion.Euler(0f, alongX ? 0f : 270f, 0f), new Vector3(len, 0.84f, 0.58f))) return;
         foreach (float a in new[] { 0.2f, len - 0.26f })
         {
             f.Box(a, 0f, 0.06f, 0.45f, 0.06f, RE4Buildings.Iron, g + 0.34f);
@@ -420,7 +429,6 @@ public static partial class RE4CityBlock
         }
         for (int k = 0; k < 4; k++) f.Box(0f, 0.01f + k * 0.105f, len, 0.085f, 0.035f, plank, g + 0.4f, false, 0.008f);
         for (int k = 0; k < 3; k++) f.Box(0f, 0.34f, len, 0.03f, 0.09f, plank, g + 0.52f + k * 0.11f, false, 0.008f);
-        f.Solid(0f, 0f, len, 0.44f, 0.44f, plank, g).name = "Bench";
     }
 
     /// <summary>Raised stone bed with a bare tree in it.</summary>
@@ -439,6 +447,7 @@ public static partial class RE4CityBlock
         for (int k = 0; k < 9; k++)
         {
             float a = RE4Streets.Hash(seed, k, 691), b = RE4Streets.Hash(seed, k, 692);
+            if (RE4CityModels.Place(k % 4 == 0 ? "Leafy bush (mound) dry" : k % 2 == 0 ? "Grass clump 1" : "Grass clump 2", x + 0.35f + a * (w - 0.7f), s + 0.35f + b * (d - 0.7f), g + h - 0.05f, 360f * b, k % 4 == 0 ? 0.75f : 0.5f + 0.3f * a)) continue;
             RE4Kit.Blob(P(x + 0.3f + a * (w - 0.6f), s + 0.3f + b * (d - 0.6f), g + h + 0.02f), new Vector3(0.3f, 0.24f, 0.3f) * (0.6f + 0.6f * b), RE4Buildings.Leaves, 7, false);
         }
     }
@@ -457,6 +466,13 @@ public static partial class RE4CityBlock
 
     static void Trunk(Vector3 foot, float h, int seed)
     {
+        RE4Kit.Solid(foot + Vector3.up * h * 0.21f, new Vector3(0.24f, h * 0.42f, 0.24f), Quaternion.identity, barkMat).name = "Tree";
+        // Bare ones along the streets, a few with leaves left where there's grass
+        string kind = h < 5f ? RE4CityModels.Pick(seed, "Small dead tree", "Gnarled dead tree 1")
+                    : h < 6.2f ? RE4CityModels.Pick(seed, "Gnarled dead tree 1", "Birch 2", "Small dead tree", "Gnarled dead tree 2")
+                    : RE4CityModels.Pick(seed, "Gnarled dead tree 3", "Birch 1", "Gnarled oak 1", "Birch 2", "Gnarled dead tree 2");
+        float tall = RE4CityModels.Size(kind).y;
+        if (tall > 0f && RE4CityModels.Place(kind, foot - Vector3.up * 0.04f, RE4Streets.Hash(seed, 3, 695) * 360f, h * (kind.StartsWith("Birch") ? 1.45f : 1.2f) / tall)) return;
         var rng = new System.Random(7000 + seed);
         float R(float a, float b) => a + (float)rng.NextDouble() * (b - a);
         void Limb(Vector3 a, Vector3 dir, float len, float r, int depth)
@@ -477,7 +493,6 @@ public static partial class RE4CityBlock
         }
         RE4Kit.Lathe(foot, Vector3.up, barkMat, 8, true, true, 1f, V2(0.24f, 0f), V2(0.17f, 0.12f), V2(0.14f, 0.3f));
         Limb(foot, (Vector3.up + new Vector3(R(-0.05f, 0.05f), 0f, R(-0.05f, 0.05f))).normalized, h * 0.42f, 0.14f, 0);
-        RE4Kit.Solid(foot + Vector3.up * h * 0.21f, new Vector3(0.24f, h * 0.42f, 0.24f), Quaternion.identity, barkMat).name = "Tree";
     }
 
     /// <summary>Newspaper kiosk, 2.4 m square; its roof is 2.55 m up.</summary>
@@ -541,6 +556,7 @@ public static partial class RE4CityBlock
     {
         const float w = 0.86f, h = 2.35f, g = 0.15f;
         Solid(x, s, w, w, h, phoneRed, g).name = "PhoneBox";
+        if (RE4CityModels.Place("Phone booth", P(x + w * 0.5f, s + w * 0.5f - 0.25f, g), Quaternion.identity, new Vector3(0.89f, 0.97f, 0.89f))) return;    // (its door hangs open)
         RE4Kit.Box(x + 0.06f, s + 0.06f, w - 0.12f, w - 0.12f, h - 0.3f, autoGlass, g + 0.1f);
         RE4Kit.Box(x, s, w, w, 0.16f, phoneRed, g, 1.5f, false, true, RE4Kit.Side.None, 0.02f);
         RE4Kit.Box(x, s, w, w, 0.26f, phoneRed, g + h - 0.34f, 1.5f, false, true, RE4Kit.Side.None, 0.02f);
@@ -583,6 +599,13 @@ public static partial class RE4CityBlock
     static void PalletStack(float x, float s, int count)
     {
         float g = x > 7f && x < 118f && s > 7f && s < 83f ? 0.15f : 0.02f;
+        Solid(x, s, 1.2f, 1.2f, count * 0.145f, plank, g).name = "Pallets";
+        if (RE4CityModels.Has("Pallet"))
+        {
+            for (int k = 0; k < count; k++)
+                RE4CityModels.Fit("Pallet", P(x + 0.6f, s + 0.6f, g + k * 0.145f), Quaternion.Euler(0f, (k * k % 4) * 90f + (RE4Streets.Hash(k, Mathf.RoundToInt(x * 5f + s), 701) - 0.5f) * 8f, 0f), new Vector3(1.2f, 0.145f, 1.2f));
+            return;
+        }
         for (int k = 0; k < count; k++)
         {
             float y = g + k * 0.145f, o = (RE4Streets.Hash(k, Mathf.RoundToInt(x * 5f + s), 701) - 0.5f) * 0.07f;
@@ -594,7 +617,6 @@ public static partial class RE4CityBlock
             }
         }
         RE4Kit.Box(x + 0.12f, s + 0.12f, 0.96f, 0.96f, count * 0.145f - 0.03f, dark, g, 1f);    // the shadow inside
-        Solid(x, s, 1.2f, 1.2f, count * 0.145f, plank, g).name = "Pallets";
     }
 
     static void Barrel(float x, float s, float g)

@@ -22,6 +22,10 @@ public static class RE4Kit
     const float FineSeen = 80f, SmallSeen = 150f;
     /// <summary>Materials seen from any distance, however small the shapes made of them. (So is anything that glows.)</summary>
     public static readonly HashSet<Material> SeenFar = new HashSet<Material>();
+    static readonly Dictionary<Material, int> layers = new Dictionary<Material, int>();
+    /// <summary>Whatever is made of this isn't drawn from further off than 80 m (a small thing) or 150 m, or it always is (0).</summary>
+    public static void SeenFrom(Material m, float metres) => layers[m] = metres <= 0f ? 0 : metres <= FineSeen ? FineLayer : SmallLayer;
+    public static bool Given(Material m) => layers.ContainsKey(m);
 
     /// <summary>Have a camera leave out details too far away to make out.</summary>
     public static void LeaveOutFarDetail(Camera c)
@@ -35,6 +39,7 @@ public static class RE4Kit
 
     static int LayerFor(Material m, Batch b)
     {
+        if (square == Near && layers.TryGetValue(m, out int given)) return given;
         if (square != Near || SeenFar.Contains(m) || m.IsKeywordEnabled("_EMISSION")) return 0;
         float area = 0f;
         for (int i = 0; i < b.tri.Count; i += 3)
@@ -625,6 +630,26 @@ public static class RE4Kit
     }
 
     // ------------------------------------------------------------------ Taking in ready-made objects
+
+    /// <summary>
+    /// A ready-made shape, in its own space, scaled, turned and set down at <paramref name="at"/> (see <see cref="RE4CityModels"/>).
+    /// </summary>
+    public static void Shape(Vector3[] v, Vector3[] n, Vector4[] tan, Vector2[] uv, int[] tri, Vector3 at, Quaternion by, Vector3 scale, Material m, bool shadow = true)
+    {
+        Use(m, at, shadow);
+        if (turned) { at = Placed(at); by = turn * by; }
+        int first = cur.v.Count;
+        var inv = new Vector3(1f / scale.x, 1f / scale.y, 1f / scale.z);
+        for (int i = 0; i < v.Length; i++)
+        {
+            cur.v.Add(at + by * Vector3.Scale(v[i], scale));
+            cur.n.Add((by * Vector3.Scale(n[i], inv)).normalized);
+            cur.uv.Add(uv[i]);
+            Vector3 w = (by * Vector3.Scale(new Vector3(tan[i].x, tan[i].y, tan[i].z), scale)).normalized;
+            cur.tan.Add(new Vector4(w.x, w.y, w.z, tan[i].w));
+        }
+        foreach (int i in tri) cur.tri.Add(first + i);
+    }
 
     struct Source { public Vector3[] v, n; public Vector2[] uv; public Vector4[] tan; public int[] tri; }
     static readonly Dictionary<Mesh, Source> read = new Dictionary<Mesh, Source>();

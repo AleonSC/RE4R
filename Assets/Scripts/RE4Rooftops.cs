@@ -436,12 +436,20 @@ public static partial class RE4CityBlock
     static void RubbishHeap(float x, float s, float w, float d, float y = 0.02f)
     {
         int seed = Mathf.RoundToInt(x * 11f + s * 5f), n = Mathf.RoundToInt(w * d * 4.2f);
+        bool models = RE4CityModels.Has("Bag A") && RE4CityModels.Has("Bag B") && RE4CityModels.Has("Carton");
         for (int k = 0; k < n; k++)
         {
             float a = RE4Streets.Hash(seed, k, 651), b = RE4Streets.Hash(seed, k, 652), c = RE4Streets.Hash(seed, k, 653);
             float mid = 1f - Mathf.Max(Mathf.Abs(a - 0.5f), Mathf.Abs(b - 0.5f)) * 1.5f, size = 0.55f + 0.35f * c;
             var at = P(x + 0.2f + a * (w - 0.4f), s + 0.2f + b * (d - 0.4f), y + 0.22f + mid * 0.55f * (0.35f + 0.65f * c));
             var turn = Quaternion.Euler(0f, c * 360f, (a - 0.5f) * 40f);
+            if (models)
+            {
+                if (k % 4 == 3) continue;                                        // (rounder than these: fewer will do)
+                if (k % 6 == 5) RE4CityModels.Place("Carton", at - Vector3.up * 0.2f, turn, Vector3.one * (0.9f + 0.4f * b));
+                else RE4CityModels.Place(k % 2 == 0 ? "Bag A" : "Bag B", at - turn * Vector3.up * size * 0.36f, turn, Vector3.one * size * (k % 2 == 0 ? 1.6f : 1.9f));
+                continue;
+            }
             RE4Kit.Blob(at, new Vector3(size, size * 0.72f, size * 0.85f), k % 7 == 3 ? cloth2 : bagBlack, 9, true, turn);
             RE4Kit.Lathe(at + turn * Vector3.up * size * 0.32f, turn * Vector3.up, bagBlack, 6, false, false, 1f, V2(0.05f, 0f), V2(0.025f, 0.05f), V2(0.07f, 0.12f), V2(0f, 0.1f));
         }

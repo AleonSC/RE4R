@@ -117,6 +117,7 @@ public static partial class RE4CityBlock
         BuildSlopes();
         BuildStreetProps();
         BuildDistricts();
+        LeftBehind();
         BuildBoundaryWalls();
         BuildSkyscrapers();
         BuildSkyline();
@@ -554,8 +555,16 @@ public static partial class RE4CityBlock
         for (int k = 0; k < n; k++)
         {
             float y = k == 0 ? floor0 : k * storey;
-            L(len * 0.3f, dep * 0.55f, 2.5f, 1.2f, 0.9f, crate, y);         // table
-            L(len * 0.65f, dep * 0.4f, 0.6f, 3f, 2f, dark, y);              // shelving
+            if (RE4Interiors.Cover(k, interiorVariant, y))
+            {
+                Hard(len * 0.3f, dep * 0.55f, 2.5f, 1.2f, 0.9f, crate, y);
+                Hard(len * 0.65f, dep * 0.4f, 0.6f, 3f, 2f, dark, y);
+            }
+            else
+            {
+                L(len * 0.3f, dep * 0.55f, 2.5f, 1.2f, 0.9f, crate, y);         // table
+                L(len * 0.65f, dep * 0.4f, 0.6f, 3f, 2f, dark, y);              // shelving
+            }
             if (k == 0) L(RE4Interiors.CounterAt, dep - t - 1.6f, RE4Interiors.Counter(len), 0.8f, 1.1f, mid2, y); // counter by the front
 
             var lamp = new GameObject("InteriorLamp").AddComponent<Light>();
@@ -1288,14 +1297,26 @@ public static partial class RE4CityBlock
     static void Stall(float x, float s, float w, float d, int seed)
     {
         var rng = new System.Random(500 + seed);
-        Box(x, s, w, d, 1.2f, crate);
-        Box(x - 0.08f, s - 0.08f, w + 0.16f, d + 0.16f, 0.06f, frameWood, 1.17f, false);
+        bool stands = RE4CityModels.Has("Fruit stand");
+        if (stands) Solid(x, s, w, d, 1.2f, crate); else Box(x, s, w, d, 1.2f, crate);
+        if (!stands) Box(x - 0.08f, s - 0.08f, w + 0.16f, d + 0.16f, 0.06f, frameWood, 1.17f, false);
         foreach (float px in new[] { x - 0.02f, x + w - 0.08f })
             foreach (float ps in new[] { s - 0.02f, s + d - 0.08f })
                 Box(px, ps, 0.1f, 0.1f, 2.75f, frameWood, 0f, false);
         bool alongX = w > d;
         float len = alongX ? w : d;
-        for (float a = 0.25f; a < len - 0.8f; a += 0.95f)
+        if (stands)
+        {
+            // Sloping racks of fruit, back to back
+            int n = Mathf.RoundToInt(len * 0.5f);
+            for (int k = 0; k < n * 2; k++)
+            {
+                float a = len * (k / 2) / n;
+                if (alongX) FitBox("Fruit stand", x + a, s + (k % 2) * d * 0.5f, len / n, d * 0.5f, 1.2f, 0.15f, k % 2 == 0 ? 0f : 180f);
+                else FitBox("Fruit stand", x + (k % 2) * w * 0.5f, s + a, w * 0.5f, len / n, 1.2f, 0.15f, k % 2 == 0 ? 270f : 90f);
+            }
+        }
+        else for (float a = 0.25f; a < len - 0.8f; a += 0.95f)
         {
             if (rng.NextDouble() < 0.2) continue;
             float cx = x + (alongX ? a : 0.35f), cs = s + (alongX ? 0.35f : a), cw = alongX ? 0.75f : 1.2f, cd = alongX ? 1.2f : 0.75f;
@@ -1377,6 +1398,13 @@ public static partial class RE4CityBlock
     /// <summary>Plank crate with a timber frame and braces round every side.</summary>
     static void Crate(float x, float s, float w, float d, float h, float y)
     {
+        if (RE4CityModels.Has("Crate"))
+        {
+            Solid(x, s, w, d, h, crate, y);
+            int n = Mathf.Max(1, Mathf.RoundToInt(h / ((w + d) * 0.5f)));       // a tall one is a few, one on another
+            for (int k = 0; k < n; k++) FitBox("Crate", x, s, w, d, h / n, y + k * h / n, 90f * (Mathf.RoundToInt(x * 7f + s) + k));
+            return;
+        }
         Box(x, s, w, d, h, crate, y);
         const float b = 0.12f, o = 0.03f;
         void Bar(float bx, float bs, float bw, float bd, float bh, float by) => Box(bx, bs, bw, bd, bh, frameWood, by, false);
@@ -1398,6 +1426,7 @@ public static partial class RE4CityBlock
         var paint = Prims.Lit(new Color(0.13f, 0.22f, 0.17f));
         RE4Streets.SetGloss(paint, 0.4f);
         Solid(x, s, w, d, h, paint);
+        if (FitBox((Mathf.RoundToInt(x + s) & 1) == 0 ? "Dumpster" : "Dumpster Blue", x, s, w, d, h, 0f, w >= d ? 180f : 90f)) return;
         Box(x + 0.04f, s + 0.04f, w - 0.08f, d - 0.08f, h - 0.28f, paint, 0.16f, false);
         for (float a = 0.1f; a < w - 0.1f; a += 0.36f) Box(x + a, s + d - 0.05f, 0.08f, 0.06f, h - 0.36f, paint, 0.2f, false);
         Box(x, s, w, d, 0.09f, paint, h - 0.2f, false);

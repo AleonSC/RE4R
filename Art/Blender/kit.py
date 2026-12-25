@@ -14,7 +14,7 @@ import addon_utils
 import bmesh
 import numpy as np
 from mathutils import Matrix, Vector
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageFile, ImageDraw, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
@@ -1032,12 +1032,13 @@ def smooth(o, angle=40):
     _apply(o)
 
 
-def unwrap(objs, margin=0.003, angle=66):
+def unwrap(objs, margin=0.003, angle=66, keep=()):
     bpy.ops.object.select_all(action="DESELECT")
     for o in objs:
-        for l in list(o.data.uv_layers):
-            o.data.uv_layers.remove(l)
+        for n in [l.name for l in o.data.uv_layers if l.name not in keep]:
+            o.data.uv_layers.remove(o.data.uv_layers[n])
         o.data.uv_layers.new(name="UVMap")
+        o.data.uv_layers["UVMap"].active = o.data.uv_layers["UVMap"].active_render = True
         o.select_set(True)
     bpy.context.view_layer.objects.active = objs[0]
     bpy.ops.object.mode_set(mode="EDIT")
@@ -1124,6 +1125,7 @@ def save(path, a, scale=1.0):
         size = (int(im.width * scale), int(im.height * scale))
         im = Image.merge(im.mode, [c.resize(size, Image.BOX) for c in im.split()])      # (channel by channel: alpha is smoothness)
     if path.endswith(".jpg"):
+        ImageFile.MAXBLOCK = max(ImageFile.MAXBLOCK, im.width * im.height * 4)          # (or Pillow runs out of room on busy little ones)
         im.save(path, quality=94, subsampling=0, optimize=True)
     else:
         im.save(path, optimize=True)

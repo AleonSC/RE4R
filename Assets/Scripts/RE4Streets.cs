@@ -408,8 +408,10 @@ public static class RE4Streets
 
     public static void Hydrant(float x, float s)
     {
-        Prims.Make(PrimitiveType.Cylinder, null, RE4CityBlock.P(x, s, 0.15f + 0.35f), new Vector3(0.24f, 0.35f, 0.24f),
-                   hydrant, true).name = "Hydrant";
+        var body = Prims.Make(PrimitiveType.Cylinder, null, RE4CityBlock.P(x, s, 0.15f + 0.35f), new Vector3(0.24f, 0.35f, 0.24f),
+                              hydrant, true);
+        body.name = "Hydrant";
+        if (RE4CityModels.Place("Hydrant", x, s, 0.15f, x * 40f, 1.1f)) { body.GetComponent<Renderer>().enabled = false; return; }
         Prims.Make(PrimitiveType.Sphere, null, RE4CityBlock.P(x, s, 0.15f + 0.7f), new Vector3(0.26f, 0.18f, 0.26f),
                    hydrant, false).name = "Hydrant";
         Prims.Make(PrimitiveType.Cylinder, null, RE4CityBlock.P(x, s, 0.15f + 0.45f), new Vector3(0.12f, 0.2f, 0.12f),
@@ -418,8 +420,15 @@ public static class RE4Streets
 
     public static void Bin(float x, float s)
     {
-        Prims.Make(PrimitiveType.Cylinder, null, RE4CityBlock.P(x, s, 0.15f + 0.45f), new Vector3(0.5f, 0.45f, 0.5f),
-                   bin, true).name = "Bin";
+        var body = Prims.Make(PrimitiveType.Cylinder, null, RE4CityBlock.P(x, s, 0.15f + 0.45f), new Vector3(0.5f, 0.45f, 0.5f),
+                              bin, true);
+        body.name = "Bin";
+        if (RE4CityModels.Place("Trash Can", RE4CityBlock.P(x, s, 0.15f), Quaternion.Euler(0f, x * 40f, 0f), new Vector3(0.95f, 1.18f, 0.95f)))
+        {
+            body.GetComponent<Renderer>().enabled = false;
+            RE4CityModels.Place("Bag B", x + 0.03f, s, 0.62f, s * 30f, 0.95f);          // full
+            return;
+        }
         Prims.Make(PrimitiveType.Cylinder, null, RE4CityBlock.P(x, s, 0.15f + 0.92f), new Vector3(0.54f, 0.03f, 0.54f),
                    iron, false).name = "Bin";
     }

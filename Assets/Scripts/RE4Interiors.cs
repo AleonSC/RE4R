@@ -11,7 +11,7 @@ using UnityEngine;
 /// Big pieces (sofas, beds, desks, racks…) are solid; small ones (chairs, stools, lamps, books) are decor.
 /// </para>
 /// </summary>
-public static class RE4Interiors
+public static partial class RE4Interiors
 {
     public struct Frame
     {
@@ -255,7 +255,8 @@ public static class RE4Interiors
         {
             float y = k == 0 ? Floor0 : k * storey;
             float top = (k + 1) * storey - Slab;
-            Use use = k == 0 ? Use.Shop : (Use)(1 + (variant + k) % 3);
+            Use use = UseOf(k, variant);
+            int pick = variant * 5 + k;
 
             // Floor, ceiling (both clear of the ramp strip and its hole), walls
             Material floor = use == Use.Flat ? boards : use == Use.Office ? lino : use == Use.Store ? concreteFloor : boards;
@@ -270,9 +271,9 @@ public static class RE4Interiors
 
             switch (use)
             {
-                case Use.Shop: Shop(len, dep, y); break;
-                case Use.Flat: Flat(len, dep, y); break;
-                case Use.Office: Office(len, dep, y); break;
+                case Use.Shop: Shop(len, dep, y, pick); break;
+                case Use.Flat: if (!FlatModels(len, dep, y, pick)) Flat(len, dep, y); break;
+                case Use.Office: if (!OfficeModels(len, dep, y, pick)) Office(len, dep, y); break;
                 case Use.Store: Store(len, dep, y); break;
             }
 
@@ -378,7 +379,7 @@ public static class RE4Interiors
     }
 
     /// <summary>Ground floor: a corner shop/bar. Counter (built by the shell), back bar, stools, café tables, fridge.</summary>
-    static void Shop(float len, float dep, float y)
+    static void Shop(float len, float dep, float y, int pick)
     {
         float ca = CounterAt, cl = Counter(len), front = dep - T;
         // Counter top + front panel over the shell's counter block
@@ -392,6 +393,7 @@ public static class RE4Interiors
             for (float p = ca + 0.1f; p < ca + cl - 0.1f; p += R(0.12f, 0.2f))
                 Cyl(p, front - 0.15f, 0.07f, R(0.22f, 0.32f), bottles[rng.Next(bottles.Length)], sy + 0.03f);
         }
+        if (ShopModels(len, dep, y, pick)) return;
         // Stools along the counter
         for (float a = ca + 0.4f; a < ca + cl - 0.2f; a += 0.75f)
         {
@@ -495,10 +497,13 @@ public static class RE4Interiors
             Rack(a, Clear, 1f, dep - T - 1f - Clear, y);
         // Pallet of boxes
         float pa = len * 0.45f, pc = dep - T - 2.4f;
-        B(pa, pc, 1.2f, 1.0f, 0.14f, wood, y, true);
-        for (int i = 0; i < 4; i++)
-            B(pa + 0.05f + (i % 2) * 0.57f, pc + 0.05f + (i / 2) * 0.47f, 0.53f, 0.43f, 0.45f, cardboard, y + 0.14f);
-        B(pa + 0.25f, pc + 0.2f, 0.6f, 0.5f, 0.4f, cardboard, y + 0.59f);
+        if (!PalletModels(pa, pc, y))
+        {
+            B(pa, pc, 1.2f, 1.0f, 0.14f, wood, y, true);
+            for (int i = 0; i < 4; i++)
+                B(pa + 0.05f + (i % 2) * 0.57f, pc + 0.05f + (i / 2) * 0.47f, 0.53f, 0.43f, 0.45f, cardboard, y + 0.14f);
+            B(pa + 0.25f, pc + 0.2f, 0.6f, 0.5f, 0.4f, cardboard, y + 0.59f);
+        }
         Solid(pa, pc, 1.2f, 1f, 0.99f, y);
         // Drums
         float da = len * 0.82f;
@@ -525,7 +530,7 @@ public static class RE4Interiors
             {
                 if (rng.NextDouble() < 0.2) continue;
                 float bw = R(0.35f, 0.5f), bh = R(0.25f, 0.6f);
-                B(a + 0.1f, p, la - 0.2f, bw, bh, cardboard, sy + 0.04f);
+                if (!Fit("Carton", a + 0.1f, p, la - 0.2f, bw, bh, sy + 0.04f, PlusA)) B(a + 0.1f, p, la - 0.2f, bw, bh, cardboard, sy + 0.04f);
             }
         }
         Solid(a, c, la, lc, 2.4f, y);

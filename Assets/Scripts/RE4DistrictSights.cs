@@ -691,7 +691,9 @@ public static partial class RE4CityBlock
             Vector3 o = c + q * Vector3.forward * 4.3f;
             RE4Kit.Box(o + up * 0.4f, new Vector3(3f, 0.5f, 1.4f), q, RE4Buildings.Stone, 1.5f, true, RE4Kit.Side.None, 0.04f);
             RE4Kit.Solid(o + up * 0.4f, new Vector3(3f, 0.5f, 1.4f), q, RE4Buildings.Stone).name = "Planter";
-            for (int j = 0; j < 6; j++) RE4Kit.Blob(o + q * new Vector3(-1.1f + j * 0.44f, 0.72f, (j % 2 - 0.5f) * 0.5f), new Vector3(0.75f, 0.6f, 0.75f), RE4Buildings.Leaves, 8);
+            if (RE4CityModels.Has("Leafy bush (upright) green"))
+                for (int j = 0; j < 4; j++) RE4CityModels.Place(j % 2 == 0 ? "Leafy bush (mound) dry" : "Leafy bush (upright) green", o + q * new Vector3(-1.05f + j * 0.7f, 0.6f, (j % 2 - 0.5f) * 0.4f), 80f * j + 40f * k, 1.05f);
+            else for (int j = 0; j < 6; j++) RE4Kit.Blob(o + q * new Vector3(-1.1f + j * 0.44f, 0.72f, (j % 2 - 0.5f) * 0.5f), new Vector3(0.75f, 0.6f, 0.75f), RE4Buildings.Leaves, 8);
         }
         var stone = RE4Buildings.Stone;
         for (int k = 0; k < 3; k++) RE4Kit.Box(c + up * (0.17f + 0.2f + 0.4f * k), new Vector3(3.6f - 0.7f * k, 0.4f, 3.6f - 0.7f * k), Quaternion.identity, stone, 1.5f, true, RE4Kit.Side.None, 0.04f);
@@ -916,25 +918,32 @@ public static partial class RE4CityBlock
     {
         const float w = 3.2f, d = 1.9f;
         Solid(-w * 0.5f, 0f, w, 0.9f, 0.95f, crate, 0.02f).name = "Stall";
-        RE4Kit.Box(-w * 0.5f, 0.05f, w, 0.8f, 0.85f, crate, 0.02f, 1.2f);
-        RE4Kit.Box(-w * 0.5f - 0.05f, 0f, w + 0.1f, 0.9f, 0.08f, plank, 0.87f, 1.5f, false, true, RE4Kit.Side.None, 0.01f);
-        foreach (float x in new[] { -w * 0.5f, w * 0.5f })
-            foreach (float s in new[] { -d * 0.5f, d * 0.5f }) Bar(P(x, s, 0.02f), P(x, s, s < 0f ? 2.7f : 2.3f), 0.035f, frameWood, 6);
+        // From Blender: its awning is where the cloth below is
+        bool model = seed % 3 != 2 && RE4CityModels.Fit("Market stall", P(0f, 0.1f, 0.02f), Quaternion.Euler(0f, 180f, 0f), new Vector3(w + 0.4f, 2.76f, d + 0.6f));
+        if (!model) Boards(w, d);
         Vector3 a = P(-w * 0.5f - 0.2f, -d * 0.5f - 0.2f, 2.8f), b = P(w * 0.5f + 0.2f, -d * 0.5f - 0.2f, 2.8f), e = P(w * 0.5f + 0.2f, d * 0.5f + 0.4f, 2.25f), f = P(-w * 0.5f - 0.2f, d * 0.5f + 0.4f, 2.25f);
         var canvas = seed % 2 == 0 ? RE4Buildings.Stripes : seed % 4 == 1 ? cloth2 : cloth1;
-        RE4Kit.Quad(a, b, e, f, Vector3.up, canvas, 1.6f);
-        RE4Kit.Quad(a - Vector3.up * 0.02f, b - Vector3.up * 0.02f, e - Vector3.up * 0.02f, f - Vector3.up * 0.02f, Vector3.down, canvas, 1.6f);
-        RE4Kit.Quad(f, e, e - Vector3.up * 0.28f, f - Vector3.up * 0.28f, Vector3.back, canvas, 1.6f, false);
+        if (!model) RE4Kit.Quad(a, b, e, f, Vector3.up, canvas, 1.6f);
+        if (!model) RE4Kit.Quad(a - Vector3.up * 0.02f, b - Vector3.up * 0.02f, e - Vector3.up * 0.02f, f - Vector3.up * 0.02f, Vector3.down, canvas, 1.6f);
+        if (!model) RE4Kit.Quad(f, e, e - Vector3.up * 0.28f, f - Vector3.up * 0.28f, Vector3.back, canvas, 1.6f, false);
         Vector3 run = (e + f) * 0.5f - (a + b) * 0.5f;
         var cloth = RE4Kit.Solid((a + e) * 0.5f - Vector3.up * 0.03f, new Vector3(w + 0.4f, 0.05f, run.magnitude), Quaternion.LookRotation(run.normalized, Vector3.up), canvas);
         cloth.name = "Awning";
         cloth.AddComponent<RE4Soft>();
-        for (int k = 0; k < 4; k++)
+        for (int k = 0; k < 4 && !model; k++)
         {
             float x = -1.25f + k * 0.72f;
             RE4Kit.Box(x, 0.16f, 0.58f, 0.5f, 0.2f, crate, 0.95f, 1.2f, false, true, RE4Kit.Side.None, 0.015f);
             for (int j = 0; j < 5; j++) RE4Kit.Ball(P(x + 0.12f + 0.17f * (j % 3), 0.28f + 0.2f * (j / 3), 1.16f), 0.075f, (k + seed) % 3 == 0 ? coral : (k + seed) % 3 == 1 ? ochre : sage, 6, false);
         }
+    }
+
+    static void Boards(float w, float d)
+    {
+        RE4Kit.Box(-w * 0.5f, 0.05f, w, 0.8f, 0.85f, crate, 0.02f, 1.2f);
+        RE4Kit.Box(-w * 0.5f - 0.05f, 0f, w + 0.1f, 0.9f, 0.08f, plank, 0.87f, 1.5f, false, true, RE4Kit.Side.None, 0.01f);
+        foreach (float x in new[] { -w * 0.5f, w * 0.5f })
+            foreach (float s in new[] { -d * 0.5f, d * 0.5f }) Bar(P(x, s, 0.02f), P(x, s, s < 0f ? 2.7f : 2.3f), 0.035f, frameWood, 6);
     }
 
     // ------------------------------------------------------------------ The ring road
