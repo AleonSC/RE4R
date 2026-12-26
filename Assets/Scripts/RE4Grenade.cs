@@ -119,7 +119,18 @@ public class RE4Grenade : MonoBehaviour
     public static Transform BuildMesh(Transform parent, out Renderer fuse, bool live = true, bool flash = false, bool fire = false)
     {
         EnsureAssets();
-        var root = new GameObject("GrenadeMesh").transform;
+        string name = fire ? "FireGrenade" : flash ? "FlashGrenade" : "Grenade";
+        var root = RE4Models.Whole(name, "GrenadeMesh", parent);
+        if (root)
+        {
+            fuse = null;
+            if (!live) return root;
+            foreach (Transform c in root) if (c.name != "Body") c.gameObject.SetActive(false);      // pin pulled, lever flown
+            fuse = Prims.Make(PrimitiveType.Sphere, root, new Vector3(0f, fire ? 0.073f : 0.062f, 0f), Vector3.one * 0.012f, fuseMat, false).GetComponent<Renderer>();
+            RE4Surfaces.NoShadows(fuse);
+            return root;
+        }
+        root = new GameObject("GrenadeMesh").transform;
         root.SetParent(parent, false);
         var parts = new System.Collections.Generic.List<GameObject>
         {

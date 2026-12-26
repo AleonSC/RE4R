@@ -130,7 +130,6 @@ public class RE4ArmRig
     public readonly Transform root, hand;
     readonly Transform upper, fore, twist;
     readonly Transform[] digits = new Transform[15];
-    readonly SkinnedMeshRenderer skin;
 
     public RE4ArmRig(Transform parent, bool left)
     {
@@ -147,7 +146,8 @@ public class RE4ArmRig
             b.localPosition = left ? RE4BodyMesh.Mirror(p) : p;
             bones[RE4BodyMesh.BDigits + i] = digits[i] = b;
         }
-        skin = RigParts.Skin(root, RE4BodyMesh.Arm(left), RE4BodyMesh.ArmMaterials, bones);
+        var (mesh, look) = RE4BodyMesh.Arm(left);
+        RigParts.Skin(root, mesh, look, bones);
         Pose(HandPose.Relaxed);
     }
 
@@ -232,11 +232,12 @@ public class RE4LegRig
     public readonly Transform root;
     readonly Transform thigh, shin, foot;
 
-    public RE4LegRig(Transform parent, string name)
+    public RE4LegRig(Transform parent, bool left)
     {
-        root = RigParts.Root(parent, name);
+        root = RigParts.Root(parent, left ? "LeftLeg" : "RightLeg");
         thigh = RigParts.Bone(root, "Thigh"); shin = RigParts.Bone(root, "Shin"); foot = RigParts.Bone(root, "Foot");
-        RigParts.Skin(root, RE4BodyMesh.Leg, RE4BodyMesh.LegMaterials, new[] { thigh, shin, foot });
+        var (mesh, look) = RE4BodyMesh.Leg(left);
+        RigParts.Skin(root, mesh, look, new[] { thigh, shin, foot });
     }
 
     public bool Shown { get => root.gameObject.activeSelf; set { if (root.gameObject.activeSelf != value) root.gameObject.SetActive(value); } }

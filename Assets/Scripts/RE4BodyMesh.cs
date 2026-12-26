@@ -8,6 +8,10 @@ using UnityEngine;
 /// (so knuckles, webbing and the ball of the thumb run into each other), sleeves and trouser legs are folded cloth
 /// tubes, and the skin, nails, stitching and leather are painted in 3D onto the finished shape.
 /// <see cref="RE4ArmRig"/> and <see cref="RE4LegRig"/> are the poseable copies.
+/// <para>
+/// Those wear the Blender arms and legs (<see cref="RE4Models"/>), made on the same bones; what's grown here is for when
+/// the files can't be read.
+/// </para>
 /// </summary>
 public static class RE4BodyMesh
 {
@@ -944,14 +948,52 @@ public static class RE4BodyMesh
     static Mesh armR, armL, leg;
     static Material skin, sleeve, jeans, boot;
 
-    /// <summary>Hand and sleeve (two materials), and trouser leg and boot.</summary>
-    public static Mesh Arm(bool left) { Ensure(); return left ? armL : armR; }
-    public static Mesh Leg { get { Ensure(); return leg; } }
-    public static Material[] ArmMaterials { get { Ensure(); return new[] { skin, sleeve }; } }
-    public static Material[] LegMaterials { get { Ensure(); return new[] { jeans, boot }; } }
+    // From Blender: left and right arm, left and right leg. Both of a pair, or neither
+    static readonly Mesh[] arms = new Mesh[2], legs = new Mesh[2];
+    static bool askedArms, askedLegs;
+
+    static bool Arms()
+    {
+        if (askedArms) return arms[1];
+        askedArms = true;
+        var names = new string[ArmBones];
+        names[BUpper] = "Upper"; names[BFore] = "Fore"; names[BTwist] = "Twist"; names[BHand] = "Hand";
+        string[] digits = { "Thumb", "Index", "Middle", "Ring", "Pinky" };
+        for (int i = 0; i < 15; i++) names[BDigits + i] = digits[i / 3] + (i % 3 + 1);
+        var rest = ArmRest();
+        arms[0] = RE4Models.Limb("PlayerArmLeft", names, Array.ConvertAll(rest, r => (Mirror(r.p), Mirror(r.q))));
+        if (arms[0]) arms[1] = RE4Models.Limb("PlayerArmRight", names, rest);
+        return arms[1];
+    }
+
+    static bool Legs()
+    {
+        if (askedLegs) return legs[1];
+        askedLegs = true;
+        string[] names = { "Thigh", "Shin", "Foot" };
+        legs[0] = RE4Models.Limb("PlayerLegLeft", names, LegRest());
+        if (legs[0]) legs[1] = RE4Models.Limb("PlayerLegRight", names, LegRest());
+        return legs[1];
+    }
+
+    /// <summary>An arm to skin, with its hand, and what it's made of (grown here: hand and sleeve).</summary>
+    public static (Mesh, Material[]) Arm(bool left)
+    {
+        if (Arms()) return (arms[left ? 0 : 1], new[] { RE4Models.Look("PlayerArm") });
+        Ensure();
+        return (left ? armL : armR, new[] { skin, sleeve });
+    }
+
+    /// <summary>A leg to skin, and what it's made of (grown here: trouser leg and boot).</summary>
+    public static (Mesh, Material[]) Leg(bool left)
+    {
+        if (Legs()) return (legs[left ? 0 : 1], new[] { RE4Models.Look("PlayerLeg") });
+        Ensure();
+        return (leg, new[] { jeans, boot });
+    }
 
     /// <summary>Makes everything (a fraction of a second, once).</summary>
-    public static void Ensure()
+    static void Ensure()
     {
         if (armR && armL && leg && skin && sleeve && jeans && boot) return;
         Part h = null, s = null, j = null, b = null;

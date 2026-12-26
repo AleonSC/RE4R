@@ -15,7 +15,7 @@ using UnityEngine;
 /// legs that come out are the player's own, in jacket and jeans.
 /// </para>
 /// </summary>
-public class RE4SuitFigure : MonoBehaviour
+public partial class RE4SuitFigure : MonoBehaviour
 {
     public static readonly Color Storm = new Color(0.72f, 0.66f, 1f);
 
@@ -38,6 +38,7 @@ public class RE4SuitFigure : MonoBehaviour
     /// <summary>Upper arm or thigh 0, forearm or shin 1, glove or boot 2.</summary>
     static int SegmentOf(int plate) => plate < 6 ? 2 - plate / 2 : (plate - 12) / 2;
     public bool Folds(int plate) => LimbOf(plate) >= 0;
+    static bool OnTrunk(int plate) => plate >= 6 && plate < 12;
 
     Transform hips, chest, head;
     readonly Transform[] shoulder = new Transform[2], elbow = new Transform[2], hand = new Transform[2],
@@ -119,6 +120,7 @@ public class RE4SuitFigure : MonoBehaviour
         Materials();
         var f = new GameObject("StormglassSuit").AddComponent<RE4SuitFigure>();
         f.Build();
+        f.BuildWearer();                    // (now, while the level loads: it takes a moment)
         return f;
     }
 
@@ -229,7 +231,7 @@ public class RE4SuitFigure : MonoBehaviour
     /// <summary>What you had on when you stepped into it: made the first time it's needed.</summary>
     void BuildClothes()
     {
-        if (coat) return;
+        if (coat || BuildWearer()) return;
         if (!jacket)
         {
             jacket = Prims.Lit(new Color(0.165f, 0.111f, 0.075f));
@@ -270,7 +272,7 @@ public class RE4SuitFigure : MonoBehaviour
         for (int i = 0; i < 2; i++)
         {
             sleeves[i] = new RE4ArmRig(transform, i == 0);
-            trousers[i] = new RE4LegRig(transform, i == 0 ? "LeftLeg" : "RightLeg");
+            trousers[i] = new RE4LegRig(transform, i == 0);
             foreach (var root in new[] { sleeves[i].root, trousers[i].root })
                 foreach (var r in root.GetComponentsInChildren<SkinnedMeshRenderer>(true)) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
         }
@@ -285,6 +287,7 @@ public class RE4SuitFigure : MonoBehaviour
         if (dressed[limb] == on) return;
         dressed[limb] = on;
         if (!on && limb < Body) for (int i = 0; i < plates.Count; i++) if (LimbOf(i) == limb && home[i]) plates[i].t.localScale = Vector3.one;
+        if (limb == Body) Trunk(on ? 1f : 0f);
         Refresh();
     }
 
@@ -293,6 +296,11 @@ public class RE4SuitFigure : MonoBehaviour
         bool limbsToo = look != Look.Torso;
         static void Set(GameObject g, bool on) { if (g && g.activeSelf != on) g.SetActive(on); }
         for (int i = 0; i < skins.Length; i++) foreach (var g in skins[i]) Set(g, underOn && !dressed[i]);
+        for (int i = 0; wearer != null && i < wearer.Length; i++)
+        {
+            Set(wearer[i].gameObject, underOn && dressed[i] && look != Look.Hidden && (limbsToo || i == Body));
+            wearer[i].shadowCastingMode = look == Look.Shadow ? UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly : limbsToo ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
         if (!coat) return;
         Set(coat, underOn && dressed[Body]);
         Set(seat, underOn && dressed[Body]);
@@ -545,7 +553,7 @@ public class RE4SuitFigure : MonoBehaviour
             bool all = limb >= 0 && dressed[limb];
             p.t.localPosition = Vector3.zero;
             p.t.localRotation = Quaternion.identity;
-            p.t.localScale = all && limb < HeadLimb ? V(Swell, 1f, Swell) : Vector3.one;
+            p.t.localScale = all && limb < HeadLimb ? V(Swell, 1f, Swell) : OnTrunk(i) && dressed[Body] && wearer != null ? Open(i) : Vector3.one;
             for (int j = 0; j < plates.Count && all; j++) all = LimbOf(j) != limb || home[j];
             if (all) { Dress(limb, false); if (limb == HeadLimb) Dress(Body, false); }
             return;
@@ -561,7 +569,7 @@ public class RE4SuitFigure : MonoBehaviour
 
     // ------------------------------------------------------------------ Folding it back
 
-    const float Swell = 1.16f;          // how far a limb's plates open to clear the sleeve or trouser leg
+    const float Swell = 1.16f;          // how far plates open to clear the clothes under them
     float[] fold;
     bool[] home;
     bool folding;
@@ -580,6 +588,16 @@ public class RE4SuitFigure : MonoBehaviour
         foreach (var p in plates) p.t.gameObject.SetActive(true);
     }
 
+    /// <summary>The chest, back, belly and belt open (1) to clear your jacket. The one made of hulls is slim enough without.</summary>
+    void Trunk(float clear)
+    {
+        if (wearer == null) return;
+        for (int i = 0; i < plates.Count; i++) if (OnTrunk(i) && home[i]) plates[i].t.localScale = Vector3.Lerp(Vector3.one, Open(i), clear);
+    }
+
+    /// <summary>The belt and the belly go round the jacket where it hangs loose.</summary>
+    static Vector3 Open(int plate) => plate < 8 ? V(1.22f, 1f, 1.45f) : V(Swell, 1f, Swell);
+
     /// <summary>After posing: everything that hangs on the pose, but not by a joint of its own.</summary>
     public void Settle()
     {
@@ -592,8 +610,8 @@ public class RE4SuitFigure : MonoBehaviour
                 for (int i = 0; i < plates.Count; i++) if (LimbOf(i) == limb) most = Mathf.Max(most, fold[i]);
                 any |= most > 0f;
                 Dress(limb, most > 0f);
-                if (limb == HeadLimb) Dress(Body, most > 0f);
-                float loose = Mathf.Lerp(1f, Swell, Smooth(most * 8f));
+                float clear = Smooth(most * 8f), loose = Mathf.Lerp(1f, Swell, clear);
+                if (limb == HeadLimb) { Dress(Body, most > 0f); Trunk(clear); }
                 for (int i = 0; i < plates.Count; i++)
                 {
                     if (LimbOf(i) != limb) continue;

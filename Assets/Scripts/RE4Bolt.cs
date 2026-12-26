@@ -93,7 +93,15 @@ public class RE4Bolt : MonoBehaviour
     public static Transform BuildMesh(Transform parent, bool mine, out Renderer blink)
     {
         EnsureAssets();
-        var root = new GameObject("BoltMesh").transform;
+        blink = null;
+        var root = RE4Models.Whole(mine ? "BoltMine" : "Bolt", "BoltMesh", parent);
+        if (root)
+        {
+            if (mine) blink = root.Find("Light").GetComponent<Renderer>();
+            if (blink) blink.sharedMaterial = lightOffMat;
+            return root;
+        }
+        root = new GameObject("BoltMesh").transform;
         root.SetParent(parent, false);
         var cyl = Quaternion.Euler(90f, 0f, 0f);
         var parts = new List<GameObject>
@@ -103,7 +111,6 @@ public class RE4Bolt : MonoBehaviour
             Prims.Make(PrimitiveType.Cube, root, new Vector3(0.007f, -0.004f, -0.36f), new Vector3(0.014f, 0.002f, 0.05f), fletchMat, false, Quaternion.Euler(0f, 0f, -30f)),
             Prims.Make(PrimitiveType.Cube, root, new Vector3(-0.007f, -0.004f, -0.36f), new Vector3(0.014f, 0.002f, 0.05f), fletchMat, false, Quaternion.Euler(0f, 0f, 30f)),
         };
-        blink = null;
         if (mine)
         {
             parts.Add(Prims.Make(PrimitiveType.Cylinder, root, new Vector3(0f, 0f, -0.03f), new Vector3(0.04f, 0.028f, 0.04f), mineMat, false, cyl));
