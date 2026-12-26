@@ -46,8 +46,13 @@ public partial class RE4SuitFigure
         if (skins == null) return;
 
         // ---- where the model has the figure's joints: it stands with its arms out, the figure's hang; and it's built a little differently
-        var s0 = skins[0];
-        Vector3 At(string bone) { int i = s0.Bone(bone); return i >= 0 ? s0.joints[i] : Vector3.zero; }
+        // (a skin may only know the bones that move it: the head has no feet)
+        Vector3 At(string bone)
+        {
+            foreach (var s in skins) { int i = s.Bone(bone); if (i >= 0) return s.joints[i]; }
+            Debug.LogWarning($"Model 'Player' has no bone '{bone}'. Using the plain clothes in the suit.");
+            return Vector3.zero;
+        }
         var rest = new Matrix4x4[Joints];
         Vector3 up = At("RightUpLeg"), sh = At("RightArm");
         rest[0] = Matrix4x4.Translate(V(0f, up.y + 0.04f, 0f));
@@ -100,7 +105,7 @@ public partial class RE4SuitFigure
                 s.tan[i] = new Vector4(t.x, t.y, t.z, s.tan[i].w);
                 w[i] = Heaviest(sum);
             }
-            bool head = s.name == "PlayerHead";                 // (the collar goes with the jacket, though the neck moves it)
+            bool head = s.name == "Player_Head";                // (the collar goes with the jacket, though the neck moves it)
             foreach (var p in made) p.Begin(s.v.Length);
             for (int i = 0; i < s.tri.Length; i += 3)
             {

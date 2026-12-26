@@ -83,7 +83,7 @@ public static class RE4Models
             Vector3 at = to.GetColumn(3);
             if (t.TryGetComponent<MeshFilter>(out var mf) && mf.sharedMesh)
             {
-                if (!mf.sharedMesh.isReadable) return Unreadable(name);
+                if (!mf.sharedMesh.isReadable) return Unreadable(name, "its mesh came in without Read/Write");
                 to.SetColumn(3, new Vector4(0f, 0f, 0f, 1f));
                 m.parts.Add(new Part { name = Short(t.name), at = at, mesh = Turned(mf.sharedMesh, to) });
             }
@@ -143,7 +143,7 @@ public static class RE4Models
         {
             var mesh = found[i].sharedMesh;
             var bones = found[i].bones;
-            if (!mesh || !mesh.isReadable || bones.Length == 0 || mesh.bindposes.Length != bones.Length) { Unreadable(model); return null; }
+            if (!mesh || !mesh.isReadable || bones.Length == 0 || mesh.bindposes.Length != bones.Length) { Unreadable(model, $"its skin '{found[i].name}' came in without Read/Write, or without its bones"); return null; }
             var s = all[i] = new Skin { name = found[i].name, v = mesh.vertices, n = mesh.normals, tan = mesh.tangents, uv = mesh.uv, tri = mesh.triangles, w = mesh.boneWeights };
             // Every bone stands as it did when the skin was hung on it, so any one of them says where that was
             Turn(Upright * bones[0].localToWorldMatrix * mesh.bindposes[0], s.v, s.n, s.tan);
@@ -151,7 +151,9 @@ public static class RE4Models
             s.joints = Array.ConvertAll(bones, b => (Vector3)(Upright * b.localToWorldMatrix).GetColumn(3));
             s.look = Look(model == "Player" ? s.name.Replace("_", "") : model.Replace("Right", "").Replace("Left", ""));
         }
-        return all.Length > 0 ? all : null;
+        if (all.Length > 0) return all;
+        Unreadable(model, "no skins in it");
+        return null;
     }
 
     /// <summary>
@@ -209,6 +211,7 @@ public static class RE4Models
             Vector3 made = new Vector3(0f, 0.0225f, 0.16f), port = new Vector3(0.01f, 0.03f, 0.064f);
             var fix = Matrix4x4.TRS(Vector3.zero, Quaternion.Euler(0f, muzzle.z < 0f ? 180f : 0f, 0f), Vector3.one * (made.magnitude / muzzle.magnitude));
             if ((fix.MultiplyPoint3x4(muzzle) - made).magnitude + (fix.MultiplyPoint3x4(eject) - port).magnitude < 0.004f) upright = fix;
+            else Debug.LogWarning($"The models came in turned some other way: the pistol's muzzle is at {muzzle:F4} and its port at {eject:F4}.");
             return upright.Value;
         }
     }
@@ -219,13 +222,13 @@ public static class RE4Models
     {
         var file = Resources.Load<GameObject>(Folder + name);
         if (file && Upright != Matrix4x4.zero) return file;
-        Unreadable(name);
+        Unreadable(name, file ? "the pistol, which they're all set straight by, didn't come in as it was made" : "there's no such file in Resources/Models");
         return null;
     }
 
-    static Model Unreadable(string name)
+    static Model Unreadable(string name, string why)
     {
-        if (told.Add(name)) Debug.LogWarning($"Model '{name}' can't be read: right-click Assets/Resources/Models and choose Reimport. Using the plain version.");
+        if (told.Add(name)) Debug.LogWarning($"Model '{name}' can't be read ({why}): right-click Assets/Resources/Models and choose Reimport. Using the plain version.");
         return null;
     }
 

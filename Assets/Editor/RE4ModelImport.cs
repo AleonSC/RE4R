@@ -9,7 +9,7 @@ sealed class RE4ModelImport : AssetPostprocessor
 {
     const string Folder = "/Resources/Models/";
 
-    public override uint GetVersion() => 1;
+    public override uint GetVersion() => 2;
 
     void OnPreprocessModel()
     {
@@ -21,6 +21,7 @@ sealed class RE4ModelImport : AssetPostprocessor
         m.isReadable = true;
         m.preserveHierarchy = true;
         m.optimizeGameObjects = false;
+        m.optimizeBones = false;                                        // (or each skin loses the bones that don't move it)
         m.materialImportMode = ModelImporterMaterialImportMode.None;    // (the game makes them: RE4Models.Look)
         m.animationType = bones ? ModelImporterAnimationType.Generic : ModelImporterAnimationType.None;
         if (bones) m.avatarSetup = ModelImporterAvatarSetup.NoAvatar;
