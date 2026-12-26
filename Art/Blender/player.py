@@ -298,6 +298,7 @@ def leg_set(cloth):
         out.append((q, *r))
     for q, *_ in out:
         x, y, z = points(q).T
+        attribute(q, "stand", y)                                             # (it's laid along z here, but the dust is for its hem and boot)
         place(q, np.stack([x - HIP, z, JOINT["RightUpLeg"][0][1] - y], -1))
     return out
 

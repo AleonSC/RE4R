@@ -263,6 +263,8 @@ def hair_material(name="hair", base=(0.030, 0.0195, 0.0125)):
 
 
 def dress(o, m):
+    if "stand" not in o.data.attributes:
+        attribute(o, "stand", points(o)[:, 1])                               # how high it is, for the dust off the road
     o.data.materials.clear()
     o.data.materials.append(m)
     o.data.polygons.foreach_set("material_index", np.zeros(len(o.data.polygons), np.int32))

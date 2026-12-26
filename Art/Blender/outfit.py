@@ -378,7 +378,7 @@ def cloth_materials():
         col = N.mix(N.mul(N.step(0.55, 0.30, tex), 0.45), col, (0.008, 0.012, 0.024))
         return col, r, met, N.bump(tex, 0.00035, 1.0, norm)
 
-    surface("denim", (0.026, 0.040, 0.078), 0.0, 0.86, edge=(0.170, 0.205, 0.265), wear=0.30, ridge="ridge", dirt=0.45, dirt_color=(0.010, 0.012, 0.018), scratches=0, vary=0.18, tint=[(0.36, 0.13, "y", (0.082, 0.066, 0.048), 0.62)],
+    surface("denim", (0.026, 0.040, 0.078), 0.0, 0.86, edge=(0.170, 0.205, 0.265), wear=0.30, ridge="ridge", dirt=0.45, dirt_color=(0.010, 0.012, 0.018), scratches=0, vary=0.18, tint=[(0.36, 0.13, "stand", (0.082, 0.066, 0.048), 0.62)],
             extra=stitched((0.0026, 0.0078), names=tuple("abcdef"), groove=0.0011, deep=0.0007, thread=(0.42, 0.205, 0.060), pitch=0.0042, fade=(0.135, 0.165, 0.22), extra=denim))
 
 
