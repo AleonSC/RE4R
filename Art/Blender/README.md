@@ -2,7 +2,17 @@
 
 Weapons and player for the game, built by Python scripts that run Blender. Open `Weapons.blend` or `Player.blend` to look at them.
 
-The finished files are in `Assets/Resources/Models`. **No game script loads them yet:** the game still shows the shapes it builds in C#.
+The finished files are in `Assets/Resources/Models`, and the game loads them from there (`RE4Models`). A model that's missing or can't be read is replaced by the shapes the game builds in C#.
+
+| In the game | Uses |
+|---|---|
+| `RE4GunParts` | the guns' moving parts: slide, bolt, pump, cylinder, bowstring... |
+| `RE4Knife`, `RE4Grenade`, `RE4Bolt`, `RE4Rocket` | what they're named after |
+| `RE4ArmRig` | your arms and legs in first person |
+| `RE4SuitWearer` | the full body, inside the Stormglass suit |
+| `RE4ItemIcons` | the pictures in the case |
+
+`Assets/Editor/RE4ModelImport.cs` sets the import settings.
 
 | File | What it is |
 |---|---|

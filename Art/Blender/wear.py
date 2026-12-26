@@ -468,7 +468,7 @@ def fingers():
 
 def materials():
     leather = dict(grain="leather", grain_size=0.0016, grain_depth=0.00014, scratches=0.35)
-    surface("bootleather", (0.070, 0.036, 0.018), 0.0, 0.50, edge=(0.21, 0.125, 0.070), wear=0.62, wear_size=0.0024, dirt=0.6, vary=0.22, **leather, tint=[(0.075, 0.030, "y", (0.105, 0.085, 0.060), 0.55)],
+    surface("bootleather", (0.070, 0.036, 0.018), 0.0, 0.50, edge=(0.21, 0.125, 0.070), wear=0.62, wear_size=0.0024, dirt=0.6, vary=0.22, **leather, tint=[(0.075, 0.030, "stand", (0.105, 0.085, 0.060), 0.55)],
             extra=stitched((0.0024, 0.0052), names=("a", "b", "c"), thread=(0.33, 0.24, 0.13), fade=(0.20, 0.12, 0.068)))
     surface("sole", (0.018, 0.017, 0.016), 0.0, 0.80, edge=(0.060, 0.056, 0.050), wear=0.5, wear_size=0.0018, grain="cast", grain_depth=0.0001, scratches=0.2, dirt=0.8, dirt_color=(0.080, 0.064, 0.045), extra=stitched((0.0,), names=("a",), groove=0.0001, thread=(0.36, 0.27, 0.15), pitch=0.0048))
     surface("lace", (0.045, 0.030, 0.018), 0.0, 0.88, grain="weave", grain_size=0.0009, grain_depth=0.00018, scratches=0, dirt=0.5)

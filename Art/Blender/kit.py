@@ -804,8 +804,8 @@ def surface(name, base, metal=0.0, rough=0.5, *, edge=None, edge_rough=None, edg
             norm.node.invert = True
 
     if tint:
-        for lo, hi, axis, c, amount in tint:                                 # colour that comes in along an axis
-            v = {"x": px, "y": py, "z": pz}[axis]
+        for lo, hi, axis, c, amount in tint:                                 # colour that comes in along an axis, or by a point attribute
+            v = {"x": px, "y": py, "z": pz}.get(axis) or N.new("ShaderNodeAttribute", attribute_name=axis).outputs["Fac"]
             col = N.mix(N.mul(N.step(lo, hi, N.add(v, N.mul(N.math("SUBTRACT", mid, 0.5), abs(hi - lo) * 0.8))), amount), col, c)
     if extra:
         col, r, met, norm = extra(N, dict(pos=pos, px=px, py=py, pz=pz, nx=nx, ny=ny, nz=nz, big=big, mid=mid, fine=fine), col, r, met, norm)
@@ -1139,11 +1139,30 @@ def bake_maps(name, objs, size, samples=3, folder=None):
     """
     folder = folder or OUT
     real = objs
-    objs = [join([copy(o) for o in objs], "bake")]                      # as one, or each part's edge would run over its neighbours
+    objs = [copy(o) for o in objs]
+    apart = [o for o in objs if o.hide_render]                          # not there in normal use: they may stand right where another part is
+    for o in apart:
+        o.data.transform(Matrix.Translation((1, 0, 0)))
+    objs = [join(objs, "bake")]                                         # as one, or each part's edge would run over its neighbours
     for o in real:
         o.hide_render = True
     mats = {m for o in objs for m in o.data.materials}
     margin = max(4, size // 128)
+    for m in mats if apart else ():                                     # (the paint goes by position: as if they hadn't moved)
+        t = m.node_tree
+        for g in [n for n in t.nodes if n.type == "NEW_GEOMETRY"]:
+            to = [l.to_socket for l in g.outputs["Position"].links]
+            half, whole, back = (t.nodes.new("ShaderNodeVectorMath") for _ in range(3))
+            half.inputs[1].default_value = (0.5, 0, 0)
+            whole.operation = "SNAP"
+            whole.inputs[1].default_value = (1, 0, 0)
+            back.operation = "SUBTRACT"
+            t.links.new(g.outputs["Position"], half.inputs[0])
+            t.links.new(half.outputs[0], whole.inputs[0])
+            t.links.new(g.outputs["Position"], back.inputs[0])
+            t.links.new(whole.outputs[0], back.inputs[1])
+            for k in to:
+                t.links.new(back.outputs[0], k)
     glows = {m for m in mats if next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED").inputs["Emission Strength"].default_value > 0}
 
     def run(res, kind="EMIT", n=samples, pick=None):

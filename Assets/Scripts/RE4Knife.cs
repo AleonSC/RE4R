@@ -179,20 +179,29 @@ public class RE4Knife : MonoBehaviour
         steel = RE4WeaponLook.Metal(0.46f, 0.47f, 0.49f);
         blade = Group("Blade");
         stub = Group("Stub");
-        GameObject Cube(Transform parent, Vector3 pos, Vector3 size, Material mat, float pitch = 0f)
+        if (RE4Models.Has("Knife"))
         {
-            var go = Prims.Make(PrimitiveType.Cube, parent, pos, size, mat, false, Quaternion.Euler(pitch, 0f, 0f));
-            RE4WeaponLook.Dress(go);
-            return go;
+            RE4Models.Make("Knife", "Body", knife);
+            RE4Models.Make("Knife", "Blade", blade);
+            RE4Models.Make("Knife", "Stub", stub);
         }
-        Cube(knife, new Vector3(0f, 0f, 0f), new Vector3(0.025f, 0.03f, 0.11f), handle);
-        Cube(knife, new Vector3(0f, 0f, 0.06f), new Vector3(0.05f, 0.012f, 0.012f), handle);
-        Cube(knife, new Vector3(0f, 0f, -0.06f), new Vector3(0.028f, 0.034f, 0.014f), steel);         // pommel
-        Cube(blade, new Vector3(0f, 0.004f, 0.15f), new Vector3(0.005f, 0.03f, 0.17f), steel);
-        Cube(blade, new Vector3(0f, 0.008f, 0.24f), new Vector3(0.005f, 0.018f, 0.03f), steel, -30f);
-        Cube(blade, new Vector3(0f, -0.003f, 0.13f), new Vector3(0.0062f, 0.004f, 0.11f), handle);    // fuller
-        Cube(stub, new Vector3(0f, 0.004f, 0.083f), new Vector3(0.005f, 0.03f, 0.036f), steel);       // snapped off short, at a slant
-        Cube(stub, new Vector3(0f, 0.009f, 0.103f), new Vector3(0.0048f, 0.018f, 0.022f), steel, 38f);
+        else
+        {
+            GameObject Cube(Transform parent, Vector3 pos, Vector3 size, Material mat, float pitch = 0f)
+            {
+                var go = Prims.Make(PrimitiveType.Cube, parent, pos, size, mat, false, Quaternion.Euler(pitch, 0f, 0f));
+                RE4WeaponLook.Dress(go);
+                return go;
+            }
+            Cube(knife, new Vector3(0f, 0f, 0f), new Vector3(0.025f, 0.03f, 0.11f), handle);
+            Cube(knife, new Vector3(0f, 0f, 0.06f), new Vector3(0.05f, 0.012f, 0.012f), handle);
+            Cube(knife, new Vector3(0f, 0f, -0.06f), new Vector3(0.028f, 0.034f, 0.014f), steel);         // pommel
+            Cube(blade, new Vector3(0f, 0.004f, 0.15f), new Vector3(0.005f, 0.03f, 0.17f), steel);
+            Cube(blade, new Vector3(0f, 0.008f, 0.24f), new Vector3(0.005f, 0.018f, 0.03f), steel, -30f);
+            Cube(blade, new Vector3(0f, -0.003f, 0.13f), new Vector3(0.0062f, 0.004f, 0.11f), handle);    // fuller
+            Cube(stub, new Vector3(0f, 0.004f, 0.083f), new Vector3(0.005f, 0.03f, 0.036f), steel);       // snapped off short, at a slant
+            Cube(stub, new Vector3(0f, 0.009f, 0.103f), new Vector3(0.0048f, 0.018f, 0.022f), steel, 38f);
+        }
         stub.gameObject.SetActive(false);
 
         // The edge catching the light: up for the perfect-parry window, and when the knife is whole again
@@ -697,8 +706,16 @@ public class RE4Knife : MonoBehaviour
     void SnapOff()
     {
         if (!knife.gameObject.activeInHierarchy) return;
-        var shard = Prims.Make(PrimitiveType.Cube, null, blade.TransformPoint(new Vector3(0f, 0.004f, 0.18f)), new Vector3(0.005f, 0.028f, 0.12f),
-                               steel, false, blade.rotation);
+        var made = RE4Models.Make("Knife", "Blade", null);
+        GameObject shard;
+        if (made)
+        {
+            shard = made.gameObject;
+            made.SetPositionAndRotation(blade.TransformPoint(new Vector3(0f, 0f, 0.115f)), blade.rotation);
+            made.localScale = new Vector3(1f, 1f, 0.74f);                         // (all but what's left in the handle)
+        }
+        else shard = Prims.Make(PrimitiveType.Cube, null, blade.TransformPoint(new Vector3(0f, 0.004f, 0.18f)), new Vector3(0.005f, 0.028f, 0.12f),
+                                steel, false, blade.rotation);
         shard.name = "KnifeShard";
         shard.layer = 2;
         var rb = shard.AddComponent<Rigidbody>();                                 // (no collider: it's gone before it matters)

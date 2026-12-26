@@ -131,7 +131,7 @@ public class RE4ClimbBody : MonoBehaviour
         for (int i = 0; i < 2; i++)
         {
             arms[i] = new Arm { rig = new RE4ArmRig(root, i == 0), side = i == 0 ? -1f : 1f };
-            legs[i] = new Leg { rig = new RE4LegRig(root, i == 0 ? "LeftLeg" : "RightLeg"), side = i == 0 ? -1f : 1f };
+            legs[i] = new Leg { rig = new RE4LegRig(root, i == 0), side = i == 0 ? -1f : 1f };
             arms[i].rig.Shown = legs[i].rig.Shown = false;
         }
         lastPos = transform.position;

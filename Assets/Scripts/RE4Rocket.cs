@@ -63,22 +63,21 @@ public class RE4Rocket : MonoBehaviour
     public static Transform BuildMesh(Transform parent, bool lit)
     {
         EnsureAssets();
-        var root = new GameObject("RocketMesh").transform;
-        root.SetParent(parent, false);
-        var cyl = Quaternion.Euler(90f, 0f, 0f);
-        var parts = new[]
+        var root = RE4Models.Whole("Rocket", "RocketMesh", parent);
+        if (!root)
         {
-            Prims.Make(PrimitiveType.Sphere, root, new Vector3(0f, 0f, -0.09f), new Vector3(0.085f, 0.085f, 0.18f), noseMat, false),    // warhead nose
-            Prims.Make(PrimitiveType.Cylinder, root, new Vector3(0f, 0f, -0.2f), new Vector3(0.085f, 0.08f, 0.085f), noseMat, false, cyl), // warhead body
-            Prims.Make(PrimitiveType.Cylinder, root, new Vector3(0f, 0f, -0.42f), new Vector3(0.045f, 0.15f, 0.045f), bodyMat, false, cyl), // motor tube
-            Prims.Make(PrimitiveType.Cube, root, new Vector3(0f, 0f, -0.55f), new Vector3(0.14f, 0.004f, 0.06f), finMat, false),
-            Prims.Make(PrimitiveType.Cube, root, new Vector3(0f, 0f, -0.55f), new Vector3(0.004f, 0.14f, 0.06f), finMat, false),
-        };
-        foreach (var p in parts)
-        {
-            var r = p.GetComponent<Renderer>();
-            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            r.receiveShadows = false;
+            root = new GameObject("RocketMesh").transform;
+            root.SetParent(parent, false);
+            var cyl = Quaternion.Euler(90f, 0f, 0f);
+            var parts = new[]
+            {
+                Prims.Make(PrimitiveType.Sphere, root, new Vector3(0f, 0f, -0.09f), new Vector3(0.085f, 0.085f, 0.18f), noseMat, false),    // warhead nose
+                Prims.Make(PrimitiveType.Cylinder, root, new Vector3(0f, 0f, -0.2f), new Vector3(0.085f, 0.08f, 0.085f), noseMat, false, cyl), // warhead body
+                Prims.Make(PrimitiveType.Cylinder, root, new Vector3(0f, 0f, -0.42f), new Vector3(0.045f, 0.15f, 0.045f), bodyMat, false, cyl), // motor tube
+                Prims.Make(PrimitiveType.Cube, root, new Vector3(0f, 0f, -0.55f), new Vector3(0.14f, 0.004f, 0.06f), finMat, false),
+                Prims.Make(PrimitiveType.Cube, root, new Vector3(0f, 0f, -0.55f), new Vector3(0.004f, 0.14f, 0.06f), finMat, false),
+            };
+            foreach (var p in parts) RE4Surfaces.NoShadows(p.GetComponent<Renderer>());
         }
         Transform flame = null;
         if (lit)

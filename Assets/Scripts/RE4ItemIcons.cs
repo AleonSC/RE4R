@@ -1,11 +1,12 @@
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using UnityEngine;
 
 /// <summary>
 /// Pictures of everything that goes in the case, taken of the real models: guns in profile, rounds, magazines, bolts and
 /// grenades standing up, first aid, the knife. <see cref="Snap"/> notes down what a model is made of while it's at rest,
-/// and the picture itself is drawn in software the first time it's wanted (<see cref="Work"/>, a few milliseconds a
-/// frame), so it needs no camera and doesn't depend on the light in the level.
+/// and the picture itself is drawn in software the first time it's wanted (<see cref="Work"/>, mostly on another thread),
+/// so it needs no camera and doesn't depend on the light in the level.
 /// </summary>
 public static class RE4ItemIcons
 {
@@ -19,6 +20,7 @@ public static class RE4ItemIcons
         public Quaternion view;                      // the camera's
         public Texture2D tex;
         public bool wanted;
+        public Task<(Color32[] px, int w, int h)> drawing;
     }
 
     static readonly Dictionary<(int kind, bool weapon, bool mines), Picture> pictures = new Dictionary<(int, bool, bool), Picture>();
@@ -38,14 +40,30 @@ public static class RE4ItemIcons
         return p.tex;
     }
 
-    /// <summary>Draws pictures that have been asked for, until this frame's share of the time is up.</summary>
+    /// <summary>
+    /// Gets pictures that have been asked for drawn: reads what they're made of, which only this thread may, until this
+    /// frame's share of the time is up, and picks up the ones that are done.
+    /// </summary>
     public static void Work()
     {
         float until = Time.realtimeSinceStartup + 0.012f;
         foreach (var p in pictures.Values)
         {
             if (!p.wanted || p.tex) continue;
-            p.tex = Render(p);
+            if (p.drawing == null)
+            {
+                var shapes = Read(p);
+                p.drawing = Task.Run(() => Render(shapes));
+            }
+            else if (p.drawing.IsCompleted)
+            {
+                var (px, w, h) = p.drawing.Result;
+                p.tex = new Texture2D(w, h, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear, name = "ItemPicture" };
+                p.tex.SetPixels32(px);
+                p.tex.Apply(true, true);
+                p.drawing = null;
+            }
+            else continue;
             if (Time.realtimeSinceStartup > until) return;
         }
     }
@@ -137,6 +155,16 @@ public static class RE4ItemIcons
                 for (int i = 0; i < 3; i++) Round(root, (i - 1) * 0.0150f, i == 1 ? -0.009f : 0f, 0.0060f, 0.046f, 0.0040f, 0.026f, brass, copper, 0f, 0.0042f);
                 break;
             case RE4Gun.Kind.Shotgun:
+                if (RE4Models.Has("ShotgunShell"))
+                {
+                    for (int i = 0; i < 3; i++)
+                    {
+                        var s = RE4Models.Whole("ShotgunShell", "Shell", root);
+                        s.localRotation = Quaternion.Euler(-90f, 0f, 0f);                                         // stood on its brass
+                        s.localPosition = new Vector3((i - 1) * 0.0235f, 0.031f, i == 1 ? -0.012f : 0f);
+                    }
+                    break;
+                }
                 var red = RE4WeaponLook.Polymer(0.50f, 0.07f, 0.05f);
                 for (int i = 0; i < 3; i++)
                 {
@@ -240,24 +268,46 @@ public static class RE4ItemIcons
     struct Paint
     {
         public Color color, emission;
-        public Color32[] px;
-        public int w, h;
+        public Color32[] px, mask;                   // mask: metal in red, crevices in green, shine in alpha (RE4Models)
+        public int w, h, maskW, maskH;
         public Vector2 scale, offset;
         public float metal, gloss;
     }
 
-    static Texture2D Render(Picture p)
+    /// <summary>A part, read out of its mesh and material.</summary>
+    struct Shape
+    {
+        public Vector3[] v, n;
+        public Vector2[] uv;
+        public int[] t;
+        public Matrix4x4 at, back;                   // to the camera; and for normals, whatever the scale
+        public Paint paint;
+    }
+
+    static List<Shape> Read(Picture p)
     {
         // Into the camera's space: x right, y up, z away
         var toView = Matrix4x4.Rotate(Quaternion.Inverse(p.view));
-        var corners = new List<Corner[]>();
-        Vector2 min = Vector2.one * float.MaxValue, max = -min;
+        var known = new Dictionary<Material, Paint>();
+        var shapes = new List<Shape>();
         foreach (var part in p.parts)
         {
+            if (!known.TryGetValue(part.mat, out var paint)) known[part.mat] = paint = PaintOf(part.mat);
             var at = toView * part.at;
-            var back = at.inverse.transpose;                          // for normals, whatever the scale
-            Vector3[] v = part.mesh.vertices, n = part.mesh.normals;
-            var uv = part.mesh.uv;
+            shapes.Add(new Shape { v = part.mesh.vertices, n = part.mesh.normals, uv = part.mesh.uv, t = part.mesh.triangles, at = at, back = at.inverse.transpose, paint = paint });
+        }
+        return shapes;
+    }
+
+    static (Color32[] px, int w, int h) Render(List<Shape> shapes)
+    {
+        var corners = new List<Corner[]>();
+        Vector2 min = Vector2.one * float.MaxValue, max = -min;
+        foreach (var shape in shapes)
+        {
+            Vector3[] v = shape.v, n = shape.n;
+            var uv = shape.uv;
+            Matrix4x4 at = shape.at, back = shape.back;
             var c = new Corner[v.Length];
             for (int i = 0; i < v.Length; i++)
             {
@@ -279,14 +329,14 @@ public static class RE4ItemIcons
         var seen = new int[W * H];                                    // and which triangle it is, counted from 1
         for (int i = 0; i < far.Length; i++) far[i] = float.MaxValue;
         var tris = new List<Corner>();
-        var ends = new int[p.parts.Count];
+        var ends = new int[shapes.Count];
         var paints = new Paint[ends.Length];
 
-        for (int k = 0; k < p.parts.Count; k++)
+        for (int k = 0; k < shapes.Count; k++)
         {
             var c = corners[k];
             for (int i = 0; i < c.Length; i++) c[i].p = new Vector3((c[i].p.x - min.x) * scale + edge, (c[i].p.y - min.y) * scale + edge, c[i].p.z);
-            var t = p.parts[k].mesh.triangles;
+            var t = shapes[k].t;
             for (int i = 0; i < t.Length; i += 3)
             {
                 Corner a = c[t[i]], b = c[t[i + 1]], d = c[t[i + 2]];
@@ -295,7 +345,7 @@ public static class RE4ItemIcons
                 Fill(a.p, b.p, d.p, tris.Count / 3, far, seen, W, H);
             }
             ends[k] = tris.Count / 3;
-            paints[k] = PaintOf(p.parts[k].mat);
+            paints[k] = shapes[k].paint;
         }
 
         // Down to size
@@ -351,10 +401,7 @@ public static class RE4ItemIcons
             c.a = line[q];
             px[q] = c;
         }
-        var tex = new Texture2D(w, h, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear, name = "ItemPicture" };
-        tex.SetPixels32(px);
-        tex.Apply(true, true);
-        return tex;
+        return (px, w, h);
     }
 
     static float Area(Vector3 a, Vector3 b, Vector3 c) => (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
@@ -397,25 +444,32 @@ public static class RE4ItemIcons
     static Color Shade(Vector3 n, Vector2 uv, in Paint m)
     {
         Color c = m.color;
+        float metal = m.metal, gloss = m.gloss, open = 1f, matt = 1f - 0.35f * metal;
+        uv = new Vector2(Mathf.Repeat(uv.x * m.scale.x + m.offset.x, 1f), Mathf.Repeat(uv.y * m.scale.y + m.offset.y, 1f));
         if (m.px != null)
         {
-            int x = (int)(Mathf.Repeat(uv.x * m.scale.x + m.offset.x, 1f) * m.w) % m.w, y = (int)(Mathf.Repeat(uv.y * m.scale.y + m.offset.y, 1f) * m.h) % m.h;
-            Color t = m.px[y * m.w + x];
+            Color t = m.px[(int)(uv.y * m.h) % m.h * m.w + (int)(uv.x * m.w) % m.w];
             c = new Color(c.r * t.r, c.g * t.g, c.b * t.b);
         }
+        if (m.mask != null)
+        {
+            Color t = m.mask[(int)(uv.y * m.maskH) % m.maskH * m.maskW + (int)(uv.x * m.maskW) % m.maskW];
+            metal = t.r; open = t.g; gloss = t.a;
+            matt = 1f - 0.80f * metal;                                 // (these are painted as bright as real metal is)
+        }
         c = new Color(c.r * c.r, c.g * c.g, c.b * c.b);               // near enough to linear
-        float lit = 0.42f + 0.22f * n.y + 1.15f * Mathf.Max(0f, Vector3.Dot(n, Key)) + 0.35f * Mathf.Max(0f, Vector3.Dot(n, Side));
+        float lit = (0.42f + 0.22f * n.y) * open + 1.15f * Mathf.Max(0f, Vector3.Dot(n, Key)) + 0.35f * Mathf.Max(0f, Vector3.Dot(n, Side));
         Vector3 r = -2f * n.z * n - Vector3.back;                     // what the surface mirrors (the eye looks along +z)
-        float soft = Mathf.Lerp(0.35f, 0.12f, m.gloss);
+        float soft = Mathf.Lerp(0.35f, 0.12f, gloss);
         float studio = 0.18f + 0.30f * Mathf.Clamp01(r.y * 0.5f + 0.5f) + 1.6f * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(1f - soft * 2.2f, 1f - soft * 0.4f, Vector3.Dot(r, Key)));
         float rim = 1f - Mathf.Clamp01(-n.z);
         rim *= rim * rim;
-        float shine = 0.05f + 0.10f * m.gloss + 0.55f * rim * (0.4f + 0.6f * Mathf.Clamp01(n.y + 0.4f));
-        float spec = studio * shine * (0.4f + m.gloss);
+        float shine = 0.05f + 0.10f * gloss + 0.55f * rim * (0.4f + 0.6f * Mathf.Clamp01(n.y + 0.4f));
+        float spec = studio * shine * (0.4f + gloss) * open;
         var o = new Color(
-            c.r * (lit * (1f - 0.35f * m.metal) + studio * m.metal * 1.1f) + spec,
-            c.g * (lit * (1f - 0.35f * m.metal) + studio * m.metal * 1.1f) + spec,
-            c.b * (lit * (1f - 0.35f * m.metal) + studio * m.metal * 1.1f) + spec * 1.06f);
+            c.r * (lit * matt + studio * metal * 1.1f) + spec,
+            c.g * (lit * matt + studio * metal * 1.1f) + spec,
+            c.b * (lit * matt + studio * metal * 1.1f) + spec * 1.06f);
         // Lifted, or black guns would be black shapes; then back from linear
         float T(float v, float e) => Mathf.Sqrt(1f - Mathf.Exp(-1.7f * (v + e * e)));
         return new Color(T(o.r, m.emission.r), T(o.g, m.emission.g), T(o.b, m.emission.b), 1f);
@@ -427,25 +481,26 @@ public static class RE4ItemIcons
         bool lit = m.HasProperty("_Metallic");
         if (lit) p.metal = m.GetFloat("_Metallic");
         p.gloss = m.HasProperty("_Smoothness") ? m.GetFloat("_Smoothness") : m.HasProperty("_Glossiness") ? m.GetFloat("_Glossiness") : 0.3f;
-        if (m.IsKeywordEnabled("_EMISSION") && m.HasProperty("_EmissionColor")) p.emission = m.GetColor("_EmissionColor");
-        if (m.mainTexture is Texture2D t && lit) p.px = Pixels(t, out p.w, out p.h);
+        bool model = m.IsKeywordEnabled("_METALLICGLOSSMAP");         // a Blender one: a texture for the whole thing, so a finer one
+        if (m.IsKeywordEnabled("_EMISSION") && m.HasProperty("_EmissionColor") && !(model && m.GetTexture("_EmissionMap"))) p.emission = m.GetColor("_EmissionColor");
+        if (m.mainTexture is Texture2D t && lit) p.px = Pixels(t, model ? 1024 : 256, false, out p.w, out p.h);
+        if (model && m.GetTexture("_MetallicGlossMap") is Texture2D k) p.mask = Pixels(k, 512, true, out p.maskW, out p.maskH);
         return p;
     }
 
     static readonly Dictionary<Texture2D, (Color32[] px, int w, int h)> read = new Dictionary<Texture2D, (Color32[], int, int)>();
 
-    /// <summary>A texture's pixels, from the graphics card if it only lives there.</summary>
-    static Color32[] Pixels(Texture2D t, out int w, out int h)
+    /// <summary>A texture's pixels, from the graphics card if it only lives there. Small ones are kept: many things share them.</summary>
+    static Color32[] Pixels(Texture2D t, int most, bool linear, out int w, out int h)
     {
         if (!read.TryGetValue(t, out var got))
         {
-            const int most = 256;
             if (t.isReadable) got = (t.GetPixels32(), t.width, t.height);
             else
             {
                 w = Mathf.Min(most, t.width); h = Mathf.Min(most, t.height);
                 var was = RenderTexture.active;
-                var rt = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Default);
+                var rt = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32, linear ? RenderTextureReadWrite.Linear : RenderTextureReadWrite.Default);
                 Graphics.Blit(t, rt);
                 RenderTexture.active = rt;
                 var copy = new Texture2D(w, h, TextureFormat.RGBA32, false);
@@ -455,7 +510,7 @@ public static class RE4ItemIcons
                 got = (copy.GetPixels32(), w, h);
                 Object.Destroy(copy);
             }
-            read[t] = got;
+            if (most <= 256) read[t] = got;
         }
         w = got.w; h = got.h;
         return got.px;
