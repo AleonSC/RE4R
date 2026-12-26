@@ -70,7 +70,7 @@ public static partial class RE4CityBlock
         Notice(-8.9f, 12.6f, 180f, g); Notice(59.1f, 97.3f, 270f); Notice(53.3f, -4.6f, 180f); Notice(132.9f, 11.1f, 180f, g); Notice(-21.6f, -60.4f, 90f); Notice(170.6f, -14.4f, 180f); Notice(-59.5f, 123.4f, 180f);
         void Gurney(float x, float s, float to) => Left("Hospital gurney", x, s, r, to, steel, 0.7f, 0.95f, 1.9f);
         Gurney(102.4f, 94.4f, 64f); Gurney(90.6f, -73.6f, 20f);
-        if (RE4CityModels.Has("Ambulance")) Van(127.2f, 20.6f, 14f, 0);
+        if (RE4CityModels.Has("Ambulance")) Van(128.1f, 20.6f, 4f, 0);       // (clear of the run-up to the ramp)
         // Somebody didn't stop
         if (Left("Crashed car", 53.4f, 90.4f, r, 82f, steel, 1.8f, 0.86f, 4.2f)) RE4Kit.Solid(P(53f, 90.35f, 1.12f), new Vector3(1.3f, 0.55f, 1.8f), Quaternion.Euler(0f, 82f, 0f), steel).name = "Prop";
 
